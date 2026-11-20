@@ -3,7 +3,7 @@
 // (15 fps, 450 frames each). Capture, not a regression test: it asserts nothing
 // about pixels. Frames go to $VIDEO_OUT/<standard|compact>/f0000.png and the
 // parent assembles them with ffmpeg. Tap and drag markers are painted inside
-// the captured boundary and stay on screen to the last frame.
+// the captured boundary and fade out about a second after the finger lifts.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -30,11 +30,12 @@ class _Mark {
   _Mark(this.at, [this.to]);
   final Offset at;
   Offset? to;
-  bool live = true;
+  int? lifted; // frame the finger came up
 }
 
 class _Marks extends ChangeNotifier {
   final marks = <_Mark>[];
+  int frame = 0;
   _Mark add(Offset at, [Offset? to]) {
     final m = _Mark(at, to);
     marks.add(m);
@@ -52,7 +53,10 @@ class _MarkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (final m in marks.marks) {
-      final a = m.live ? 0.95 : 0.5;
+      // Held 3 frames after the lift, then gone 12 frames later (about 1 s in all) [owner m416].
+      final age = m.lifted == null ? 0 : marks.frame - m.lifted!;
+      final a = 0.95 * (1 - ((age - 3) / 12).clamp(0.0, 1.0));
+      if (a <= 0) continue;
       final color = const Color(0xFFFFD60A).withValues(alpha: a);
       final line = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 3;
       final fill = Paint()..color = color;
@@ -151,6 +155,7 @@ void main() {
         const dragFrom = Offset(206, 420);
 
         for (var f = 0; f < _frames; f++) {
+          marks.frame = f;
           // Pull to sync: a real drag through PullToSync.
           if (f == pullStart) {
             drag = await t.startGesture(dragFrom);
@@ -168,7 +173,7 @@ void main() {
           }
           if (f == release) {
             await drag!.up();
-            dragMark!.live = false;
+            dragMark!.lifted = f;
             marks.touch();
             drag = null;
           }
@@ -199,14 +204,14 @@ void main() {
               press = await t.startGesture(at);
             } else {
               await t.tapAt(at);
-              pressMark.live = false;
+              pressMark.lifted = f;
               marks.touch();
             }
           }
           if (press != null && (f == expandAt + 10 || f == collapseAt + 10)) {
             await press.up();
             press = null;
-            pressMark!.live = false;
+            pressMark!.lifted = f;
             marks.touch();
           }
           if (f == doneAt) {
@@ -214,6 +219,8 @@ void main() {
             app.setPres(pilotIdle(lastSync: pilotNow));
           }
           await t.pump(const Duration(microseconds: 1000000 ~/ _fps));
+          marks.touch();
+          await t.pump();
           await _grab(t, dir, f);
         }
         await t.pumpWidget(const SizedBox());
