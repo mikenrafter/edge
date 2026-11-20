@@ -1,0 +1,202 @@
+// pilot-8 demo video capture: the real Home screen inside AppShell, Standard
+// and Compact header, driven through one scripted 30 s sequence on a fake clock
+// (15 fps, 450 frames each). Capture, not a regression test: it asserts nothing
+// about pixels. Frames go to $VIDEO_OUT/<standard|compact>/f0000.png and the
+// parent assembles them with ffmpeg. Tap and drag markers are painted inside
+// the captured boundary and stay on screen to the last frame.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:clock/clock.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/state/clock_format.dart';
+import 'package:openstrap_edge/state/derive_progress.dart';
+import 'package:openstrap_edge/ui2/app_shell.dart';
+import 'package:openstrap_edge/ui2/home_header.dart';
+
+import 'support/bundled_fonts.dart';
+import 'support/header_rows_fakes.dart';
+import 'support/home_header_pilot_fakes.dart';
+import 'support/tabs_consistency_fakes.dart';
+
+const _w = 412.0, _h = 915.0, _dpr = 1.5;
+const _fps = 15, _frames = 450;
+final _shot = GlobalKey();
+
+class _Mark {
+  _Mark(this.at, [this.to]);
+  final Offset at;
+  Offset? to;
+  bool live = true;
+}
+
+class _Marks extends ChangeNotifier {
+  final marks = <_Mark>[];
+  _Mark add(Offset at, [Offset? to]) {
+    final m = _Mark(at, to);
+    marks.add(m);
+    notifyListeners();
+    return m;
+  }
+
+  void touch() => notifyListeners();
+}
+
+class _MarkPainter extends CustomPainter {
+  _MarkPainter(this.marks) : super(repaint: marks);
+  final _Marks marks;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final m in marks.marks) {
+      final a = m.live ? 0.95 : 0.5;
+      final color = const Color(0xFFFFD60A).withValues(alpha: a);
+      final line = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 3;
+      final fill = Paint()..color = color;
+      if (m.to != null) canvas.drawLine(m.at, m.to!, line..strokeWidth = 4);
+      canvas.drawCircle(m.at, 17, line..strokeWidth = 3);
+      canvas.drawCircle(m.at, 6, fill);
+      if (m.to != null) {
+        canvas.drawCircle(m.to!, 17, line);
+        canvas.drawCircle(m.to!, 6, fill);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) => true;
+}
+
+class _VideoApp extends PilotHeaderApp {
+  _VideoApp() : super(pres: pilotIdle(), battery: 50, startEdge: pilotStartEdge) {
+    repo = EmptyTabsRepo();
+  }
+  int refreshes = 0;
+  @override
+  Future<void> refreshData() async => refreshes++;
+}
+
+Future<void> _grab(WidgetTester t, String dir, int n) async {
+  final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(_shot));
+  await t.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: _dpr);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File('$dir/f${n.toString().padLeft(4, '0')}.png').writeAsBytes(data!.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  });
+}
+
+DateTime _lerp(DateTime a, DateTime b, double f) =>
+    a.add(Duration(milliseconds: (b.difference(a).inMilliseconds * f).round()));
+
+void main() {
+  setUpAll(loadFonts);
+  setUp(h24);
+  tearDown(ClockFormatController.debugReset);
+
+  for (final compact in [false, true]) {
+    final name = compact ? 'compact' : 'standard';
+    testWidgets('video frames: $name header', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(_w, _h);
+      addTearDown(t.view.reset);
+      final out = Platform.environment['VIDEO_OUT'] ?? '/tmp/p8v-frames';
+      final dir = '$out/$name';
+      await Directory(dir).create(recursive: true);
+      await pilotPrefs(compact: compact);
+      final app = _VideoApp();
+      addTearDown(app.dispose);
+      final marks = _Marks();
+      addTearDown(marks.dispose);
+
+      await withClock(Clock.fixed(pilotNow), () async {
+        await t.pumpWidget(pilotApp(app, RepaintBoundary(
+          key: _shot,
+          child: Stack(fit: StackFit.expand, children: [
+            HomeHeaderOpening(child: AppShell(builder: (_, domain) => pilotTab(domain))),
+            IgnorePointer(child: CustomPaint(painter: _MarkPainter(marks))),
+          ]),
+        )));
+
+        // Beats, in frames at 15 fps.
+        const pullStart = 108, pullEnd = 140, release = 149, calcStart = 180;
+        const expandAt = 210, collapseAt = 285, doneAt = 360;
+        final pill = find.byKey(const ValueKey('home-header-pill'));
+        final bar = find.byKey(const ValueKey('day-nav-choose'));
+        TestGesture? drag;
+        _Mark? dragMark, pressMark;
+        TestGesture? press;
+        const dragFrom = Offset(206, 420);
+
+        for (var f = 0; f < _frames; f++) {
+          // Pull to sync: a real drag through PullToSync.
+          if (f == pullStart) {
+            drag = await t.startGesture(dragFrom);
+            dragMark = marks.add(dragFrom, dragFrom);
+          }
+          if (drag != null && f > pullStart && f <= pullEnd) {
+            double pos(int g) {
+              final k = (g - pullStart) / (pullEnd - pullStart);
+              return 210 * (1 - (1 - k) * (1 - k));
+            }
+            final step = pos(f) - pos(f - 1);
+            await drag.moveBy(Offset(0, step));
+            dragMark!.to = dragMark.to! + Offset(0, step);
+            marks.touch();
+          }
+          if (f == release) {
+            await drag!.up();
+            dragMark!.live = false;
+            marks.touch();
+            drag = null;
+            app.setPres(pilotSync('downloading', records: 40, newest: pilotNow, syncedThrough: pilotStartEdge));
+          }
+          // Download fills over ~2 s.
+          if (f > release && f < calcStart && f % 3 == 0) {
+            final k = (f - release) / (calcStart - release);
+            app.setPres(pilotSync('downloading',
+                records: 40 + (425 * k).round(),
+                newest: pilotNow,
+                syncedThrough: _lerp(pilotStartEdge, pilotNow, k)));
+          }
+          // The sync's own calculation, three days.
+          if (f >= calcStart && f < doneAt && (f - calcStart) % 60 == 0) {
+            final done = (f - calcStart) ~/ 60;
+            app.derive.value = DeriveProgress(origin: PassOrigin.sync, dayIndex: done, dayTotal: 3);
+            app.setPres(pilotSync('deriving', dayIndex: done, dayTotal: 3));
+          }
+          if (f == expandAt || f == collapseAt) {
+            final target = compact ? bar : pill;
+            final at = t.getCenter(target) + const Offset(-40, 0);
+            pressMark = marks.add(at);
+            if (compact) {
+              press = await t.startGesture(at);
+            } else {
+              await t.tapAt(at);
+              pressMark.live = false;
+              marks.touch();
+            }
+          }
+          if (press != null && (f == expandAt + 10 || f == collapseAt + 10)) {
+            await press.up();
+            press = null;
+            pressMark!.live = false;
+            marks.touch();
+          }
+          if (f == doneAt) {
+            app.derive.value = null;
+            app.setPres(pilotIdle(lastSync: pilotNow));
+          }
+          await t.pump(const Duration(microseconds: 1000000 ~/ _fps));
+          await _grab(t, dir, f);
+        }
+        await t.pumpWidget(const SizedBox());
+      });
+    });
+  }
+}
