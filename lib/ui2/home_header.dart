@@ -67,7 +67,19 @@ class _HomeHeaderOpeningState extends State<HomeHeaderOpening>
   HomeHeaderTab? _firstTab;
 
   bool _opensOn(HomeHeaderTab tab) => (_firstTab ??= tab) == tab;
-  late final _openedAt = clock.now();
+  var _openedAt = clock.now();
+
+  /// Plays the greeting again: Home was left (another tab, or a route pushed
+  /// over it) and is back [owner, 2026-11-20]. Never on a rebuild or a reload.
+  void _replay() {
+    if (!widget.play || !PilotFlag.homeHeader.enabled || !Motion.enabled(context)) return;
+    // Called from a descendant's didChangeDependencies, mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _openedAt = clock.now());
+      _opening.forward(from: 0);
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -92,6 +104,7 @@ class _HomeHeaderOpeningState extends State<HomeHeaderOpening>
     downloadWindow: _downloadWindow,
     calculationWindows: _calculationWindows,
     opensOn: _opensOn,
+    replay: _replay,
     child: _HeaderPilotRevision(
       notifier: _preferenceChanges,
       child: widget.child,
@@ -110,8 +123,10 @@ class _Opening extends InheritedWidget {
     required this.downloadWindow,
     required this.calculationWindows,
     required this.opensOn,
+    required this.replay,
     required super.child,
   });
+  final VoidCallback replay;
   final Animation<double> animation;
   final DateTime openedAt;
   final _DownloadWindow downloadWindow;
@@ -122,7 +137,8 @@ class _Opening extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<_Opening>();
 
   @override
-  bool updateShouldNotify(_Opening oldWidget) => animation != oldWidget.animation;
+  bool updateShouldNotify(_Opening oldWidget) =>
+      animation != oldWidget.animation || openedAt != oldWidget.openedAt;
 }
 
 ({String word, IconData icon, Color color}) homeGreeting(int hour, AppLocalizations? l) {
@@ -198,6 +214,21 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
   Timer? _singleTimer;
   late final _alertChanges =
       SettingsRepository.instance.changes.where((change) => change.alerts != null);
+  // Whether this tab was on screen at the last dependency change. The shell
+  // keeps tabs alive offstage and a route pushed over Home turns its tickers
+  // off, so false -> true is "the user came back to Home".
+  bool? _wasVisible;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_wasVisible == false && visible && widget.tab == HomeHeaderTab.today) {
+      _Opening.of(context)?.replay();
+    }
+    _wasVisible = visible;
+  }
+
   void _tickDownload(bool active) {
     if (active) {
       _downloadClock ??= Timer.periodic(Motion.slowTick, (_) {

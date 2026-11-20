@@ -519,4 +519,45 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
   });
+
+  // Owner 2026-11-20: the greeting plays whenever Home is back on screen, and
+  // never on a rebuild or a data update [m385].
+  testWidgets('the greeting replays on return to Home, not on a reload', (t) async {
+    pilotSurface(t, width: 390);
+    final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
+    final greeting = find.byWidgetPredicate((w) => w is Text &&
+        const {'Still up', 'Good morning', 'Good afternoon', 'Good evening'}.contains(w.data));
+    addTearDown(app.dispose);
+    await withClock(Clock.fixed(pilotNow), () async {
+      await t.pumpWidget(pilotApp(app, Scaffold(body: HomeHeaderOpening(
+        child: Padding(padding: const EdgeInsets.all(16), child: _header()))))); 
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(greeting, findsOneWidget, reason: 'first launch plays it');
+      await t.pump(const Duration(seconds: 4));
+      expect(greeting, findsNothing);
+
+      // A data update on Home does not replay it.
+      app.setPres(pilotSync('deriving'));
+      app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 1, dayTotal: 3);
+      await t.pump(const Duration(milliseconds: 400));
+      app.derive.value = null;
+      app.setPres(pilotIdle());
+      await t.pump(const Duration(seconds: 1));
+      expect(greeting, findsNothing);
+
+      // Leave Home for a pushed route and come back: it plays again.
+      final nav = Navigator.of(t.element(find.byType(HomeHeader)));
+      nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Settings page'))));
+      await t.pumpAndSettle();
+      expect(greeting, findsNothing);
+      nav.pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(greeting, findsOneWidget, reason: 'back from a pushed route');
+      await t.pump(const Duration(seconds: 4));
+      expect(greeting, findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+  });
 }
