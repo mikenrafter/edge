@@ -163,13 +163,13 @@ void main() {
             marks.touch();
             drag = null;
           }
-          // One frame later: PullToSync reads the sync state in a post-frame
-          // callback, and a busy sync there opens the details sheet instead.
-          if (f == release + 1) {
+          // A few frames later: PullToSync reads the sync state after the release,
+          // and a busy sync there opens the details sheet instead of refreshing.
+          if (f == release + 6) {
             app.setPres(pilotSync('downloading', records: 40, newest: pilotNow, syncedThrough: pilotStartEdge));
           }
           // Download fills over ~2 s.
-          if (f > release && f < calcStart && f % 3 == 0) {
+          if (f > release + 6 && f < calcStart && f % 3 == 0) {
             final k = (f - release) / (calcStart - release);
             app.setPres(pilotSync('downloading',
                 records: 40 + (425 * k).round(),
