@@ -1,6 +1,5 @@
 import '../../pilot/labs_section.dart';
 import '../../pilot/pilot_flags.dart';
-import '../personal_day_widgets.dart';
 import 'step_calibration.dart' show StepCalibrationScreen;
 import '../../compute/profile.dart' show plausibleAgeYears, plausibleHeightCm, plausibleWeightKg;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -871,7 +870,6 @@ class MoreSettingsView extends StatelessWidget {
                           'Show Cycle in Health. Turning it off keeps your logs.',
                       value: cycleTracking ? on : off,
                       onTap: onToggleCycleTracking),
-                  const PersonalDaySettings(),
                 ]),
                 SettingsAccordion('App behaviour',
                     id: 'settings_app_behaviour',

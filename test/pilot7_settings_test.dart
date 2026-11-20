@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:openstrap_edge/notify/notification_prefs.dart';
 import 'package:openstrap_edge/notify/notification_service.dart';
 import 'package:openstrap_edge/pilot/pilot_flags.dart';
@@ -177,5 +178,46 @@ void main() {
     await t.tap(header);
     await t.pumpAndSettle();
     expect(style, findsNothing);
+  });
+
+  // why: owner after pilot-7 - Labs names follow one pattern (the feature, no
+  // "pilot" suffix), every pilot row has its own icon, and the day-boundary
+  // setting sits under the timelines switch instead of in You.
+  testWidgets('Labs rows are named alike, carry icons, and nest Your day under Timelines', (t) async {
+    pilotSurface(t);
+    await _prefs();
+    final app = _App();
+    final theme = ThemeController.seed(AppThemeChoice.dark, Brightness.dark);
+    addTearDown(app.dispose);
+    addTearDown(theme.dispose);
+    await t.pumpWidget(_settings(app, theme));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(accordionById('settings_labs'), 300);
+    await t.pumpAndSettle();
+
+    final icons = <IconData>{};
+    for (final flag in PilotFlag.values) {
+      final row = find.byKey(ValueKey(flag.key));
+      await t.ensureVisible(row);
+      final tile = t.widget<SwitchListTile>(row);
+      final icon = (tile.secondary! as Icon).icon!;
+      expect(icon, isNot(LucideIcons.flaskConical), reason: flag.key);
+      expect(icons.add(icon), isTrue, reason: '${flag.key} repeats an icon');
+      expect((tile.title! as Text).data, isNot(contains('pilot')), reason: flag.key);
+    }
+    final timelines = find.byKey(ValueKey(PilotFlag.timelines.key));
+    final yourDay = _within('settings_labs', find.text('Your day'));
+    await t.ensureVisible(yourDay);
+    await t.pumpAndSettle();
+    expect(find.text('Daily scores and totals'), findsOneWidget);
+    expect(t.getTopLeft(timelines).dy, lessThan(t.getTopLeft(yourDay).dy));
+    expect(t.getTopLeft(yourDay).dy,
+        lessThan(t.getTopLeft(find.byKey(ValueKey(PilotFlag.sleepSummary.key))).dy));
+    await takePilotShot(t, 'labs-nested-your-day');
+    expect(_within('settings_preferences', find.text('Your day')), findsNothing);
+
+    t.widget<SwitchListTile>(timelines).onChanged!(false);
+    await t.pumpAndSettle();
+    expect(yourDay, findsNothing);
   });
 }

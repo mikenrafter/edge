@@ -111,8 +111,6 @@ const Map<String, List<List<String>>> _rows = {
     ['Expected sleep schedule'],
     ['Icon'],
     ['Cycle tracking'],
-    ['Your day'],
-    ['Daily scores and totals'],
   ],
   'App behaviour': [
     ['Settings as tab'],

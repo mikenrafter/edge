@@ -21551,9 +21551,9 @@
     }
   },
   "pilotLabs": "Labs",
-  "pilotAlarmScreen": "Alarm screen pilot",
-  "pilotWakeMethods": "Wake methods pilot",
-  "pilotTimelines": "Timelines pilot",
+  "pilotAlarmScreen": "Alarm screen",
+  "pilotWakeMethods": "Wake methods",
+  "pilotTimelines": "Timelines",
   "pilotAlarms": "Alarms",
   "pilotAddAlarm": "Add alarm",
   "pilotSleepAlarm": "Sleep alarm",

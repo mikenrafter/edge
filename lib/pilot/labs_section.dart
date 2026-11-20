@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../l10n/app_localizations.dart';
+import '../ui2/personal_day_widgets.dart' show PersonalDaySettings;
 import '../ui2/profile/home_header_settings.dart';
 import '../ui2/profile/profile.dart' show SettingsAccordion, SetRow;
 import '../ui2/theme.dart';
@@ -40,6 +41,18 @@ class _LabsState extends State<LabsSection> {
     PilotFlag.fullWidthTabs,
   ];
 
+  // One distinct icon per pilot row; every Labs row has one.
+  static IconData _icon(PilotFlag flag) => switch (flag) {
+    PilotFlag.homeHeader => LucideIcons.panelTop,
+    PilotFlag.alarmScreen => LucideIcons.alarmClock,
+    PilotFlag.wakeMethods => LucideIcons.bellRing,
+    PilotFlag.timelines => LucideIcons.chartGantt,
+    PilotFlag.sleepSummary => LucideIcons.moon,
+    PilotFlag.syncStrip => LucideIcons.refreshCw,
+    PilotFlag.observations => LucideIcons.eye,
+    PilotFlag.fullWidthTabs => LucideIcons.columns3,
+  };
+
   Future<void> _set(PilotFlag flag, bool enabled) async {
     setState(() {
       _saving = true;
@@ -66,14 +79,14 @@ class _LabsState extends State<LabsSection> {
         for (final flag in _flags) ...[
           SwitchListTile(
             key: ValueKey(flag.key),
-            secondary: const Icon(LucideIcons.flaskConical),
+            secondary: Icon(_icon(flag)),
             title: Text(switch (flag) {
               PilotFlag.sleepSummary => 'Sleep summary',
-              PilotFlag.observations => 'Simplified observations',
+              PilotFlag.observations => 'Observations',
               PilotFlag.alarmScreen => l.pilotAlarmScreen,
               PilotFlag.wakeMethods => l.pilotWakeMethods,
               PilotFlag.timelines => l.pilotTimelines,
-              PilotFlag.syncStrip => 'Home sync strip',
+              PilotFlag.syncStrip => 'Sync strip',
               PilotFlag.homeHeader => 'Home header',
               PilotFlag.fullWidthTabs => l.labsFullWidthTabs,
             }),
@@ -88,6 +101,10 @@ class _LabsState extends State<LabsSection> {
                   builder: (_) => const HomeHeaderAppearance(),
                 ))),
             ])),
+          // Wake-to-wake and the other day boundaries only matter to the
+          // shared timelines, so their setting lives under that toggle.
+          if (flag.enabled && flag == PilotFlag.timelines)
+            _nested(context, const PersonalDaySettings()),
           if (flag.enabled && flag == PilotFlag.alarmScreen && widget.alarmNotices != null)
             _nested(context, widget.alarmNotices!),
         ],

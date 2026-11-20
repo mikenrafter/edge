@@ -178,8 +178,6 @@ void main() {
         'Step calibration',
         'Expected sleep schedule',
         'Cycle tracking',
-        'Your day',
-        'Daily scores and totals',
       ]);
       expect(_rows(t, 'App behaviour'), [
         'Settings as tab',
