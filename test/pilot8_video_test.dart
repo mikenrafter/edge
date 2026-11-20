@@ -27,7 +27,8 @@ final _frames = int.parse(Platform.environment['VIDEO_FRAMES'] ?? '450');
 final _shot = GlobalKey();
 
 class _Mark {
-  _Mark(this.at, [this.to]);
+  _Mark(this.at, [this.to], {this.hold = 3, this.fade = 12});
+  final int hold, fade; // frames kept bright after the lift, then frames to fade out
   final Offset at;
   Offset? to;
   int? lifted; // frame the finger came up
@@ -36,8 +37,8 @@ class _Mark {
 class _Marks extends ChangeNotifier {
   final marks = <_Mark>[];
   int frame = 0;
-  _Mark add(Offset at, [Offset? to]) {
-    final m = _Mark(at, to);
+  _Mark add(Offset at, [Offset? to, int hold = 3, int fade = 12]) {
+    final m = _Mark(at, to, hold: hold, fade: fade);
     marks.add(m);
     notifyListeners();
     return m;
@@ -53,9 +54,10 @@ class _MarkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (final m in marks.marks) {
-      // Held 3 frames after the lift, then gone 12 frames later (about 1 s in all) [owner m416].
+      // Gone about a second after the tap [owner m416]: a tap holds 3 frames and
+      // fades over 12; a long press (held 9 frames) fades over 6 straight away.
       final age = m.lifted == null ? 0 : marks.frame - m.lifted!;
-      final a = 0.95 * (1 - ((age - 3) / 12).clamp(0.0, 1.0));
+      final a = 0.95 * (1 - ((age - m.hold) / m.fade).clamp(0.0, 1.0));
       if (a <= 0) continue;
       final color = const Color(0xFFFFD60A).withValues(alpha: a);
       final line = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 3;
@@ -199,7 +201,7 @@ void main() {
           if (f == expandAt || f == collapseAt) {
             final target = compact ? bar : pill;
             final at = t.getCenter(target) + const Offset(-40, 0);
-            pressMark = marks.add(at);
+            pressMark = marks.add(at, null, compact ? 0 : 3, compact ? 6 : 12);
             if (compact) {
               press = await t.startGesture(at);
             } else {
@@ -208,7 +210,7 @@ void main() {
               marks.touch();
             }
           }
-          if (press != null && (f == expandAt + 10 || f == collapseAt + 10)) {
+          if (press != null && (f == expandAt + 9 || f == collapseAt + 9)) {
             await press.up();
             press = null;
             pressMark!.lifted = f;
