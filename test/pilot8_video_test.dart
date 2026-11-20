@@ -119,7 +119,14 @@ void main() {
         await t.pumpWidget(pilotApp(app, RepaintBoundary(
           key: _shot,
           child: Stack(fit: StackFit.expand, children: [
-            HomeHeaderOpening(child: AppShell(builder: (_, domain) => pilotTab(domain))),
+            // A phone's status bar: the shell is laid out below it.
+            Builder(builder: (c) => MediaQuery(
+              data: MediaQuery.of(c).copyWith(
+                padding: const EdgeInsets.only(top: 36),
+                viewPadding: const EdgeInsets.only(top: 36),
+              ),
+              child: HomeHeaderOpening(child: AppShell(builder: (_, domain) => pilotTab(domain))),
+            )),
             IgnorePointer(child: CustomPaint(painter: _MarkPainter(marks))),
           ]),
         )));
@@ -155,6 +162,10 @@ void main() {
             dragMark!.live = false;
             marks.touch();
             drag = null;
+          }
+          // One frame later: PullToSync reads the sync state in a post-frame
+          // callback, and a busy sync there opens the details sheet instead.
+          if (f == release + 1) {
             app.setPres(pilotSync('downloading', records: 40, newest: pilotNow, syncedThrough: pilotStartEdge));
           }
           // Download fills over ~2 s.
