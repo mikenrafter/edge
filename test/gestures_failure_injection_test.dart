@@ -121,6 +121,29 @@ void main() {
       expect((workout, moment), (1, 1));
     });
 
+    test('a hung non-moment action keeps its claim: the re-send does not run it '
+        'twice (owner m414)', () async {
+      final s = await settings();
+      final claims = <String>{};
+      var workout = 0;
+      GestureDispatcher make(Future<void> Function(Object?) toggle) => GestureDispatcher(
+            settings: s,
+            actionTimeout: const Duration(milliseconds: 40),
+            claim: (k) async => claims.add(k),
+            release: (k) async => claims.remove(k),
+            onMarkMoment: (_) async {},
+            onWorkoutToggle: toggle,
+          );
+      final out = await make((_) async {
+        workout++;
+        await Completer<void>().future; // finished its work, never answers
+      }).handle(_tap());
+      expect(out.last.status, GestureStatus.failed);
+      final again = await make((_) async => workout++).handle(_tap());
+      expect(again.last.status, GestureStatus.skippedDuplicate);
+      expect(workout, 1);
+    });
+
     test('a database that throws on the claim fails closed for every action',
         () async {
       final s = await settings();
