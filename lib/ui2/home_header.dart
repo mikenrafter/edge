@@ -616,7 +616,7 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
                   })));
         trailing = s.calculateTime;
       case _Phase.idle:
-        if (!compact && !_expanded && s.connected != null) {
+        if (!compact && s.connected != null) {
           children.add(Semantics(
             label: s.connected == true ? l?.devicesConnected ?? 'Connected'
                 : l?.devicesNotConnected ?? 'Not connected',
@@ -647,7 +647,9 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
     }
 
     final end = trailing;
-    if (compact || _expanded || end == null) {
+    // The status line is the same open or closed (owner m418): the rows below
+    // add detail, they never take anything away from it.
+    if (compact || end == null) {
       return Row(
         mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
         children: _spaced(children, compact ? 4 : 8),
@@ -692,18 +694,12 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
       TableRow row({
         required Widget icon, required Color color,
         double? progress, IconData? countIcon, String? count, String? time,
-        Color? countColor, String? caption,
+        Color? countColor,
       }) => TableRow(children: [
         icon,
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: caption == null
-              ? _progress(c, progress, color)
-              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  _text(c, caption, style: F.syncDetail, color: muted),
-                  const SizedBox(height: 3),
-                  _progress(c, progress, color),
-                ]),
+          child: _progress(c, progress, color),
         ),
         Padding(
           padding: const EdgeInsets.only(right: 8),
@@ -734,7 +730,6 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
           const TableRow(children: [SizedBox(height: 6), SizedBox(), SizedBox(), SizedBox()]),
           row(icon: _icon(LucideIcons.moon, _metricInk(s.metricDaysDone.sleep, s.total), size: 18),
               color: C.syncCalculate, progress: s.calculateProgress,
-              caption: s.phase == _Phase.calculate ? s.passLabel : null,
               countIcon: LucideIcons.calendarDays,
               count: s.day == null || s.total == null ? null : '${s.day} / ${s.total}',
               time: s.calculateTime),

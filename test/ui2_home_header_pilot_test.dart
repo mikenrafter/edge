@@ -308,7 +308,8 @@ void main() {
         await t.tapAt(t.getTopLeft(find.byKey(_pillKey)) + const Offset(52, 22));
         await _motion(t);
         expect(t.widget<Text>(_under(_detailKey, find.text('25%'))).style?.color, expected);
-        expect(find.byKey(_dotKey), findsNothing);
+        // m418: the status line keeps its connection dot when the detail opens.
+        expect(find.byKey(_dotKey), findsOneWidget);
         await t.pumpWidget(const SizedBox());
       });
     });
@@ -443,19 +444,59 @@ void main() {
     (PassOrigin.sync, 'Calculating'), (PassOrigin.manual, 'Recalculating'),
     (PassOrigin.import, 'Importing'), (PassOrigin.userEdit, 'Updating'),
   ]) {
-    testWidgets('a ${origin.name} pass is labelled $word', (t) async {
-      pilotSurface(t, width: 360);
+    testWidgets('a ${origin.name} pass is labelled $word in the status line only', (t) async {
+      pilotSurface(t, width: 700);
       final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
       await withClock(Clock.fixed(pilotNow), () async {
         await _mountHeader(t, app);
         app.derive.value = DeriveProgress(origin: origin, dayIndex: 1, dayTotal: 3);
         await t.pump();
-        // The pill carries the word when it fits beside the count and the
-        // window (a wide screen); the expanded row always carries it.
-        expect(_under(_pillKey, find.textContaining('2')), findsWidgets);
+        expect(_under(_pillKey, find.text('$word · Day 2 of 3')), findsOneWidget);
         await t.tapAt(t.getTopLeft(find.byKey(_pillKey)) + const Offset(52, 22));
         await _motion(t);
-        expect(_under(_detailKey, find.text(word)), findsOneWidget);
+        // m417: the word lives in the status line, never above the progress bar.
+        expect(_under(_pillKey, find.text('$word · Day 2 of 3')), findsOneWidget);
+        expect(_under(_detailKey, find.text(word)), findsNothing);
+        await t.pumpWidget(const SizedBox());
+      });
+    });
+  }
+
+  // m418: opening the detail never changes the status line above it.
+  for (final calculating in [false, true]) {
+    testWidgets('the status line is the same open or closed '
+        '(${calculating ? 'calculating' : 'idle'})', (t) async {
+      pilotSurface(t, width: 412);
+      final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
+      await withClock(Clock.fixed(pilotNow), () async {
+        await _mountHeader(t, app);
+        if (calculating) {
+          app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 1, dayTotal: 3);
+        }
+        await t.pump();
+        // Texts in the pill that are not inside the detail rows.
+        List<String> line() => _under(_pillKey, find.byType(Text))
+            .evaluate()
+            .where((e) {
+              var inDetail = false;
+              e.visitAncestorElements((a) {
+                if (a.widget.key == _detailKey) inDetail = true;
+                return !inDetail;
+              });
+              return !inDetail;
+            })
+            .map((e) => (e.widget as Text).data ?? '')
+            .where((s) => s.isNotEmpty)
+            .toList();
+        bool dot() => find.byKey(const ValueKey('home-header-connection-dot')).evaluate().isNotEmpty;
+        final closed = line();
+        final closedDot = dot();
+        await t.tapAt(t.getTopLeft(find.byKey(_pillKey)) + const Offset(52, 22));
+        await _motion(t);
+        expect(find.byKey(_detailKey), findsOneWidget);
+        final open = line();
+        expect(open, closed);
+        expect(dot(), closedDot);
         await t.pumpWidget(const SizedBox());
       });
     });
