@@ -17,7 +17,7 @@ import '../pilot/pilot_flags.dart';
 import '../settings/settings_repository.dart';
 import '../state/app_state.dart';
 import '../state/clock_format.dart';
-import '../state/derive_progress.dart' show calculationDayInProgress;
+import '../state/derive_progress.dart' show DeriveProgress, PassOrigin, calculationDayInProgress;
 import '../state/prefs.dart';
 import '../state/recalc_state.dart';
 import 'calendar_day.dart';
@@ -192,9 +192,12 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
   final _standaloneDownloadWindow = _DownloadWindow();
   final _standaloneCalculationWindows = _CalculationWindows();
   Timer? _downloadClock;
+  // A one-day pass that ends inside [_passDebounce] shows nothing [m397].
+  static const _passDebounce = Duration(seconds: 3);
+  DateTime? _singleSince;
+  Timer? _singleTimer;
   late final _alertChanges =
       SettingsRepository.instance.changes.where((change) => change.alerts != null);
-
   void _tickDownload(bool active) {
     if (active) {
       _downloadClock ??= Timer.periodic(Motion.slowTick, (_) {
@@ -206,8 +209,30 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
     }
   }
 
+  /// The pass the header may show: never a background pass, one with no days,
+  /// or a single-day pass younger than [_passDebounce].
+  DeriveProgress? _shownPass(DeriveProgress? raw) {
+    final hidden = raw == null || raw.origin == PassOrigin.background || raw.dayTotal == 0;
+    if (hidden || raw.dayTotal != 1) {
+      _singleSince = null;
+      _singleTimer?.cancel();
+      _singleTimer = null;
+      return hidden ? null : raw;
+    }
+    final since = _singleSince ??= clock.now();
+    final wait = _passDebounce - clock.now().difference(since);
+    if (!wait.isNegative && wait > Duration.zero) {
+      _singleTimer ??= Timer(wait, () {
+        if (mounted) setState(() {});
+      });
+      return null;
+    }
+    return raw;
+  }
+
   @override
   void dispose() {
+    _singleTimer?.cancel();
     _downloadClock?.cancel();
     _pulse.dispose();
     super.dispose();
@@ -249,7 +274,7 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
     final openingHere = opening?.opensOn(widget.tab) == true ? opening : null;
     window.observe(s, band.heldEdge);
     final downloadStep = s.step(SyncStepId.download);
-    final derive = app?.deriveProgress.value;
+    final derive = _shownPass(app?.deriveProgress.value);
     final import = app?.importProgress.value;
     final l = AppLocalizations.of(c);
     final problem = syncProblem(s, l);
@@ -269,6 +294,7 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
     final visible = TickerMode.valuesOf(c).enabled;
     Motion.configureSyncPulse(_pulse, enabled: motion && visible && phase == _Phase.download);
     _tickDownload(visible && phase == _Phase.download && widget.now == null);
+    final passLabel = _passLabel(derive?.origin ?? PassOrigin.sync, l);
     final calculated = derive == null ? s.calculate?.dayIndex : derive.dayIndex;
     final dayTotal = derive == null ? s.calculate?.dayTotal : derive.dayTotal;
     final calcProgress = _fractionDone(calculated, dayTotal);
@@ -310,6 +336,7 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
         total: dayTotal,
         calculateProgress: calcProgress,
         calculateTime: calculateTime,
+        passLabel: passLabel,
         metricDaysDone: (sleep: calculated, recovery: calculated, strain: calculated),
         lastSync: lastSync,
         message: phase == _Phase.error
@@ -531,12 +558,31 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
         ]));
         final day = s.day;
         final total = s.total;
-        children.add(Flexible(child: _text(c,
-          day == null || total == null
-              ? (compact ? _missing : l?.syncStatusCalculating ?? 'Calculating…')
-              : (compact ? '$day/$total' : l?.syncLineDay('$day', '$total', '') ?? 'Day $day of $total'),
-          style: style, color: compact ? muted : null,
-        )));
+        final dayText = day == null || total == null
+            ? null
+            : (compact ? '$day/$total' : l?.syncLineDay('$day', '$total', '') ?? 'Day $day of $total');
+        children.add(Flexible(child: dayText == null
+            ? _text(c, compact ? _missing : s.passLabel, style: style, color: compact ? muted : null)
+            : compact
+                ? _text(c, dayText, style: style, color: muted)
+                // The word that says what started the pass goes first when it
+                // fits beside the day count; on a narrow pill the count wins.
+                : LayoutBuilder(builder: (c, box) {
+                    bool fits(String text) {
+                      final fit = TextPainter(
+                        text: TextSpan(text: text, style: DefaultTextStyle.of(c).style.merge(style)),
+                        textDirection: Directionality.of(c),
+                        textScaler: MediaQuery.textScalerOf(c),
+                        maxLines: 1,
+                      )..layout();
+                      final ok = fit.width.ceilToDouble() <= box.maxWidth;
+                      fit.dispose();
+                      return ok;
+                    }
+                    final full = '${s.passLabel} · $dayText';
+                    final short = '${s.passLabel} · $day/$total';
+                    return _text(c, fits(full) ? full : fits(short) ? short : dayText, style: style);
+                  })));
         trailing = s.calculateTime;
       case _Phase.idle:
         if (!compact && !_expanded && s.connected != null) {
@@ -615,12 +661,18 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
       TableRow row({
         required Widget icon, required Color color,
         double? progress, IconData? countIcon, String? count, String? time,
-        Color? countColor,
+        Color? countColor, String? caption,
       }) => TableRow(children: [
         icon,
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: _progress(c, progress, color),
+          child: caption == null
+              ? _progress(c, progress, color)
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _text(c, caption, style: F.syncDetail, color: muted),
+                  const SizedBox(height: 3),
+                  _progress(c, progress, color),
+                ]),
         ),
         Padding(
           padding: const EdgeInsets.only(right: 8),
@@ -651,6 +703,7 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
           const TableRow(children: [SizedBox(height: 6), SizedBox(), SizedBox(), SizedBox()]),
           row(icon: _icon(LucideIcons.moon, _metricInk(s.metricDaysDone.sleep, s.total), size: 18),
               color: C.syncCalculate, progress: s.calculateProgress,
+              caption: s.phase == _Phase.calculate ? s.passLabel : null,
               countIcon: LucideIcons.calendarDays,
               count: s.day == null || s.total == null ? null : '${s.day} / ${s.total}',
               time: s.calculateTime),
@@ -790,6 +843,7 @@ class _HeaderStatus {
     required this.downloadFinishedThisSync,
     required this.downloadTime, required this.day, required this.total,
     required this.calculateProgress, required this.calculateTime, required this.metricDaysDone,
+    required this.passLabel,
     required this.lastSync, required this.message,
   });
 
@@ -801,8 +855,17 @@ class _HeaderStatus {
   final double? downloadProgress, calculateProgress;
   final String? downloadTime, calculateTime;
   final ({int? sleep, int? recovery, int? strain}) metricDaysDone;
-  final String lastSync, message;
+  final String lastSync, message, passLabel;
 }
+
+/// What started the pass, in one word [m397]. Background passes never reach
+/// the header.
+String _passLabel(PassOrigin origin, AppLocalizations? l) => switch (origin) {
+  PassOrigin.manual => l?.syncPassRecalculating ?? 'Recalculating',
+  PassOrigin.import => l?.syncPassImporting ?? 'Importing',
+  PassOrigin.userEdit => l?.syncPassUpdating ?? 'Updating',
+  PassOrigin.sync || PassOrigin.background => l?.syncPassCalculating ?? 'Calculating',
+};
 
 String? _window(DateTime? start, DateTime? end) =>
     start == null || end == null

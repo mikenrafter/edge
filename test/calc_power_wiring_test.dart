@@ -72,6 +72,7 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/state/derive_progress.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:openstrap_edge/compute/calc_power_policy.dart';
@@ -327,7 +328,7 @@ void main() {
         async.flushMicrotasks();
         expect(h.c.scheduler.snapshot()['power_hold'], isTrue);
         // The manual-sync / re-analyze entry: not `automatic`.
-        unawaited(h.c.afterDrain(heavy: true));
+        unawaited(h.c.afterDrain(origin: PassOrigin.sync, heavy: true));
         async.flushMicrotasks();
         expect(h.calls, hasLength(1));
         expect(h.calls.single.heavy, isTrue);

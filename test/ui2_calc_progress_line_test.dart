@@ -94,30 +94,30 @@ void main() {
   group('deriveProgressLine', () {
     // WHY: the cross-day step is trends, not another daily score.
     test('cross-day calculation names trends', () {
-      expect(deriveProgressLine(const DeriveProgress(crossDay: true)), 'Rebuilding trends');
+      expect(deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync, crossDay: true)), 'Rebuilding trends');
     });
     test('no pass running => null', () {
       expect(deriveProgressLine(null), isNull);
     });
     test('a finished date does not label the active ordinal', () {
       expect(
-          deriveProgressLine(const DeriveProgress(
+          deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync, 
               dayIndex: 3, dayTotal: 12, day: '2026-03-14')),
           'Calculating sleep, recovery and strain · day 4 of 12');
     });
     test('day count without a day', () {
       expect(
-          deriveProgressLine(const DeriveProgress(dayIndex: 3, dayTotal: 12)),
+          deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 12)),
           'Calculating sleep, recovery and strain · day 4 of 12');
     });
     test('a known scope starts at day 1 and an unknown scope has no ordinal', () {
       expect(
-          deriveProgressLine(const DeriveProgress(dayIndex: 0, dayTotal: 12)),
+          deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync, dayIndex: 0, dayTotal: 12)),
           'Calculating sleep, recovery and strain · day 1 of 12');
-      expect(deriveProgressLine(const DeriveProgress()), 'Calculating sleep, recovery and strain');
+      expect(deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync)), 'Calculating sleep, recovery and strain');
     });
     test('waiting', () {
-      expect(deriveProgressLine(const DeriveProgress(waiting: true)),
+      expect(deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync, waiting: true)),
           'Waiting to calculate sleep, recovery and strain');
     });
   });

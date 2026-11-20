@@ -45,8 +45,8 @@ void main() {
   tearDownAll(() => deriveDbTearDown(_db));
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  const pass = DeriveProgress(dayIndex: 3, dayTotal: 10, day: '2026-10-03');
-  const import = DeriveProgress(dayIndex: 1);
+  const pass = DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 10, day: '2026-10-03');
+  const import = DeriveProgress(origin: PassOrigin.sync, dayIndex: 1);
 
   test('an import releasing while a pass runs gives the pass back', () {
     final c = _make();

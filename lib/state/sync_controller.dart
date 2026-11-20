@@ -24,6 +24,7 @@ import '../sync/sync_policy.dart'
         superviseReconnect;
 import 'control_operations.dart';
 import 'derive_coordinator.dart';
+import 'derive_progress.dart' show PassOrigin;
 
 // The sync-session seam, moved out of AppState with no behaviour
 // change. It owns the orchestration around the BLE link, never the engine: the
@@ -1410,6 +1411,7 @@ class SyncController {
       _deriveScheduler.markManualDeriveStarted(hold);
       int? scoped;
       await _deriveCoordinator.afterDrain(
+        origin: PassOrigin.sync,
         processingContext: await _deriveScheduler.pendingProcessingContext(),
         heavy: true,
         changedOnly: true,

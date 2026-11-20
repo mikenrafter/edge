@@ -83,7 +83,7 @@ void main() {
   testWidgets('derive running beats sync', (t) async {
     final app = _App(_syncing);
     addTearDown(app.dispose);
-    app.derive.value = const DeriveProgress(dayIndex: 3, dayTotal: 12);
+    app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 12);
     await t.pumpWidget(_host(app));
     expect(_text(t), 'Calculating sleep, recovery and strain · day 4 of 12');
   });
@@ -122,7 +122,7 @@ void main() {
   testWidgets('import beats derive; copying shows stage and step', (t) async {
     final app = _App(_syncing);
     addTearDown(app.dispose);
-    app.derive.value = const DeriveProgress(dayIndex: 3, dayTotal: 12);
+    app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 12);
     app.importProgress.value =
         const ImportCopying(ImportStage.heartRate, 10, 100, 4, 9);
     await t.pumpWidget(_host(app));
@@ -172,7 +172,7 @@ void main() {
       await measure(null);
       final idle = _App(const SyncPresentationState(), at: _t0);
       final sync = _App(_syncing);
-      final der = _App(_syncing)..derive.value = const DeriveProgress(waiting: true);
+      final der = _App(_syncing)..derive.value = const DeriveProgress(origin: PassOrigin.sync, waiting: true);
       final imp = _App(_syncing)..importProgress.value = long;
       for (final a in [idle, sync, der, imp]) {
         addTearDown(a.dispose);

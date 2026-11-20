@@ -33,7 +33,7 @@ void main() {
               body: Column(children: [CalcLoading(status: 'Reading')]))),
     ));
     final before = t.getSize(find.byType(InlineLoading)).height;
-    app.derive.value = const DeriveProgress(dayIndex: 3, dayTotal: 12);
+    app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 12);
     await t.pump();
     expect(find.text('Calculating sleep, recovery and strain · day 4 of 12'), findsOneWidget);
     expect(t.getSize(find.byType(InlineLoading)).height, before);
@@ -41,15 +41,15 @@ void main() {
 
   testWidgets('progress lines are localised', (t) async {
     final ru = await AppLocalizations.delegate.load(const Locale('ru'));
-    expect(deriveProgressLine(const DeriveProgress(dayIndex: 3, dayTotal: 12), ru),
+    expect(deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 12), ru),
         'Расчёт сна, восстановления и нагрузки · день 4 из 12');
     expect(
         deriveProgressLine(
-            const DeriveProgress(dayIndex: 3, dayTotal: 12, day: 'd'), ru),
+            const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 12, day: 'd'), ru),
         'Расчёт сна, восстановления и нагрузки · день 4 из 12');
-    expect(deriveProgressLine(const DeriveProgress(waiting: true), ru),
+    expect(deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync, waiting: true), ru),
         'Ожидание расчёта сна, восстановления и нагрузки');
-    expect(deriveProgressLine(const DeriveProgress(), ru), 'Расчёт сна, восстановления и нагрузки');
+    expect(deriveProgressLine(const DeriveProgress(origin: PassOrigin.sync), ru), 'Расчёт сна, восстановления и нагрузки');
     expect(
         calcProgressLine(
             const SyncPresentationState(phase: 'deriving', busy: true), ru),

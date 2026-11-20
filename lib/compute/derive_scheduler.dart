@@ -267,6 +267,9 @@ class DeriveScheduler {
   /// after it completes (or its job is given up). See [ImportFocus].
   bool _importPassOwed = false;
 
+  /// The post-import heavy pass is requested and has not ended yet.
+  bool get importPassOwed => _importPassOwed;
+
   /// Hold derivation for the duration of a live workout (see [_workoutActive]).
   /// Queued jobs stay durable and drain the moment the session ends.
   void setWorkoutActive(bool active) {

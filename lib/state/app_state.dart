@@ -1551,8 +1551,7 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
               importProgress.value is ImportPreparing) {
             importProgress.value = const ImportCalculating();
           }
-          _deriveCoordinator.publishProgress(
-              progressOwner, DeriveProgress(dayIndex: days));
+          _deriveCoordinator.publishImport(progressOwner, days);
         },
       );
       lastNoopImport = res;
@@ -4079,6 +4078,7 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
     reanalyzing = true;
     reanalyzeProgress = 'Analyzing…';
     notifyListeners();
+    final pass = _deriveCoordinator.beginPass(PassOrigin.manual);
     try {
       // The user asked for a fresh answer: today's morning pin would otherwise
       // hold the old number in the ring while the re-analysis summary reports
@@ -4098,9 +4098,11 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
         heavy: true,
         onOutcome: (failed, error) { failedDays = failed; runError = error; },
         force: true,
+        onScope: pass.scope,
         // Per-day callback: surface progress AND refresh the UI so each real day's
         // metrics appear as soon as it's derived (Today fills in one day at a time).
         onDayDone: (day, index, total) async {
+          pass.day(day, index, total);
           reanalyzeProgress = 'Analyzing $index/$total';
           if (index == total || index == 1 || index % 3 == 0) {
             notifyListeners();
@@ -4114,6 +4116,7 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
       _log('[derive] reanalyze failed: $e');
       return (days: 0, failedDays: 0, error: '$e');
     } finally {
+      pass.end();
       reanalyzing = false;
       reanalyzeProgress = '';
       notifyListeners(); // screens re-read the derived store
@@ -4316,8 +4319,9 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
     await _waitForDerivation();
     reanalyzing = true;
     notifyListeners();
+    final pass = _deriveCoordinator.beginPass(PassOrigin.userEdit);
     try {
-      await _derive.run(_profile, force: true);
+      await _derive.run(_profile, force: true, onScope: pass.scope, onDayDone: (d, i, t) async => pass.day(d, i, t));
       await _deriveCoordinator.publishNow();
       // The day_result rows just changed — without this no RevisionReload screen
       // re-reads, so an override/nap edit only showed up after a restart.
@@ -4325,6 +4329,7 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
       _log('[derive] sleep-override re-derive failed: $e');
       rethrow;
     } finally {
+      pass.end();
       reanalyzing = false;
       notifyListeners();
     }

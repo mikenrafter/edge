@@ -55,6 +55,11 @@ Widget _header({ValueChanged<String>? onDay}) => HomeHeader(
   onDay: onDay ?? (_) {},
 );
 
+// The pill's count reads "Day 2 of 3", led by the pass word when there is room
+// ("Calculating · Day 2 of 3", or the short "Calculating · 2/3").
+Finder _dayCount(int k, int n) => find.byWidgetPredicate((w) => w is Text && w.data != null &&
+    (w.data!.endsWith('Day $k of $n') || w.data!.endsWith('· $k/$n')));
+
 Finder _under(Key key, Finder matching) =>
     find.descendant(of: find.byKey(key), matching: matching);
 
@@ -113,10 +118,10 @@ void main() {
       expect(_under(_pillKey, find.text('14:48 → 22:49')), findsOneWidget);
       expect(_under(_pillKey, find.byIcon(LucideIcons.download)), findsOneWidget);
 
-      app.derive.value = const DeriveProgress(dayIndex: 1, dayTotal: 3);
+      app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 1, dayTotal: 3);
       app.setPres(pilotSync('deriving'));
       await _motion(t);
-      expect(_under(_pillKey, find.text('Day 2 of 3')), findsOneWidget);
+      expect(_under(_pillKey, _dayCount(2, 3)), findsOneWidget);
       expect(t.getSize(find.byKey(_downloadKey)).width, t.getSize(find.byKey(_barKey)).width);
       expect(t.getSize(find.byKey(_calculateKey)).width,
           closeTo(t.getSize(find.byKey(_barKey)).width * 1 / 3, .01));
@@ -142,7 +147,7 @@ void main() {
     final repo = PilotWakeRepo();
     final app = PilotHeaderApp(pres: pilotSync('deriving'))
       ..repo = repo
-      ..derive.value = const DeriveProgress(dayIndex: 1, dayTotal: 3)
+      ..derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 1, dayTotal: 3)
       ..calculationScope.value = RecalcState(
         days: const {'2026-11-18', '2026-11-17'}, passStartedAt: pilotNow,
       );
@@ -154,7 +159,7 @@ void main() {
       expect(repo.windowReads, [(2, '2026-11-19')]);
       app.calculationScope.value =
           app.calculationScope.value.copyWith(days: const {'2026-11-18'});
-      app.derive.value = const DeriveProgress(dayIndex: 2, dayTotal: 3);
+      app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 2, dayTotal: 3);
       await _motion(t);
       expect(_under(_pillKey, find.text('07:10 → 06:41')), findsOneWidget);
       expect(repo.windowReads, [(2, '2026-11-19'), (2, '2026-11-20')]);
@@ -168,7 +173,7 @@ void main() {
   testWidgets('a missing wake shows the covered dates and neutral battery stays primary', (t) async {
     final app = PilotHeaderApp(pres: pilotSync('deriving'), battery: 50)
       ..repo = PilotWakeRepo(includeFollowingWake: false)
-      ..derive.value = const DeriveProgress(dayIndex: 2, dayTotal: 3)
+      ..derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 2, dayTotal: 3)
       ..calculationScope.value = pilotCalculationScope();
     await withClock(Clock.fixed(pilotNow), () async {
       await _mountHeader(t, app);
@@ -193,10 +198,10 @@ void main() {
         final root = compact ? _barKey : _pillKey;
         for (final total in [3, 7]) {
           for (final (done, current) in [(0, 1), (1, 2), (total - 1, total), (total, total)]) {
-            app.derive.value = DeriveProgress(dayIndex: done, dayTotal: total);
+            app.derive.value = DeriveProgress(origin: PassOrigin.sync, dayIndex: done, dayTotal: total);
             await t.pump();
             final label = compact ? '$current/$total' : 'Day $current of $total';
-            expect(_under(root, find.text(label)), findsOneWidget);
+            expect(_under(root, compact ? find.text(label) : _dayCount(current, total)), findsOneWidget);
             final expected = Color.lerp(const Color(0xff465264), const Color(0xff8b8cf6), done / total);
             for (final metric in [LucideIcons.moon, LucideIcons.batteryCharging, LucideIcons.zap]) {
               final icon = _under(root, find.byIcon(metric));
@@ -205,7 +210,7 @@ void main() {
             }
           }
         }
-        app.derive.value = const DeriveProgress(dayIndex: 1, dayTotal: 3);
+        app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 1, dayTotal: 3);
         await t.pump();
         if (compact) {
           await t.longPress(find.byKey(_chooserKey));
@@ -346,7 +351,7 @@ void main() {
       (t) async {
     pilotSurface(t);
     final app = PilotHeaderApp(pres: pilotSync('deriving'), startEdge: pilotStartEdge)
-      ..derive.value = const DeriveProgress(dayIndex: 1, dayTotal: 3)
+      ..derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 1, dayTotal: 3)
       ..repo = PilotWakeRepo()
       ..calculationScope.value = pilotCalculationScope();
     addTearDown(app.dispose);
@@ -369,7 +374,7 @@ void main() {
         expect(dayLabel, findsOneWidget);
         expect(t.widget<Text>(dayLabel).textAlign, TextAlign.center);
         expect(t.getCenter(dayLabel).dx, t.getCenter(find.byKey(_barKey)).dx);
-        expect(_under(_pillKey, find.text('Day 2 of 3')), findsOneWidget);
+        expect(_under(_pillKey, _dayCount(2, 3)), findsOneWidget);
         expect(_under(_pillKey, find.text('07:10 → 06:41')), findsOneWidget);
       }
       await t.pumpWidget(const SizedBox());
@@ -430,5 +435,88 @@ void main() {
     final preferences = await SharedPreferences.getInstance();
     expect(preferences.getBool(HomeHeader.compactKey), isTrue);
     await t.pumpWidget(const SizedBox());
+  });
+
+  // m397: the pass is labelled by what asked for it; background passes, passes
+  // with no days and one-day passes that end within ~3 s show nothing.
+  for (final (origin, word) in [
+    (PassOrigin.sync, 'Calculating'), (PassOrigin.manual, 'Recalculating'),
+    (PassOrigin.import, 'Importing'), (PassOrigin.userEdit, 'Updating'),
+  ]) {
+    testWidgets('a ${origin.name} pass is labelled $word', (t) async {
+      pilotSurface(t, width: 360);
+      final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
+      await withClock(Clock.fixed(pilotNow), () async {
+        await _mountHeader(t, app);
+        app.derive.value = DeriveProgress(origin: origin, dayIndex: 1, dayTotal: 3);
+        await t.pump();
+        // The pill carries the word when it fits beside the count and the
+        // window (a wide screen); the expanded row always carries it.
+        expect(_under(_pillKey, find.textContaining('2')), findsWidgets);
+        await t.tapAt(t.getTopLeft(find.byKey(_pillKey)) + const Offset(52, 22));
+        await _motion(t);
+        expect(_under(_detailKey, find.text(word)), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      });
+    });
+  }
+
+  testWidgets('a wide pill leads with the word, then the day count', (t) async {
+    pilotSurface(t, width: 700);
+    final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
+    await withClock(Clock.fixed(pilotNow), () async {
+      await _mountHeader(t, app);
+      app.derive.value = const DeriveProgress(origin: PassOrigin.manual, dayIndex: 1, dayTotal: 3);
+      await t.pump();
+      expect(_under(_pillKey, find.text('Recalculating · Day 2 of 3')), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  testWidgets('a background pass leaves the header idle', (t) async {
+    final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
+    await withClock(Clock.fixed(pilotNow), () async {
+      await _mountHeader(t, app);
+      app.derive.value = const DeriveProgress(origin: PassOrigin.background, dayIndex: 1, dayTotal: 3);
+      await t.pump();
+      expect(_under(_pillKey, find.text('50%')), findsOneWidget);
+      expect(find.textContaining('Day '), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  testWidgets('a pass with no days shows nothing', (t) async {
+    final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
+    await withClock(Clock.fixed(pilotNow), () async {
+      await _mountHeader(t, app);
+      app.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 0, dayTotal: 0);
+      await t.pump();
+      expect(_under(_pillKey, find.text('50%')), findsOneWidget);
+      expect(find.textContaining('Calculating'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  testWidgets('a one-day pass shows only once it has lasted 3 s', (t) async {
+    final app = PilotHeaderApp(pres: pilotIdle(), battery: 50);
+    var now = pilotNow;
+    await withClock(Clock(() => now), () async {
+      await _mountHeader(t, app);
+      app.derive.value = const DeriveProgress(origin: PassOrigin.userEdit, dayIndex: 0, dayTotal: 1);
+      await t.pump();
+      expect(find.textContaining('Updating'), findsNothing);
+      now = now.add(const Duration(seconds: 3));
+      await t.pump(const Duration(seconds: 3));
+      expect(_under(_pillKey, find.text('Updating · Day 1 of 1')), findsOneWidget);
+      // A pass that ends inside the window never shows.
+      app.derive.value = null;
+      await t.pump();
+      app.derive.value = const DeriveProgress(origin: PassOrigin.userEdit, dayIndex: 0, dayTotal: 1);
+      await t.pump();
+      app.derive.value = null;
+      await t.pump(const Duration(seconds: 4));
+      expect(find.textContaining('Updating'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
   });
 }

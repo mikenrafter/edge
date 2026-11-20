@@ -19709,6 +19709,10 @@
     "description": "Small text under a flagged day: no notification was shown because quiet hours held it back."
   },
   "syncStatusCalculating": "Calculating…",
+  "syncPassCalculating": "กำลังคำนวณ",
+  "syncPassRecalculating": "กำลังคำนวณใหม่",
+  "syncPassImporting": "กำลังนำเข้า",
+  "syncPassUpdating": "กำลังอัปเดต",
   "@dayTimelineBandEventsGroup": {
     "placeholders": {
       "count": {

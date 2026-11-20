@@ -8,6 +8,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/state/derive_progress.dart';
 import 'package:intl/intl.dart';
 import 'package:openstrap_edge/ble/adapters/ble_hrs.dart';
 import 'package:openstrap_edge/ble/adapters/host.dart';
@@ -308,7 +309,7 @@ void main() {
   // proves: CLAIM(pulse-origin); catches: a second alert for the same day.
   test('a reanalysis that gets there first announces the day once', () async {
     await bandCommit(yesterdayEvening(), 720);
-    await coordinator.afterDrain(heavy: true);
+    await coordinator.afterDrain(origin: PassOrigin.sync, heavy: true);
     expect(await LocalDb.metricValueOn(yesterday, _flag), 1.0);
     expect(shown, hasLength(1));
     expect(isSummary(shown.single), isTrue);
@@ -365,7 +366,7 @@ void main() {
       expect(context.origin, ProcessingOrigin.recentSync);
       expect(context.pulseDays.keys, [yesterday]);
 
-      await coordinator.afterDrain(
+      await coordinator.afterDrain(origin: PassOrigin.sync, 
         processingContext: context,
         heavy: true,
         changedOnly: true,

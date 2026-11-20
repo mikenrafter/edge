@@ -65,7 +65,7 @@ final _states = <String, _Setup>{
   'importing': (a) => a.importProgress.value = const ImportCopying(
       ImportStage.journal, 10, 100, 4, 9),
   'recalculating': (a) =>
-      a.derive.value = const DeriveProgress(dayIndex: 3, dayTotal: 40),
+      a.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 40),
 };
 
 /// (block rect, status-line rect, anchor top-left) as strings.

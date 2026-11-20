@@ -120,7 +120,7 @@ void main() {
     test('a throw is a failed outcome carrying the error', () async {
       final c = make();
       c.debugDeriveRun = deriveHook(throws: StateError('nope'));
-      final o = await c.afterDrain();
+      final o = await c.afterDrain(origin: PassOrigin.sync);
       expect(o.failed, isTrue);
       expect(o.error, contains('nope'));
       expect(host.notifies, 0);
@@ -130,7 +130,7 @@ void main() {
         () async {
       final c = make();
       c.debugDeriveRun = deriveHook(days: ['d4', 'd3', 'd2', 'd1']);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       expect(host.notifies, 4);
     });
 
@@ -141,7 +141,7 @@ void main() {
       final c = make();
       c.debugDeriveRun = deriveHook(days: ['d1']);
       var finished = false;
-      final heavy = c.afterDrain(heavy: true).then((_) => finished = true);
+      final heavy = c.afterDrain(origin: PassOrigin.sync, heavy: true).then((_) => finished = true);
       await settleMs();
       expect(host.reclaims, 1);
       expect(finished, isFalse);
@@ -157,10 +157,10 @@ void main() {
         'full pass; disk reclaim only after a heavy one', () async {
       final c = make();
       c.debugDeriveRun = deriveHook(days: ['d1']);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await settleMs();
       expect((host.steps, host.recovery, host.reclaims), (1, 1, 0));
-      await c.afterDrain(heavy: true);
+      await c.afterDrain(origin: PassOrigin.sync, heavy: true);
       await settleMs();
       expect((host.steps, host.recovery, host.reclaims), (2, 2, 1));
     });
@@ -170,7 +170,7 @@ void main() {
         () async {
       final c = make();
       c.debugDeriveRun = deriveHook(scope: 0);
-      await c.afterDrain(changedOnly: true);
+      await c.afterDrain(origin: PassOrigin.sync, changedOnly: true);
       await settleMs();
       expect((host.steps, host.notifies), (0, 0));
       await c.debugRunScheduled(kind: DeriveJobKind.light);
@@ -183,18 +183,18 @@ void main() {
         'logged, never thrown', () async {
       final c = make();
       c.debugDeriveRun = deriveHook(days: ['d1']);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await settleMs();
       expect(host.exports, 0);
 
       host.healthSync = true;
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await settleMs();
       expect(host.exports, 1);
       expect(host.logs, contains('[health] exported 2 day(s)'));
 
       host.exportThrows = StateError('no health');
-      final o = await c.afterDrain();
+      final o = await c.afterDrain(origin: PassOrigin.sync);
       await settleMs();
       expect(host.exports, 2);
       expect(o.failed, isFalse);
@@ -209,7 +209,7 @@ void main() {
       c.debugDeriveRun = deriveHook(days: ['d2', 'd1']);
       var recalcTicks = 0;
       c.recalc.addListener(() => recalcTicks++);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await settleMs();
       expect(recalcTicks, 0);
       expect(c.recalc.value, RecalcState.idle);
@@ -232,10 +232,10 @@ void main() {
       final gate = Completer<void>();
       c.debugDeriveRun =
           deriveHook(days: ['d2', 'd1'], gate: gate, holdAfter: 0);
-      final running = c.afterDrain();
+      final running = c.afterDrain(origin: PassOrigin.sync);
       await until(() => c.recalc.value.days.length == 2);
       c.debugDeriveRun = deriveHook(reportScope: false, returns: 0);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       expect(c.recalc.value.days, {'d2', 'd1'});
       gate.complete();
       await running;
@@ -269,7 +269,7 @@ void main() {
       final src = FakeArtifactSource();
       final c = make()..debugArtifactSource = src;
       c.debugDeriveRun = deriveHook(days: ['d2', 'd1']);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await until(() => src.candidateCalls.isNotEmpty);
       expect(src.candidateCalls, [
         ['d2', 'd1']
@@ -281,7 +281,7 @@ void main() {
       final c = make()..debugArtifactSource = src;
       host.warmHeld = true;
       c.debugDeriveRun = deriveHook(days: ['d1']);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await settleMs();
       expect(src.candidateCalls, isEmpty);
     });
@@ -291,11 +291,11 @@ void main() {
       final c = make()..debugArtifactSource = src;
       c.scheduler.setOffloadActive(true);
       c.debugDeriveRun = deriveHook(days: ['d1']);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await settleMs();
       expect(src.candidateCalls, isEmpty);
       c.scheduler.setOffloadActive(false);
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       await until(() => src.candidateCalls.isNotEmpty);
       expect(src.candidateCalls.length, 1);
     });
@@ -304,7 +304,7 @@ void main() {
         () async {
       final c = make();
       c.debugDeriveRun = deriveHook(days: ['d1']);
-      final o = await c.afterDrain();
+      final o = await c.afterDrain(origin: PassOrigin.sync);
       expect(o.complete, isTrue);
     });
   });
@@ -363,7 +363,7 @@ void main() {
         onDayDone?.call('d2', 1, 2);
         return 2;
       };
-      await c.afterDrain(heavy: true);
+      await c.afterDrain(origin: PassOrigin.sync, heavy: true);
       await until(() => c.recalc.value.days.length == 2);
       expect(c.deriveProgress.value, isNull);
       gate.complete();
@@ -381,9 +381,81 @@ void main() {
         if (p?.dayTotal case final t?) days.add(t);
       });
       c.debugDeriveRun = deriveHook(days: ['d2', 'd1']);
-      await c.afterDrain(heavy: true);
+      await c.afterDrain(origin: PassOrigin.sync, heavy: true);
       expect(days, isNotEmpty);
       expect(days.every((t) => t == 2), isTrue);
+    });
+
+    // PROOF (sbt-1120, red on pilot-7): the scheduler's automatic passes are
+    // background work too [owner m385]. dev-2026-11-20.log 14:04:11 "running
+    // light pass" -> 14:04:15 "derive: 1 day(s) (light; today-priority)".
+    for (final kind in DeriveJobKind.values) {
+      test('an automatic $kind pass publishes no progress', () async {
+        final c = make();
+        final seen = <DeriveProgress?>[];
+        c.deriveProgress.addListener(() => seen.add(c.deriveProgress.value));
+        c.debugDeriveRun = deriveHook(days: ['d1']);
+        c.debugRescanRecent = ({onScopeDays, onDayDone}) async => 0;
+        await c.debugRunScheduled(kind: kind);
+        expect(seen.whereType<DeriveProgress>(), isEmpty);
+      });
+    }
+  });
+
+  group('pass origin', () {
+    // m397: the header labels a pass by what asked for it, so every request
+    // path names it and the published progress carries it.
+    for (final origin in PassOrigin.values) {
+      test('a ${origin.name} pass publishes ${origin == PassOrigin.background ? 'nothing' : 'its origin'}',
+          () async {
+        final c = make();
+        final seen = <DeriveProgress>[];
+        c.deriveProgress.addListener(() {
+          final p = c.deriveProgress.value;
+          if (p != null) seen.add(p);
+        });
+        c.debugDeriveRun = deriveHook(days: ['d2', 'd1']);
+        await c.afterDrain(origin: origin, heavy: true);
+        if (origin == PassOrigin.background) {
+          expect(seen, isEmpty);
+        } else {
+          expect(seen, isNotEmpty);
+          expect(seen.every((p) => p.origin == origin), isTrue);
+        }
+      });
+    }
+
+    test('a pass with no days publishes nothing', () async {
+      final c = make();
+      final seen = <DeriveProgress>[];
+      c.deriveProgress.addListener(() {
+        final p = c.deriveProgress.value;
+        if (p != null) seen.add(p);
+      });
+      c.debugDeriveRun = deriveHook(days: const []);
+      await c.afterDrain(origin: PassOrigin.sync);
+      expect(seen, isEmpty);
+    });
+
+    test('a sleep edit is an Updating pass and Re-analyze a Recalculating one',
+        () async {
+      final c = make();
+      final edit = c.beginSleepEdit('d1');
+      expect(c.deriveProgress.value?.origin, PassOrigin.userEdit);
+      c.endSleepEdit(edit);
+      final seen = <DeriveProgress>[];
+      c.deriveProgress.addListener(() {
+        final p = c.deriveProgress.value;
+        if (p != null) seen.add(p);
+      });
+      final pass = c.beginPass(PassOrigin.manual);
+      expect(c.deriveProgress.value?.origin, PassOrigin.manual);
+      pass.scope(4);
+      pass.day('d1', 1, 4);
+      expect(c.deriveProgress.value?.dayTotal, 4);
+      pass.end();
+      expect(seen.every((p) => p.origin == PassOrigin.manual), isTrue);
+      expect(c.deriveProgress.value, isNull);
     });
   });
 
@@ -403,8 +475,8 @@ void main() {
         final c = host.coordinator
           ..debugRescanRecent = ({onScopeDays, onDayDone}) async => 0;
         c.debugDeriveRun = deriveHook(days: ['d1']);
-        await c.afterDrain();
-        await c.afterDrain();
+        await c.afterDrain(origin: PassOrigin.sync);
+        await c.afterDrain(origin: PassOrigin.sync);
         await settleMs();
         expect(spy.live, isNotEmpty);
         c.dispose();
@@ -431,7 +503,7 @@ void main() {
       final gate = Completer<void>();
       c.debugDeriveRun =
           deriveHook(days: ['d2', 'd1'], gate: gate, holdAfter: 1);
-      final pass = c.afterDrain();
+      final pass = c.afterDrain(origin: PassOrigin.sync);
       await until(() => c.recalc.value.days.length < 2);
       c.dispose();
       gate.complete();
@@ -453,10 +525,10 @@ void main() {
         onCrossDay?.call(true);
         throw StateError('x');
       };
-      await c.afterDrain();
+      await c.afterDrain(origin: PassOrigin.sync);
       expect(c.recalc.value, RecalcState.idle);
       c.debugDeriveRun = deriveHook(days: ['d1']);
-      final o = await c.afterDrain();
+      final o = await c.afterDrain(origin: PassOrigin.sync);
       expect(o.complete, isTrue);
     });
   });
