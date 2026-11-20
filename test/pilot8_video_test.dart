@@ -70,9 +70,18 @@ class _MarkPainter extends CustomPainter {
   bool shouldRepaint(_MarkPainter old) => true;
 }
 
+/// Home on the pilot's fixed day. A pull reloads Home on the repository's own
+/// "today", which would otherwise be the machine's real date.
+class _DayRepo extends EmptyTabsRepo {
+  @override
+  Future<Map<String, dynamic>> getToday() async => const {'status': {'today_day': '2026-11-19'}};
+  @override
+  Future<List<String>> availableDays() async => const ['2026-11-19', '2026-11-17'];
+}
+
 class _VideoApp extends PilotHeaderApp {
   _VideoApp() : super(pres: pilotIdle(), battery: 50, startEdge: pilotStartEdge) {
-    repo = EmptyTabsRepo();
+    repo = _DayRepo();
   }
   int refreshes = 0;
   @override
