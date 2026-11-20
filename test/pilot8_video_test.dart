@@ -22,7 +22,8 @@ import 'support/home_header_pilot_fakes.dart';
 import 'support/tabs_consistency_fakes.dart';
 
 const _w = 412.0, _h = 915.0, _dpr = 1.5;
-const _fps = 15, _frames = 450;
+const _fps = 15;
+final _frames = int.parse(Platform.environment['VIDEO_FRAMES'] ?? '450');
 final _shot = GlobalKey();
 
 class _Mark {
@@ -101,13 +102,13 @@ void main() {
 
   for (final compact in [false, true]) {
     final name = compact ? 'compact' : 'standard';
-    testWidgets('video frames: $name header', (t) async {
+    testWidgets('video frames: $name header', timeout: const Timeout(Duration(minutes: 25)), (t) async {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(_w, _h);
       addTearDown(t.view.reset);
       final out = Platform.environment['VIDEO_OUT'] ?? '/tmp/p8v-frames';
       final dir = '$out/$name';
-      await Directory(dir).create(recursive: true);
+      await t.runAsync(() => Directory(dir).create(recursive: true));
       await pilotPrefs(compact: compact);
       final app = _VideoApp();
       addTearDown(app.dispose);
