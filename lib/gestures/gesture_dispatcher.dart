@@ -406,6 +406,9 @@ class GestureDispatcher {
       return outcome(GestureStatus.ran);
     } on TimeoutException catch (err) {
       log?.call('[gesture] ${a.id} did not answer in $actionTimeout');
+      // A timeout is not a completion: keeping the claim would refuse the
+      // strap's re-send as a duplicate and lose the moment for good.
+      await _giveBack(claimKey, debounceKey);
       return outcome(GestureStatus.failed, err);
     } catch (err) {
       log?.call('[gesture] ${a.id} failed: $err');
@@ -420,6 +423,16 @@ class GestureDispatcher {
         _lastAccepted.remove(debounceKey);
       }
       return outcome(GestureStatus.failed, err);
+    }
+  }
+
+  Future<void> _giveBack(String? claimKey, String debounceKey) async {
+    if (claimKey != null) {
+      try {
+        await _release(claimKey);
+      } catch (_) {}
+    } else {
+      _lastAccepted.remove(debounceKey);
     }
   }
 

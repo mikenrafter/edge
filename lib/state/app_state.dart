@@ -9024,7 +9024,7 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
         }
         startWorkout(workoutId: id, type: 'other');
       }
-      await HapticFeedback.mediumImpact();
+      unawaited(HapticFeedback.mediumImpact().catchError((Object _) {}));
     } catch (e) {
       _log('[gesture] workout toggle failed: $e');
     }
@@ -9068,7 +9068,10 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
       await r.postJournal(stamp.date, withMomentTag(tags, stamp), note);
       _log('[gesture] moment marked at ${stamp.hhmm} (${stamp.timeSource.name})');
       // The tag is already saved; a missing buzz must not fail the action.
-      await HapticFeedback.mediumImpact().catchError((Object _) {});
+      // Not awaited: with no Activity attached the platform reply may never
+      // come, and every later moment queues behind this chain (dev log
+      // 2026-11-20 04:04, two hours of taps lost).
+      unawaited(HapticFeedback.mediumImpact().catchError((Object _) {}));
     });
     _momentChain = run.then<void>((_) {}, onError: (Object _) {});
     return run;
