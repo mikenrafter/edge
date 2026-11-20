@@ -30,6 +30,9 @@ class PullToSync extends StatefulWidget {
 class _PullToSyncState extends State<PullToSync> {
   static const _trigger = 72.0;
   static const _diameter = 36.0;
+  // Clear space between the wheel and the page below it: the mock-up leaves
+  // 4 px early in the pull and 10 px at the trigger line.
+  static const _gap = 8.0;
 
   double _distance = 0;
   double? _releasedAt;
@@ -120,7 +123,7 @@ class _PullToSyncState extends State<PullToSync> {
           ),
           if (_distance > 0)
             Positioned(
-              top: math.min(-16 + .72 * _distance, _distance - _diameter - 2),
+              top: math.min(-16 + .72 * _distance, _distance - _diameter - _gap),
               child: IgnorePointer(
                 child: Opacity(
                   opacity: progress,

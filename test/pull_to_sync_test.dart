@@ -169,6 +169,27 @@ void main() {
     });
   });
 
+  // why: owner after pilot-7 - the wheel overlapped the header pill. The
+  // icon rect hid it (22 px glyph inside a 36 px disc), so measure the disc.
+  // catches: a disc that reaches the pill, or touches it, at any pull depth.
+  testWidgets('the wheel keeps a gap above the header pill at every pull depth', (t) async {
+    final app = _App();
+    addTearDown(app.dispose);
+    await withClock(Clock.fixed(pilotNow), () async {
+      await _tab(t, app, ShellDomain.today);
+      final pull = await _begin(t);
+      for (var i = 0; i < 12; i++) {
+        await _move(t, pull, 12);
+        final disc = find.ancestor(of: _circle, matching: find.byType(DecoratedBox)).first;
+        expect(t.getRect(disc).bottom + 8,
+            lessThanOrEqualTo(t.getRect(find.byKey(_pill)).top + .01),
+            reason: 'pull step $i');
+      }
+      await pull.up();
+      await t.pumpAndSettle();
+    });
+  });
+
   for (final tab in [ShellDomain.sleep, ShellDomain.activity]) {
     // why: the shipped Sleep and Activity roots must take the same sync path as Today.
     testWidgets('${tab.label} moves its header and starts the shared sync', (t) async {
