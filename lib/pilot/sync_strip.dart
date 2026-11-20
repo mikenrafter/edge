@@ -180,14 +180,14 @@ class SyncStripPlot extends StatelessWidget {
     final p=P.of(c),scaler=MediaQuery.textScalerOf(c);
     final style=DefaultTextStyle.of(c).style.merge(F.cap.copyWith(color:p.on(window.reported?C.domHome:C.n500))).copyWith(inherit:false);
     String label='';double labelWidth=0;
-    if(window.missing>0){
+    if(window.labelShown){
       for(final candidate in [window.label,window.reported?'On band':'Maybe on band','?','']){
         final measure=TextPainter(text:TextSpan(text:candidate,style:style),textDirection:Directionality.of(c),textScaler:scaler,maxLines:1)..layout();
         final width=measure.width.ceilToDouble();measure.dispose();
         if(width+12<=box.maxWidth||candidate.isEmpty){label=candidate;labelWidth=width;break;}
       }
     }
-    final real=window.missing==0?box.maxWidth:math.max(0.0,math.min(box.maxWidth*window.realFraction,box.maxWidth-labelWidth-12));
+    final real=window.missing==0?box.maxWidth:math.max(0.0,math.min(box.maxWidth*window.realFraction,label.isEmpty?box.maxWidth:box.maxWidth-labelWidth-12));
     final height=math.max(44.0,scaler.scale(F.cap.fontSize!)*1.5+14);
     return SizedBox(height:height,child:Stack(children:[
       Positioned.fill(child:CustomPaint(painter:SyncStripPainter(p:p,window:window,graphs:graphs,pending:pending,moments:moments,reviewRanges:reviewRanges,realWidth:real))),

@@ -39,7 +39,7 @@ SyncBandLabelLayout syncBandLabelLayout({required SyncStripWindow window,require
   final nowBounds=Rect.fromLTWH(markerRight-marker.width,math.max(0,band.top-marker.height-2),marker.width,marker.height);
   final maxHeight=math.min(band.height-8,2*(band.center.dy-math.max(band.top+4,nowBounds.bottom+4)));
   var text='';var bounds=Rect.fromCenter(center:band.center,width:0,height:0);
-  for(final candidate in ['${window.label}\n${window.backlogLabel}',
+  for(final candidate in !window.labelShown?const ['']:['${window.label}\n${window.backlogLabel}',
     '${window.reported?'On band':'Maybe on band'}\n$shortTime','?\n$shortTime','?','']){
     final measure=TextPainter(text:TextSpan(text:candidate,style:style),textDirection:TextDirection.ltr,textScaler:scaler,maxLines:2)..layout();
     if(measure.width.ceilToDouble()<=maxWidth&&measure.height<=maxHeight){

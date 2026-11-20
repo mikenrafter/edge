@@ -89,6 +89,15 @@ void main(){
     });
   }
   }
+  // why: m385/m401 - the band-only colour is always drawn, the words only once
+  // the band holds 300 s. catches: the label flashing for 82 s after a sync.
+  for(final (gap,shown) in [(82,false),(484,true)]) {
+    testWidgets('a $gap s band gap ${shown?'shows':'hides'} the band text', (t)async{
+      await mount(t,SyncStripRow(window:SyncStripWindow(now:100000+gap,last:100000,connected:true,reportedNewest:100000+gap),count:0,onOpen:(){}),width:320);
+      expect(find.byKey(const ValueKey('sync-strip-band-label')),shown?findsOneWidget:findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
   // why: the opt-in must preserve today's review card until explicitly enabled.
   // catches: replacing the card unconditionally or enabling the pilot by default.
   testWidgets('flag off keeps both original ActionCard states', (t)async{
@@ -245,4 +254,30 @@ void main(){
     expect(axisCase.bounds.overlaps(axisCase.nowBounds),false);
   });
 
+
+  // PROOF (sbt-1120, red on pilot-7): dev-2026-11-20.log 14:00:15 - the band
+  // reported ~95 s past the last synced record (last 1795208319, offload to
+  // 1795208414). The 2 h of phone-held HR must stay drawn while the band holds
+  // a minute or two [owner m385: an update changes only what changed].
+  test('a short band-only span keeps the phone-held HR line', ()async{
+    final graph=DayGraph(dayStart:35200,hr:List.generate(1440,(i)=>65+(i%30).toDouble()));
+    const last=71200;
+    Future<int> red(SyncStripWindow window)async{
+      final recorder=ui.PictureRecorder();
+      SyncStripPainter(p:P(true),window:window,graphs:[graph]).paint(Canvas(recorder),const Size(240,44));
+      final picture=recorder.endRecording();
+      final image=await picture.toImage(240,44);
+      final bytes=(await image.toByteData(format:ui.ImageByteFormat.rawRgba))!;
+      var n=0;
+      for(var y=0;y<31;y++){for(var x=0;x<240;x++){final o=(y*240+x)*4;
+        final r=bytes.getUint8(o),g=bytes.getUint8(o+1),b=bytes.getUint8(o+2),a=bytes.getUint8(o+3);
+        if(r>g*1.5&&r>b*1.5&&a>0)n++;}}
+      image.dispose();picture.dispose();return n;
+    }
+    final caught=await red(const SyncStripWindow(now:last,last:last,connected:true,reportedNewest:last));
+    const pending=SyncStripWindow(now:last+97,last:last,connected:true,reportedNewest:last+95);
+    expect(pending.label,'On your band');
+    expect(caught,greaterThan(20));
+    expect(await red(pending),greaterThan(20), reason:'realSeconds=${pending.realSeconds}');
+  });
 }
