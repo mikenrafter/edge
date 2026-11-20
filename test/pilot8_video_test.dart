@@ -27,7 +27,7 @@ final _frames = int.parse(Platform.environment['VIDEO_FRAMES'] ?? '450');
 final _shot = GlobalKey();
 
 class _Mark {
-  _Mark(this.at, [this.to], {this.hold = 3, this.fade = 12});
+  _Mark(this.at, this.to, {this.hold = 3, this.fade = 12});
   final int hold, fade; // frames kept bright after the lift, then frames to fade out
   final Offset at;
   Offset? to;
