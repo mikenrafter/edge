@@ -7474,9 +7474,8 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
   SnoozeController get snooze => _snooze ??= _buildSnooze();
   Future<void> dismissPilotAlarm()=>_dismissPilotAlarm();
   Future<void> snoozePilotAlarm()async{
-    final at=pilotWake.firedAt;if(!_pilotWakeOn||at==null||pilotWake.acknowledged)return;
     // Only sleep alarms snooze (kPilotAlarmCapabilities); workout and plain refuse here too.
-    if(!(_pilotFiredAlarm??pilotWake.firedAlarm)!.type.capabilities.snooze)return;
+    final at=pilotWake.firedAt;if(!_pilotWakeOn||at==null||pilotWake.acknowledged||!(_pilotFiredAlarm??pilotWake.firedAlarm)!.type.capabilities.snooze)return;
     _nativeAlarmFiredAt??=at;
     await snooze.onAlarmStopped(AlarmStopCause.expired,at:_wakeNow(),fire:at);
   }
