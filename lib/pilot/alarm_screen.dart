@@ -28,6 +28,8 @@ import '../ui2/day_timeline/timeline_controller.dart';
 import '../ui2/screens/day_timeline.dart' show dayGraph;
 import '../ui2/profile/haptics_settings.dart';
 import '../ui2/theme.dart';
+import 'alarm_hairline.dart';
+import '../notify/notification_prefs.dart' show NotificationPrefs;
 import 'alarm_pilot.dart';
 import 'pilot_flags.dart';
 import 'timeline_chart.dart';
@@ -43,12 +45,16 @@ class PilotAlarmScreen extends StatefulWidget {
 }
 class _AlarmListState extends State<PilotAlarmScreen>{
   List<PilotAlarm> _alarms=[];String? _error;bool _loading=true,_saving=false;
+  HairlineQuiet? _quiet;
   AppLocalizations get l=>AppLocalizations.of(context)??lookupAppLocalizations(const Locale('en'));
   @override void initState(){super.initState();
     try{final alarms=widget.alarms??(widget.loadAlarms==null?PilotAlarmStore.readCached():null);
       if(alarms!=null){_alarms=alarms.map((a)=>a.copy()).toList();_loading=false;}else{_load();}
     }catch(e){_error=e.toString();_loading=false;}
+    if(PilotFlag.alarmHairline.enabled)unawaited(_loadQuiet());
   }
+  // The hairline dots the wearer's quiet time; absent prefs just leave it off.
+  Future<void> _loadQuiet()async{try{final q=await NotificationPrefs.load();if(mounted&&q.quietEnabled)setState(()=>_quiet=HairlineQuiet(q.quietStartMin,q.quietEndMin));}catch(_){/* no quiet time drawn */}}
   Future<void> _load()async{try{final a=await (widget.loadAlarms?.call()??PilotAlarmStore.load());if(mounted)setState((){_alarms=a;_loading=false;});}catch(e){if(mounted)setState((){_error=e.toString();_loading=false;});}}
   Future<void> _save(List<PilotAlarm> alarms)async{
     setState(()=>_saving=true);
@@ -113,6 +119,7 @@ class _AlarmListState extends State<PilotAlarmScreen>{
               Flexible(child:Text(_daysLabel(a,l),key:ValueKey('pilot-alarm-days:${a.id}'),maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.right,style:F.cap.copyWith(color:p.ink3)))])),
             const SizedBox(width:8),
             Switch(value:a.enabled,onChanged:_saving?null:(v){final copies=_alarms.map((x)=>x.copy()).toList();copies.firstWhere((x)=>x.id==a.id).enabled=v;unawaited(_save(copies).catchError((_){ }));})])),
+          if(PilotFlag.alarmHairline.enabled)...[const SizedBox(height:8),Opacity(opacity:a.enabled?1:.35,child:AlarmHairline(key:ValueKey('pilot-hairline:${a.id}'),events:hairlineEvents(a,l),quiet:_quiet))],
           const SizedBox(height:10),
           // v22 .acard.off.dim: an off alarm's graph keeps every mark and range, at .35.
           Opacity(opacity:a.enabled?1:.35,child:IgnorePointer(child:_AlarmChart(alarm:a,now:now,graph:widget.graph,stages:widget.stages,reference:widget.reference,pending:_loading))),
