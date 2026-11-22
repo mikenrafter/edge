@@ -2704,7 +2704,7 @@ class _MomentGroupRowState extends State<MomentGroupRow> {
       return Semantics(
         selected: selected,
         child: Pressable(
-          key: useKey ? widget.memberKeys?[index] : null,
+          key: useKey ? (widget.memberKeys?[index]) : null,
           onTap: () => select(index, at),
           child: ColoredBox(
             color: selected ? p.wash(moment.color ?? C.n500) : Colors.transparent,
