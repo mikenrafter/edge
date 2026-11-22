@@ -8,6 +8,9 @@ enum PilotFlag {
   observations('pilot.observations'),
   alarmScreen('pilot.alarm_screen'),
   wakeMethods('pilot.wake_methods'),
+  /// Pilot-9: the tabbed alarms hub (Alarms, Timers, Reminders, Notifications).
+  /// Needs the alarm pilot, whose list it embeds.
+  alarmsHub('pilot.alarms_hub'),
   timelines('pilot.timelines'),
   syncStrip('pilot.sync_strip'),
   homeHeader('labs.home_header',

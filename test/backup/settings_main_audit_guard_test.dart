@@ -44,7 +44,7 @@ const _mustTravel = {
   'ui.device_lab_tab',
   'ui.gestures_tab',
   'ui.haptics_tab',
-  'pilot.day_timeline.sleep', 'pilot.observations', 'pilot.alarm_screen', 'pilot.wake_methods', 'pilot.timelines', 'ui.full_width_tabs',
+  'pilot.day_timeline.sleep', 'pilot.observations', 'pilot.alarm_screen', 'pilot.wake_methods', 'pilot.alarms_hub', 'pilot.timelines', 'ui.full_width_tabs',
   'labs.home_header', 'ui.home_header_compact',
   'pilot.alarms.v1',
   'workout.stop_pending',
@@ -168,7 +168,7 @@ const _dynamicExamples = {
 // Empty lists are delegating writers, audited at their owning call sites.
 const _indirectKeys = <String, List<String>>{
   'lib/pilot/pilot_flags.dart:flag.key': [
-    'pilot.day_timeline.sleep', 'pilot.observations', 'pilot.alarm_screen', 'pilot.wake_methods', 'pilot.timelines', 'ui.full_width_tabs', 'labs.home_header'],
+    'pilot.day_timeline.sleep', 'pilot.observations', 'pilot.alarm_screen', 'pilot.wake_methods', 'pilot.alarms_hub', 'pilot.timelines', 'ui.full_width_tabs', 'labs.home_header'],
   // Generic facades; the concrete writes are scanned at their callers.
   'lib/settings/settings_repository.dart:key': [],
   'lib/settings/settings_repository.dart:e.key': [],
