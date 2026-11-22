@@ -172,7 +172,7 @@ class Moment {
 
   /// Epoch seconds of each event folded into this line, in order, when it is a
   /// run of the same band event (see [kEventRunGapSec]); empty for anything
-  /// that stands alone. [MomentRow] opens a run to these.
+  /// that stands alone. [MomentGroupRow] opens a run to these.
   final List<int> members;
   /// The band event id this line came from, or NULL for anything else. Only
   /// equal non-null ids can be folded together by [groupRepeatedEvents].
@@ -1309,32 +1309,38 @@ Future<void> _loadPilotStages(String day,DayGraph g)async{
     if (closest != null) {
       if(PilotFlag.timelines.enabled){_pilotInteraction.scroll();_pilotInteraction.focus(closest.moment.at.toDouble());}
       _chart?.reveal(closest.moment.at.toDouble());
-      if (_highlight != closest.id) setState(() => _highlight=closest!.id);
+      if (_highlight != closest.id || _highlightMemberAt != null) {
+        setState(() {
+          _highlight = closest!.id;
+          _highlightMemberAt = null;
+        });
+      }
     }
   }
-  void _selectRow(String id, Moment moment) {
-    final at = moment.at.toDouble();
+  void _selectRow(String id, Moment moment, {int? memberAt}) {
+    final start = memberAt ?? moment.at;
     // Zoom to the item itself: its span with a quarter of it as margin on
     // each side, never narrower than an hour, centred on the item.
-    final end = moment.until != null && moment.until! > moment.at
+    final end = memberAt == null && moment.until != null && moment.until! > start
         ? moment.until!
-        : moment.at;
-    final pad = math.max(900, ((end - moment.at) / 4).round());
-    var lo = moment.at - pad, hi = end + pad;
+        : start;
+    final pad = math.max(900, ((end - start) / 4).round());
+    var lo = start - pad, hi = end + pad;
     if (hi - lo < 3600) {
       final mid = (lo + hi) ~/ 2;
       lo = mid - 1800;
       hi = mid + 1800;
     }
     _chart?.selectRange(lo, hi);
-    _chart?.setScrub(at);
-    if (PilotFlag.timelines.enabled) _pilotInteraction.focus(at);
-    _reveal(id);
+    _chart?.setScrub(start.toDouble());
+    if (PilotFlag.timelines.enabled) _pilotInteraction.focus(start.toDouble());
+    _reveal(id, memberAt: memberAt);
   }
   DayReviewController? _review;
   final _rowKeys = <String, GlobalKey>{};
   final _listController = ScrollController();
   String? _highlight;
+  int? _highlightMemberAt;
   Timer? _highlightTimer;
   bool _allowPop = false;
   bool _askingLeave = false;
@@ -1486,9 +1492,12 @@ Future<void> _loadPilotStages(String day,DayGraph g)async{
     if (mounted && widget.data == null) unawaited(_load());
   }
 
-  void _reveal(String id) {
+  void _reveal(String id, {int? memberAt}) {
     _highlightTimer?.cancel();
-    setState(() => _highlight = id);
+    setState(() {
+      _highlight = id;
+      _highlightMemberAt = memberAt;
+    });
     void scroll() {
       final row = _rowKeys[id]?.currentContext;
       if (row != null) {
@@ -1799,6 +1808,7 @@ Future<void> _loadPilotStages(String day,DayGraph g)async{
       _device = null;
       _deviceBounded = false;
       _highlight = null;
+      _highlightMemberAt = null;
       _loading = true;
       _failed = false;
     });
@@ -1815,24 +1825,23 @@ Future<void> _loadPilotStages(String day,DayGraph g)async{
     final byMoment = {for (final row in rows) row.moment: row};
     for (final g in groupRepeatedEvents(byMoment.keys.toList())) {
       final row = byMoment[g.first]!;
-      if (g.moments.length > 1 || g.isWake) {
+      if (g.count > 1 || g.isWake) {
         final members = [for (final m in g.moments) byMoment[m]!];
         out.add(MomentGroupRow(g,
           key: _rowKeys.putIfAbsent(row.id, GlobalKey.new),
           selectedIndex: members.indexWhere((member) => member.id == _highlight),
-          onSelect: (i) => _selectRow(members[i].id, members[i].moment),
+          selectedMemberAt: _highlightMemberAt,
+          onSelect: (i, at) {
+            final member = members[i];
+            _selectRow(member.id, member.moment,
+                memberAt: member.moment.members.isEmpty ? null : at);
+          },
           memberKeys: [
             null,
             for (final member in members.skip(1))
               _rowKeys.putIfAbsent(member.id, GlobalKey.new),
           ],
         ));
-        continue;
-      }
-      if (g.first.members.isNotEmpty) {
-        out.add(MomentRow(g.first,
-            key: _rowKeys.putIfAbsent(row.id, GlobalKey.new),
-            displayTitle: _repeatTitle(AppLocalizations.of(context), g)));
         continue;
       }
       out.add(Semantics(selected:_highlight==row.id,
@@ -2421,13 +2430,9 @@ List<Widget> timelineBody(BuildContext c, TimelineData d,
             child: Column(
               children: [
                 for (final g in groupRepeatedEvents(d.moments))
-                  g.moments.length > 1 || g.isWake
+                  g.count > 1 || g.isWake
                       ? MomentGroupRow(g, key: ValueKey((g.first.title, g.first.at)))
-                      : MomentRow(g.first,
-                          key: g.first.members.isEmpty
-                              ? null
-                              : ValueKey((g.first.eventId, g.first.at)),
-                          displayTitle: g.count > 1 ? _repeatTitle(l, g) : null),
+                      : MomentRow(g.first),
               ],
             ),
           ),
@@ -2624,11 +2629,13 @@ String _repeatTitle(AppLocalizations? l, MomentGroup group) =>
 class MomentGroupRow extends StatefulWidget {
   const MomentGroupRow(this.group, {
     super.key, this.onSelect, this.selectedIndex = -1, this.memberKeys,
+    this.selectedMemberAt,
   });
 
   final MomentGroup group;
-  final ValueChanged<int>? onSelect;
+  final void Function(int index, int at)? onSelect;
   final int selectedIndex;
+  final int? selectedMemberAt;
   final List<Key?>? memberKeys;
 
   @override
@@ -2689,16 +2696,18 @@ class _MomentGroupRowState extends State<MomentGroupRow> {
       color: f.color,
     ));
     final select = widget.onSelect;
-    Widget member(int index, Widget child) {
+    Widget member(int index, int at, Widget child, {bool useKey = true}) {
       if (select == null) return child;
-      final selected = widget.selectedIndex == index;
+      final moment = g.moments[index];
+      final selected = widget.selectedIndex == index &&
+          (widget.selectedMemberAt ?? moment.at) == at;
       return Semantics(
         selected: selected,
         child: Pressable(
-          key: widget.memberKeys?[index],
-          onTap: () => select(index),
+          key: useKey ? widget.memberKeys?[index] : null,
+          onTap: () => select(index, at),
           child: ColoredBox(
-            color: selected ? p.wash(g.moments[index].color ?? C.n500) : Colors.transparent,
+            color: selected ? p.wash(moment.color ?? C.n500) : Colors.transparent,
             child: child,
           ),
         ),
@@ -2715,7 +2724,7 @@ class _MomentGroupRowState extends State<MomentGroupRow> {
           )
         else
           Row(children: [
-            Expanded(child: member(0, summary)),
+            Expanded(child: member(0, f.at, summary)),
             Pressable(
               onTap: toggle,
               semanticLabel: disclosureLabel,
@@ -2729,8 +2738,8 @@ class _MomentGroupRowState extends State<MomentGroupRow> {
               for (final (i, moment) in g.moments.indexed)
                 // The header already owns the first moment.
                 if (i == 0 && select != null)
-                  Pressable(onTap: () => select(i), child: MomentRow(moment))
-                else member(i, MomentRow(moment)),
+                  Pressable(onTap: () => select(i, moment.at), child: MomentRow(moment))
+                else member(i, moment.at, MomentRow(moment)),
             ]),
           ),
         if (_open && !g.isWake)
@@ -2746,20 +2755,17 @@ class _MomentGroupRowState extends State<MomentGroupRow> {
               children: [
                 for (final (i, moment) in g.moments.indexed)
                   for (final (j, at) in (moment.members.isEmpty ? [moment.at] : moment.members).indexed)
-                    if (j == 0)
-                      member(i, Text(
-                        g.mixed
-                            ? '${clockOfTs(at)}  ${moment.title}'
-                            : clockOfTs(at),
-                        style: F.n17.copyWith(color: p.ink3),
-                      ))
-                    else
+                    member(
+                      i,
+                      at,
                       Text(
                         g.mixed
                             ? '${clockOfTs(at)}  ${moment.title}'
                             : clockOfTs(at),
                         style: F.n17.copyWith(color: p.ink3),
                       ),
+                      useKey: j == 0,
+                    ),
               ],
             ),
           ),

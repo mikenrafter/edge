@@ -7,6 +7,7 @@ import 'package:openstrap_edge/pilot/timeline_chart.dart';
 import 'package:openstrap_edge/state/prefs.dart';
 import 'package:openstrap_edge/ui2/chart_annotations.dart';
 import 'package:openstrap_edge/ui2/screens/day_timeline.dart';
+import 'package:openstrap_edge/ui2/screens/home_screen.dart' show clockOfTs;
 import 'package:openstrap_edge/ui2/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,7 +28,7 @@ Moment _workout(int index) => Moment(
   color: index.isEven ? C.purple : C.blue,
 );
 
-Future<void> _timeline(WidgetTester t) async {
+Future<void> _timeline(WidgetTester t, {List<Moment>? bandEvents}) async {
   SharedPreferences.setMockInitialValues({PilotFlag.timelines.key: true});
   await Prefs.reload();
   t.view.devicePixelRatio = 1;
@@ -46,13 +47,16 @@ Future<void> _timeline(WidgetTester t) async {
         movement: List.generate(1440, (i) => i % 90 < 25 ? .4 : .03),
       ),
       moments: [
-        for (final minute in [0, 1])
-          Moment(
-            at: _start + 7 * 3600 + (40 + minute) * 60,
-            title: 'Band tap',
-            icon: LucideIcons.hand,
-            eventId: 14,
-          ),
+        if (bandEvents != null)
+          ...bandEvents
+        else
+          for (final minute in [0, 1])
+            Moment(
+              at: _start + 7 * 3600 + (40 + minute) * 60,
+              title: 'Band tap',
+              icon: LucideIcons.hand,
+              eventId: 14,
+            ),
         for (var index = 0; index < 30; index++) _workout(index),
       ],
     ))),
@@ -130,5 +134,41 @@ void main() {
     await t.pumpAndSettle();
     expect(controller.zoomed, isTrue);
     expect(controller.scrub, _start + 7 * 3600 + 40 * 60);
+  });
+
+  // why: dayMoments folds nearby taps into one row, but each disclosed time
+  // still needs to select its own event and move the chart to that instant.
+  testWidgets('each coalesced band event selects and scrubs to its own time',
+      (t) async {
+    final first = _start + 7 * 3600 + 40 * 60;
+    final second = first + 60;
+    final events = dayMoments(timeline: {
+      'events': [
+        {'event_id': 14, 'ts': first},
+        {'event_id': 14, 'ts': second},
+      ],
+    });
+    expect(events.single.members, [first, second]);
+    await _timeline(t, bandEvents: events);
+
+    final group = find.byType(MomentGroupRow);
+    final chevron = find.descendant(
+        of: group, matching: find.byIcon(LucideIcons.chevronDown));
+    final clocks = find.descendant(of: group, matching: find.byType(Wrap));
+    Finder clock(int at) =>
+        find.descendant(of: clocks, matching: find.text(clockOfTs(at)));
+    final selected = find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.selected == true);
+
+    expect(clock(second), findsNothing);
+    await t.tap(chevron);
+    await t.pumpAndSettle();
+    for (final (at, other) in [(first, second), (second, first)]) {
+      await t.tap(clock(at));
+      await t.pumpAndSettle();
+      expect(_chart(t).controller.scrub, at);
+      expect(find.ancestor(of: clock(at), matching: selected), findsOneWidget);
+      expect(find.ancestor(of: clock(other), matching: selected), findsNothing);
+    }
   });
 }
