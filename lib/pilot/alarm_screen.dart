@@ -345,12 +345,12 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
   Widget section(String text)=>Padding(padding:const EdgeInsets.fromLTRB(2,16,2,4),child:Text(text.toUpperCase(),style:F.cap.copyWith(color:P.of(context).ink3,fontSize:11,letterSpacing:.4)));
   static const _timing={'bed':(LucideIcons.moon,C.indigo),'early':(LucideIcons.sunrise,C.teal),'gradual':(LucideIcons.vibrate,C.yellow),'sunrise':(LucideIcons.sun,C.orange),
     'wake':(LucideIcons.alarmClock,C.orange),'sound':(LucideIcons.volume2,C.pink),'vibration':(LucideIcons.smartphone,C.pink),'flash':(LucideIcons.flashlight,C.pink),'window':(LucideIcons.dumbbell,C.red)};
-  Widget timeRow(String id,String title,int value,{String? sub,Widget? trailing,Color? timeColor,bool showTime=true})=>GestureDetector(
+  Widget timeRow(String id,String title,int value,{String? sub,Widget? trailing,Color? timeColor,bool showTime=true,IconData? icon})=>GestureDetector(
     key:ValueKey('pilot-time:$id'),dragStartBehavior:DragStartBehavior.down,onHorizontalDragStart:(_){_rowStart=_minuteFor(id);_rowDrag=0;select(id,start+_rowStart*60.0);},
     onHorizontalDragUpdate:(d){_rowDrag+=d.delta.dx;final moved=(_rowDrag/10).round()*5;_handle(id,start+(_rowStart+moved)*60.0);},
     child:Builder(builder:(context){final p=P.of(context),look=_timing[id]??(LucideIcons.clock,C.blue);
       final glow=_glowingTimings.contains(id)&&_rowGlow.isAnimating?p.on(C.blue).withValues(alpha:.3*math.sin(math.pi*_rowGlow.value)):null;
-      return PilotItemRow(icon:look.$1,color:look.$2,title:title,selected:focus==id,glow:glow,action:trailing,timeColor:timeColor,onTap:()=>select(id,start+value*60.0),
+      return PilotItemRow(icon:icon??look.$1,color:look.$2,title:title,selected:focus==id,glow:glow,action:trailing,timeColor:timeColor,onTap:()=>select(id,start+value*60.0),
         time:showTime?formatClock(((value%1440)+1440)%1440~/60,((value%60)+60)%60):'—',timeSub:sub);}));
 
   Widget _resetChip(VoidCallback tap)=>PilotRowChip(l.pilotReset,onTap:tap);
@@ -418,7 +418,7 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
             Opacity(opacity:.85,child:PilotItemRow(key:const ValueKey('pilot-band-backup'),icon:a.band?LucideIcons.watch:LucideIcons.shieldCheck,color:C.blue,title:a.band?l.pilotBandAlarm:l.pilotBandBackup,
               titleSub:methods&&!a.band?l.pilotBackupAfterLatest:l.pilotBackupAtLatest,timeColor:const Color(0xFFC9D2E0),timeSub:l.pilotFixed,
               time:formatClock((a.wakeMinute+(methods&&!a.band?1:0))%1440~/60,(a.wakeMinute+(methods&&!a.band?1:0))%60))),
-          ]else if(a.type==PilotAlarmType.plain)timeRow('wake',l.pilotRings,a.wakeMinute)
+          ]else if(a.type==PilotAlarmType.plain)timeRow('wake',l.pilotRings,a.wakeMinute,icon:LucideIcons.bell)
           else...[timeRow('window',l.pilotWindowStart,a.workoutStartMinute),timeRow('wake',l.pilotWindowEnd,a.wakeMinute)],
           ...[Divider(height:1,color:p.line),
           // Mock-up v22 #primRow (m165, m254): the whole row is the switch; a
