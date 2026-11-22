@@ -75,6 +75,7 @@ class _AlarmListState extends State<PilotAlarmScreen>{
     final type=await showModalBottomSheet<PilotAlarmType>(context:context,backgroundColor:const Color(0xFF20283A),builder:(c)=>Theme(
       data:Theme.of(c).copyWith(highlightColor:const Color(0xFF2A3344),splashColor:Colors.transparent),
       child:SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Padding(padding:const EdgeInsets.fromLTRB(16,12,16,0),child:Align(alignment:Alignment.centerLeft,child:Text(l.pilotNewAlarmHeading,style:F.cap.copyWith(color:const Color(0xFF9AA6B8))))),
         ListTile(key:const ValueKey('pilot-add:sleep'),minTileHeight:56,leading:Icon(LucideIcons.moon,color:P.of(c).on(C.indigo)),title:Text(l.pilotSleepAlarm,style:const TextStyle(color:Color(0xFFE8ECF3))),subtitle:Text(l.pilotSleepAlarmDescription,style:const TextStyle(color:Color(0xFF9AA6B8))),onTap:()=>Navigator.pop(c,PilotAlarmType.sleep)),
         ListTile(key:const ValueKey('pilot-add:workout'),minTileHeight:56,leading:Icon(LucideIcons.dumbbell,color:P.of(c).on(C.red)),title:Text(l.pilotWorkoutAlarm,style:const TextStyle(color:Color(0xFFE8ECF3))),subtitle:Text(l.pilotWorkoutAlarmDescription,style:const TextStyle(color:Color(0xFF9AA6B8))),onTap:()=>Navigator.pop(c,PilotAlarmType.workout)),
         ListTile(key:const ValueKey('pilot-add:plain'),minTileHeight:56,leading:Icon(LucideIcons.bell,color:P.of(c).on(C.orange)),title:Text(l.pilotPlainAlarm,style:const TextStyle(color:Color(0xFFE8ECF3))),subtitle:Text(l.pilotPlainAlarmDescription,style:const TextStyle(color:Color(0xFF9AA6B8))),onTap:()=>Navigator.pop(c,PilotAlarmType.plain)),
@@ -419,10 +420,10 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
               time:formatClock((a.wakeMinute+(methods&&!a.band?1:0))%1440~/60,(a.wakeMinute+(methods&&!a.band?1:0))%60))),
           ]else if(a.type==PilotAlarmType.plain)timeRow('wake',l.pilotRings,a.wakeMinute)
           else...[timeRow('window',l.pilotWindowStart,a.workoutStartMinute),timeRow('wake',l.pilotWindowEnd,a.wakeMinute)],
-          if(a.type!=PilotAlarmType.plain)...[Divider(height:1,color:p.line),
+          ...[Divider(height:1,color:p.line),
           // Mock-up v22 #primRow (m165, m254): the whole row is the switch; a
           // bare star (#f2c94c filled on, #7f8ba0 off), no tile and no Switch.
-          // A workout alarm shows the row at .45, inert.
+          // A workout or plain alarm shows the row at .45, inert (v23 does the same for plain).
           Semantics(key:const ValueKey('pilot-primary'),toggled:a.canBePrimary&&a.primary,enabled:a.canBePrimary,onTap:a.canBePrimary?()=>setState(()=>a.primary=!a.primary):null,excludeSemantics:true,
             label:'${a.canBePrimary&&a.primary?l.pilotPrimaryOn:l.pilotPrimaryOff}. ${a.canBePrimary?'${a.primary?l.pilotPrimaryTapToStop:l.pilotPrimaryTapToMake} ${l.pilotPrimarySub}':l.pilotPrimaryWorkoutSub}',
             child:Opacity(opacity:a.canBePrimary?1:.45,child:QuietTap(behavior:HitTestBehavior.opaque,onTap:a.canBePrimary?()=>setState(()=>a.primary=!a.primary):null,
@@ -463,11 +464,11 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
         if(tab==1&&a.type==PilotAlarmType.workout)...[
           section(l.pilotHeartRateZone),choices([1,2,3,4,5],a.zone,(v)=>a.zone=v,(v)=>l.pilotZoneAtLeast(v).replaceAll('+','')),
           section(l.pilotZoneMinutes),choices([...{2,5,10,a.zoneMinutes}]..sort(),a.zoneMinutes,(v)=>a.zoneMinutes=v,(v)=>l.activityLengthMinutes(v)),
-          // Mock-up v23 Backstop: on arms the band ahead of time; off leaves only the app to ring it.
+          // Mock-up v23: what happens at the window's end, then the Backstop switch (on arms the band ahead of time; off leaves only the app to ring it).
+          Divider(height:1,color:p.line),
+          SetRow(LucideIcons.alarmClock,C.blue,l.pilotWorkoutEndTitle,sub:l.pilotWorkoutEndSub(formatClock(a.wakeMinute~/60,a.wakeMinute%60)),chevron:false),
           toggle(l.pilotBackstop,a.backstop,(v)=>setState(()=>a.backstop=v),key:const ValueKey('pilot-backstop'),enabled:true,
             sub:(a.backstop?l.pilotBackstopOn:l.pilotBackstopOff)(formatClock(a.wakeMinute~/60,a.wakeMinute%60)),icon:LucideIcons.shieldCheck,color:C.blue),
-          if(a.backstop)Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:p.wash(C.blue),borderRadius:BorderRadius.circular(12)),
-            child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(LucideIcons.shieldCheck,size:18,color:p.on(C.blue)),const SizedBox(width:8),Expanded(child:Text(l.pilotWorkoutFailSafe,style:F.cap.copyWith(color:p.ink)))])),
         ],
         if(tab==1&&a.type==PilotAlarmType.plain)...[
           // Mock-up v23 plain "Ringing" pane: the band's own alarm, fixed; one action.

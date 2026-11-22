@@ -16,7 +16,7 @@ void main() {
   });
 
   // catches: the Add sheet missing Plain, or Plain opening a sleep/workout editor.
-  testWidgets('Add offers Plain and opens a plain editor without a primary row', (t) async {
+  testWidgets('Add offers Plain and opens a plain editor with an inert primary row', (t) async {
     final saved = <List<PilotAlarm>>[];
     await pump(t, PilotAlarmScreen(now: DateTime(2026, 11, 23, 5), alarms: const [], onSave: (a) async => saved.add(a)));
     await t.tap(find.byTooltip('Add alarm'));
@@ -27,7 +27,8 @@ void main() {
     expect(find.text('New plain alarm'), findsOneWidget);
     expect(find.byKey(ValueKey('pilot-alarm-tab:${l.pilotTimeTab}')), findsOneWidget);
     expect(find.byKey(ValueKey('pilot-alarm-tab:${l.pilotRinging}')), findsOneWidget);
-    expect(find.byKey(const ValueKey('pilot-primary')), findsNothing);
+    // v23 keeps the primary row for a plain alarm, inert: it cannot be the primary alarm.
+    expect(find.byKey(const ValueKey('pilot-primary')), findsOneWidget);
     await t.tap(find.byKey(ValueKey('pilot-alarm-tab:${l.pilotRinging}')));
     await t.pumpAndSettle();
     expect(find.text(l.pilotPlainRingingNote), findsOneWidget);
