@@ -468,7 +468,7 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
           Divider(height:1,color:p.line),
           SetRow(LucideIcons.alarmClock,C.blue,l.pilotWorkoutEndTitle,sub:l.pilotWorkoutEndSub(formatClock(a.wakeMinute~/60,a.wakeMinute%60)),chevron:false),
           toggle(l.pilotBackstop,a.backstop,(v)=>setState(()=>a.backstop=v),key:const ValueKey('pilot-backstop'),enabled:true,
-            sub:(a.backstop?l.pilotBackstopOn:l.pilotBackstopOff)(formatClock(a.wakeMinute~/60,a.wakeMinute%60)),icon:LucideIcons.shieldCheck,color:C.blue),
+            sub:a.backstop?l.pilotBackstopOn(formatClock(a.wakeMinute~/60,a.wakeMinute%60)):l.pilotBackstopOff(formatClock(a.wakeMinute~/60,a.wakeMinute%60)),icon:LucideIcons.shieldCheck,color:C.blue),
         ],
         if(tab==1&&a.type==PilotAlarmType.plain)...[
           // Mock-up v23 plain "Ringing" pane: the band's own alarm, fixed; one action.
