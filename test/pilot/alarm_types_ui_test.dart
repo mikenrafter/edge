@@ -31,7 +31,7 @@ void main() {
     expect(find.byKey(const ValueKey('pilot-primary')), findsOneWidget);
     await t.tap(find.byKey(ValueKey('pilot-alarm-tab:${l.pilotRinging}')));
     await t.pumpAndSettle();
-    expect(find.text(l.pilotPlainRingingNote), findsOneWidget);
+    expect(find.textContaining('One action: Dismiss. No snooze'), findsOneWidget);
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(saved.single.single.type, PilotAlarmType.plain);

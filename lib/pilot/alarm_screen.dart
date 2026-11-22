@@ -475,7 +475,7 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
           Divider(height:1,color:p.line),
           SetRow(LucideIcons.watch,C.blue,l.pilotBandBuzz,sub:l.pilotPlainBandSub,chevron:false),
           Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:p.wash(C.blue),borderRadius:BorderRadius.circular(12)),
-            child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(LucideIcons.bell,size:18,color:p.on(C.blue)),const SizedBox(width:8),Expanded(child:Text(l.pilotPlainRingingNote,style:F.cap.copyWith(color:p.ink)))])),
+            child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(LucideIcons.bell,size:18,color:p.on(C.blue)),const SizedBox(width:8),Expanded(child:Text(l.pilotPlainRingingNote(formatClock(a.wakeMinute~/60,a.wakeMinute%60)),style:F.cap.copyWith(color:p.ink)))])),
         ],
       ])),
     ])))));
