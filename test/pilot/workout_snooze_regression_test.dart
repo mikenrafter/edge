@@ -25,11 +25,13 @@ void main() {
     LocalDb.dbName = 'pilot_workout_snooze_regression.db';
     await LocalDb.close();
   });
+  // A widget test that builds AppState can leave a database open request pending in its
+  // fake-async zone; an unbounded close then hangs the whole file (seen on Boat, 5 min).
   tearDownAll(() async {
-    await LocalDb.close();
+    await LocalDb.close().timeout(const Duration(seconds: 5), onTimeout: () {});
     await databaseFactory.deleteDatabase(
       '${await databaseFactory.getDatabasesPath()}/${LocalDb.dbName}',
-    );
+    ).timeout(const Duration(seconds: 5), onTimeout: () {});
   });
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
