@@ -5,6 +5,17 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
+/// The clock and the finish listener are interfaces, not function fields: the
+/// heavy-calc guard counts calls through a `Function` as unresolved work.
+abstract interface class HubClock { DateTime now(); }
+
+class SystemHubClock implements HubClock {
+  const SystemHubClock();
+  @override DateTime now() => DateTime.now();
+}
+
+abstract interface class HubFinishListener { void finished(String name); }
+
 class HubTimer {
   HubTimer(this.id, this.name, this.totalMs, this._endsAt);
   final int id;
@@ -48,28 +59,28 @@ HubIntervalPhase? hubIntervalPhase(HubIntervals v, int elapsedMs) {
 }
 
 class HubTimers extends ChangeNotifier {
-  HubTimers({DateTime Function()? now, this.autoTick = true}) : _now = now ?? DateTime.now;
+  HubTimers({HubClock? clock, this.autoTick = true}) : _clock = clock ?? const SystemHubClock();
 
   /// The one engine the app uses, so running timers outlive the screen.
   static final shared = HubTimers();
 
-  final DateTime Function() _now;
+  final HubClock _clock;
   final bool autoTick;
 
   /// Called once when a timer or interval run finishes: the band buzz.
-  void Function(String name)? onFinished;
+  HubFinishListener? onFinished;
 
   final timers = <HubTimer>[];
   var _nextId = 1;
   Timer? _ticker;
-  DateTime now() => _now();
+  DateTime now() => _clock.now();
 
   // presets (Timer tab) and saved interval sets (Intervals tab)
   final presets = <({String? name, int sec})>[(name: null, sec: 60), (name: null, sec: 180), (name: null, sec: 300), (name: null, sec: 600), (name: 'Tea', sec: 240)];
   final saved = <HubIntervals>[HubIntervals('Tabata', 20, 10, 8)];
 
   HubTimer start(int sec, {String? name}) {
-    final t = HubTimer(_nextId++, name ?? 'Timer', sec * 1000, _now().add(Duration(seconds: sec)));
+    final t = HubTimer(_nextId++, name ?? 'Timer', sec * 1000, _clock.now().add(Duration(seconds: sec)));
     timers.insert(0, t);
     _arm();
     notifyListeners();
@@ -85,8 +96,8 @@ class HubTimers extends ChangeNotifier {
 
   void pauseResume(HubTimer t) {
     if (t.done) return;
-    if (t.paused) { t._endsAt = _now().add(Duration(milliseconds: t._pausedLeftMs!)); t._pausedLeftMs = null; _arm(); }
-    else { t._pausedLeftMs = t.leftMs(_now()); }
+    if (t.paused) { t._endsAt = _clock.now().add(Duration(milliseconds: t._pausedLeftMs!)); t._pausedLeftMs = null; _arm(); }
+    else { t._pausedLeftMs = t.leftMs(_clock.now()); }
     notifyListeners();
   }
 
@@ -97,9 +108,9 @@ class HubTimers extends ChangeNotifier {
   DateTime? _swStart;
   final laps = <HubLap>[];
   bool get swRunning => _swStart != null;
-  int swElapsedMs() => _swBaseMs + (_swStart == null ? 0 : _now().difference(_swStart!).inMilliseconds);
+  int swElapsedMs() => _swBaseMs + (_swStart == null ? 0 : _clock.now().difference(_swStart!).inMilliseconds);
   void swToggle() {
-    if (_swStart == null) { _swStart = _now(); } else { _swBaseMs = swElapsedMs(); _swStart = null; }
+    if (_swStart == null) { _swStart = _clock.now(); } else { _swBaseMs = swElapsedMs(); _swStart = null; }
     notifyListeners();
   }
   void swLap() {
@@ -115,11 +126,11 @@ class HubTimers extends ChangeNotifier {
   DateTime? _runStart;
   int? _runPausedMs;
   bool get runPaused => _runPausedMs != null;
-  int runElapsedMs() => _runPausedMs ?? (_runStart == null ? 0 : _now().difference(_runStart!).inMilliseconds);
-  void startIntervals(HubIntervals v) { running = v; _runStart = _now(); _runPausedMs = null; _arm(); notifyListeners(); }
+  int runElapsedMs() => _runPausedMs ?? (_runStart == null ? 0 : _clock.now().difference(_runStart!).inMilliseconds);
+  void startIntervals(HubIntervals v) { running = v; _runStart = _clock.now(); _runPausedMs = null; _arm(); notifyListeners(); }
   void pauseResumeIntervals() {
     if (running == null) return;
-    if (_runPausedMs != null) { _runStart = _now().subtract(Duration(milliseconds: _runPausedMs!)); _runPausedMs = null; _arm(); }
+    if (_runPausedMs != null) { _runStart = _clock.now().subtract(Duration(milliseconds: _runPausedMs!)); _runPausedMs = null; _arm(); }
     else { _runPausedMs = runElapsedMs(); }
     notifyListeners();
   }
@@ -128,12 +139,12 @@ class HubTimers extends ChangeNotifier {
   /// Finishes whatever has run out. Called by the ticker; tests call it with a
   /// moved clock.
   void tick() {
-    final at = _now();
+    final at = _clock.now();
     for (final t in timers) {
-      if (!t.done && !t.paused && t.leftMs(at) == 0) { t.done = true; onFinished?.call(t.name); }
+      if (!t.done && !t.paused && t.leftMs(at) == 0) { t.done = true; onFinished?.finished(t.name); }
     }
     final r = running;
-    if (r != null && _runPausedMs == null && hubIntervalPhase(r, runElapsedMs()) == null) { running = null; _runStart = null; onFinished?.call(r.name); }
+    if (r != null && _runPausedMs == null && hubIntervalPhase(r, runElapsedMs()) == null) { running = null; _runStart = null; onFinished?.finished(r.name); }
     if (!_busy) { _ticker?.cancel(); _ticker = null; }
     notifyListeners();
   }

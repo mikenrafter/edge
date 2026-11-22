@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../haptics/builtin_patterns.dart' show alertSystemKey;
 import '../../haptics/haptic_slots.dart' show slotPatternLabel;
-import '../../haptics/pattern_store.dart' show SavedHapticPattern;
 import '../../notify/alert_policy.dart' show AlertDestination;
 import '../../notify/alert_rule.dart';
 import '../../notify/buzz_sequence.dart';
@@ -101,7 +100,7 @@ class _HubSheetState extends State<HubSheet> {
               // The sub line keeps its height (min 16) so a reason never moves rows.
               SizedBox(height: 16, child: Text(reason ?? desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: F.cap.copyWith(color: reason != null ? kHubWhy : kHubSub, fontSize: 12))),
             ])),
-            SizedBox(width: 18, child: Text(sel ? '✓' : '', textAlign: TextAlign.center, style: const TextStyle(color: kHubAccent))),
+            SizedBox(width: 18, child: sel ? const Icon(LucideIcons.check, size: 16, color: kHubAccent) : null),
           ]))));
   }
 
@@ -119,15 +118,16 @@ class _HubSheetState extends State<HubSheet> {
         trailing: HubChip(_currentPatternName(), key: const ValueKey('hub-pattern-open'), leading: HubRhythm(seq ?? _defaultSequence),
           onTap: noBand || seq == null ? null : () => setState(() { picking = true; pending = _pendingStart(); }))),
       HubSettingRow(icon: LucideIcons.bell, title: 'Phone', disabled: true,
-        why: ext != null ? "$ext, so we don't" : "Today: a notification. Your phone's own settings decide its sound; a style choice comes in a later pilot",
+        why: ext != null ? "$ext, so we don't" : "A notification; your phone's settings decide its sound",
+        whyWarn: ext != null,
         trailing: const HubSeg<String>(options: [('notify', 'Notify'), ('vibrate', 'Vibrate'), ('sound', 'Sound')], value: 'notify',
           icons: {'notify': LucideIcons.bell, 'vibrate': LucideIcons.vibrate, 'sound': LucideIcons.volume2})),
       HubSettingRow(icon: LucideIcons.moon, title: 'Quiet time', disabled: true,
-        why: item.isRule ? '${hubQuietText(hubQuietOf(rule!))} today; a choice per alert comes in a later pilot' : hubChannelQuietText(item.channel!),
+        why: item.isRule ? '${hubQuietText(hubQuietOf(rule!))} (fixed for now)' : hubChannelQuietText(item.channel!),
         trailing: HubSeg<HubQuiet>(options: const [(HubQuiet.skip, 'Skip'), (HubQuiet.wait, 'Wait'), (HubQuiet.ring, 'Ring')],
           value: item.isRule ? hubQuietOf(rule!) : (item.channel == 'alarms' ? HubQuiet.ring : HubQuiet.wait))),
       HubSettingRow(icon: LucideIcons.bluetoothOff, title: 'Band away', disabled: noBand,
-        why: 'Every alert: if the band is away, send to $fallback.',
+        why: 'All alerts: if the band is away, send to $fallback',
         trailing: HubChip('Notification settings ›', onTap: widget.onOpenQuiet, bg: Colors.transparent, fg: kHubAccent)),
       if (widget.onOpenHaptics != null) Align(alignment: Alignment.centerLeft, child: HubChip('All patterns in Haptics ›', key: const ValueKey('hub-open-haptics'), onTap: widget.onOpenHaptics, bg: Colors.transparent, fg: kHubAccent)),
     ]);
@@ -154,7 +154,7 @@ class _HubSheetState extends State<HubSheet> {
       Expanded(child: ListView(children: [for (final (id, name, seq) in _choices) QuietTap(key: ValueKey('hub-pattern:$id'), onTap: () => setState(() => pending = id), behavior: HitTestBehavior.opaque,
         child: Container(constraints: const BoxConstraints(minHeight: 54), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(color: pending == id ? const Color(0xFF232C3D) : null, borderRadius: BorderRadius.circular(10)),
-          child: Row(children: [SizedBox(width: 16, child: Text(pending == id ? '●' : '○', style: const TextStyle(color: kHubAccent))), const SizedBox(width: 10),
+          child: Row(children: [Icon(pending == id ? LucideIcons.circleDot : LucideIcons.circle, size: 16, color: kHubAccent), const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text.rich(TextSpan(text: name, children: [if (id == current) TextSpan(text: ' · current', style: F.cap.copyWith(color: kHubSub))]), style: F.body.copyWith(color: p.ink)),
               const SizedBox(height: 4), HubRhythm(seq)])),

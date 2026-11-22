@@ -75,7 +75,8 @@ class _TimersTabState extends State<HubTimersTab> {
         unit(d.substring(0, 2), 'h', entry.length > 4), const SizedBox(width: 10), unit(d.substring(2, 4), 'm', entry.length > 2), const SizedBox(width: 10), unit(d.substring(4, 6), 's', entry.isNotEmpty)])),
       GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 2.6,
         children: [for (final k in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫']) QuietTap(key: ValueKey('hub-key:$k'), onTap: () => setState(() => entry = hubEntryKey(entry, k)), behavior: HitTestBehavior.opaque,
-          child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14)), child: Text(k, style: F.body.copyWith(fontSize: 20, color: p.ink))))]),
+          child: Container(alignment: Alignment.center, decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14)),
+            child: k == '⌫' ? Icon(LucideIcons.delete, size: 22, color: p.ink) : Text(k, style: F.body.copyWith(fontSize: 20, color: p.ink))))]),
       _acts([_btn('Start', entry.isEmpty || hubEntrySeconds(entry) == 0 ? null : () { t.start(hubEntrySeconds(entry)); setState(() => entry = ''); }, primary: true, key: const ValueKey('hub-timer-start'))]),
       Padding(padding: const EdgeInsets.fromLTRB(2, 14, 2, 6), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Text('PRESETS', style: F.cap.copyWith(color: kHubSec, fontSize: 11, letterSpacing: .44)),
@@ -83,7 +84,7 @@ class _TimersTabState extends State<HubTimersTab> {
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (var i = 0; i < t.presets.length; i++) HubChip('${t.presets[i].name == null ? '' : '${t.presets[i].name} · '}${hubClock(t.presets[i].sec)}${editPresets ? '  ✕' : ''}', key: ValueKey('hub-preset:$i'),
           onTap: () { if (editPresets) { setState(() => t.presets.removeAt(i)); } else { t.start(t.presets[i].sec, name: t.presets[i].name); } }),
-        if (editPresets && entry.isNotEmpty) HubChip('＋ Save ${hubClock(hubEntrySeconds(entry))}', key: const ValueKey('hub-preset-save'), onTap: () { setState(() { t.presets.add((name: null, sec: hubEntrySeconds(entry))); entry = ''; }); }),
+        if (editPresets && entry.isNotEmpty) HubChip('+ Save ${hubClock(hubEntrySeconds(entry))}', key: const ValueKey('hub-preset-save'), onTap: () { setState(() { t.presets.add((name: null, sec: hubEntrySeconds(entry))); entry = ''; }); }),
       ]),
     ];
   }
@@ -128,7 +129,7 @@ class _TimersTabState extends State<HubTimersTab> {
       Row(children: [
         _stepBtn('−', ValueKey('hub-iv-$key-minus:$i'), () => setState(() => set(value - by))),
         SizedBox(width: 62, child: Text('$value${unit.isEmpty ? '' : ' $unit'}', textAlign: TextAlign.center, style: F.body.copyWith(color: p.ink, fontWeight: FontWeight.w500))),
-        _stepBtn('＋', ValueKey('hub-iv-$key-plus:$i'), () => setState(() => set(value + by)))])]));
+        _stepBtn('+', ValueKey('hub-iv-$key-plus:$i'), () => setState(() => set(value + by)))])]));
     return Container(key: ValueKey('hub-interval:$i'), margin: const EdgeInsets.only(bottom: 8), padding: const EdgeInsets.fromLTRB(10, 8, 8, 8), decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [const Icon(LucideIcons.repeat2, size: 18, color: kHubHr), const SizedBox(width: 10),

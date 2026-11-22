@@ -63,7 +63,7 @@ class _HubState extends State<AlarmsHubScreen> {
     }
     // The band buzz at the end goes through the existing dispatcher (the same
     // path as a pattern preview), so it is queued and logged like any buzz.
-    if (app != null) timers.onFinished = (_) => app.previewBuzzSequence(BuzzSequence([0, 500, 1000]));
+    if (app != null) timers.onFinished = _BuzzWhenDone(app);
     if (widget.initialSheet != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) { final it = hubItemById(widget.initialSheet!); if (it != null && mounted) _open(it, tab: widget.sheetTab, pattern: widget.sheetPattern); });
     }
@@ -134,4 +134,10 @@ class _HubState extends State<AlarmsHubScreen> {
           ])),
         ]))))));
   }
+}
+
+class _BuzzWhenDone implements HubFinishListener {
+  _BuzzWhenDone(this.app);
+  final AppState app;
+  @override void finished(String name) { app.previewBuzzSequence(BuzzSequence([0, 500, 1000])); }
 }

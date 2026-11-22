@@ -15,6 +15,18 @@ import 'package:openstrap_edge/state/prefs.dart';
 import 'package:openstrap_edge/ui2/theme.dart' show buildTheme;
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _Clock implements HubClock {
+  _Clock(this.read);
+  final DateTime Function() read;
+  @override DateTime now() => read();
+}
+
+class _Done implements HubFinishListener {
+  _Done(this.names);
+  final List<String> names;
+  @override void finished(String name) => names.add(name);
+}
+
 class _Channels extends ChangeNotifier implements HubChannels {
   final on = <String>{};
   @override bool isOn(String c) => on.contains(c);
@@ -165,13 +177,14 @@ void main() {
 
   group('timers', () {
     var at = DateTime(2026, 11, 22, 20);
+    final clock = _Clock(() => at);
     setUp(() => at = DateTime(2026, 11, 22, 20));
-    HubTimers engine() => HubTimers(now: () => at, autoTick: false);
+    HubTimers engine() => HubTimers(clock: clock, autoTick: false);
     // catches: time counted in ticks (drifts) instead of read from the clock.
     test('a timer counts down from the clock and finishes once', () {
       final e = engine();
       final done = <String>[];
-      e.onFinished = done.add;
+      e.onFinished = _Done(done);
       final t = e.start(60, name: 'Tea');
       at = at.add(const Duration(seconds: 59));
       e.tick();
@@ -245,7 +258,7 @@ void main() {
     test('an interval run ends and buzzes once', () {
       final e = engine();
       final done = <String>[];
-      e.onFinished = done.add;
+      e.onFinished = _Done(done);
       e.startIntervals(e.saved.first);
       at = at.add(const Duration(seconds: 100));
       e.tick();

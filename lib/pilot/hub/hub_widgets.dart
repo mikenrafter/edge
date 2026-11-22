@@ -173,12 +173,12 @@ class _RhythmPainter extends CustomPainter {
 
 /// .hrow: a labelled setting row in the How tab; [why] sits under it in amber.
 class HubSettingRow extends StatelessWidget {
-  const HubSettingRow({super.key, required this.icon, required this.title, required this.trailing, this.why, this.disabled = false, this.first = false});
+  const HubSettingRow({super.key, required this.icon, required this.title, required this.trailing, this.why, this.whyWarn = false, this.disabled = false, this.first = false});
   final IconData icon;
   final String title;
   final Widget trailing;
   final String? why;
-  final bool disabled, first;
+  final bool disabled, first, whyWarn;
   @override Widget build(BuildContext context) {
     final p = P.of(context);
     return Container(constraints: const BoxConstraints(minHeight: 52), decoration: BoxDecoration(border: first ? null : const Border(top: BorderSide(color: Color(0xFF222B3B)))),
@@ -186,7 +186,7 @@ class HubSettingRow extends StatelessWidget {
         Opacity(opacity: disabled ? .4 : 1, child: SizedBox(height: 52, child: Row(children: [
           Icon(icon, size: 18, color: kHubSub), const SizedBox(width: 10),
           Expanded(child: Text(title, style: F.body.copyWith(color: p.ink, fontWeight: FontWeight.w500, fontSize: 13.5))), trailing]))),
-        if (why != null) Padding(padding: const EdgeInsets.fromLTRB(28, 0, 0, 8), child: Text(why!, style: F.cap.copyWith(color: kHubWhy, fontSize: 12))),
+        if (why != null) Padding(padding: const EdgeInsets.fromLTRB(28, 0, 0, 8), child: Text(why!, style: F.cap.copyWith(color: whyWarn ? kHubWhy : kHubSub, fontSize: 12))),
       ]));
   }
 }
