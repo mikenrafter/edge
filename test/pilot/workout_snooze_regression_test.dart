@@ -171,6 +171,36 @@ void main() {
     }
   });
 
+  // why: a ringing plain alarm has one action (v23 "When it rings").
+  // catches: a plain alarm falling back to the sleep card's I'm up / Snooze.
+  testWidgets('ringing plain alarm shows Dismiss only', (t) async {
+    await PilotFlags.set(PilotFlag.alarmScreen, true);
+    await PilotFlags.set(PilotFlag.wakeMethods, true);
+    final now = DateTime(2026, 11, 23, 14, 30);
+    final tea = PilotAlarm(id: 'tea', label: 'Tea break', type: PilotAlarmType.plain, days: {1}, wakeMinute: 14 * 60 + 30);
+    await PilotAlarmStore.save([tea]);
+    final app = AppState.forTesting(engine: FakeAlarmEngine());
+    app.debugWakeClock = () => now;
+    app.debugSnoozeStore = MemorySnoozeStore();
+    try {
+      app.pilotWake.noteFire(tea, now, occurrence: now);
+      await pump(
+        t,
+        ChangeNotifierProvider<AppState>.value(value: app, child: PilotAlarmScreen(now: now)),
+      );
+      expect(find.text('Tea break'), findsAtLeastNWidgets(1));
+      expect(find.text('Dismiss'), findsOneWidget);
+      expect(find.text('Snooze'), findsNothing);
+      expect(find.text("I'm up"), findsNothing);
+      await t.tap(find.text('Dismiss'));
+      await t.pumpAndSettle();
+      expect(app.pilotWake.acknowledged, isTrue);
+    } finally {
+      await t.pumpWidget(const SizedBox());
+      app.dispose();
+    }
+  });
+
   // why: sleep alarms must keep Snooze + I'm up unchanged.
   // catches: accidentally removing Snooze or replacing I'm up on sleep alarms.
   testWidgets('ringing sleep alarm keeps Snooze and I am up unchanged', (t) async {

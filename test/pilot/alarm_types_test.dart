@@ -5,7 +5,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/alarm/snooze/snooze_controller.dart';
@@ -14,7 +13,6 @@ import 'package:openstrap_edge/ble/ble_state.dart' show AlarmConfirmation;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/gestures/strap_event.dart';
 import 'package:openstrap_edge/pilot/alarm_pilot.dart';
-import 'package:openstrap_edge/pilot/alarm_screen.dart';
 import 'package:openstrap_edge/pilot/pilot_flags.dart';
 import 'package:openstrap_edge/pilot/wake_runtime.dart';
 import 'package:openstrap_edge/state/alarm_schedule.dart';
@@ -22,7 +20,6 @@ import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/state/prefs.dart';
 import '../alarm_snooze/snooze_fakes.dart' show MemorySnoozeStore;
 import '../support/fake_alarm_engine.dart';
-import 'screens_test.dart' show pump;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -126,7 +123,7 @@ void main() {
 
   // why: a ringing plain alarm shows Dismiss only and never engages sleep snooze on stop.
   // catches: _noteNativeFire ignoring non-sleep alarms or _handleHapticsTerminated snoozing plain alarms.
-  testWidgets('plain alarm fires natively with Dismiss only and never snoozes on stop', (t) async {
+  test('plain alarm arms natively, is the fired alarm, and never snoozes on stop', () async {
     await PilotFlags.set(PilotFlag.alarmScreen, true);
     await PilotFlags.set(PilotFlag.wakeMethods, true);
     final at = DateTime(2026, 11, 23, 14, 30);
@@ -156,25 +153,13 @@ void main() {
         hex: '',
         deviceId: 'test',
       ));
-      await t.pump();
-
-      await pump(
-        t,
-        ChangeNotifierProvider<AppState>.value(
-          value: app,
-          child: PilotAlarmScreen(now: now),
-        ),
-      );
-      expect(find.text('Tea break'), findsAtLeastNWidgets(1));
-      expect(find.text('Dismiss'), findsOneWidget);
-      expect(find.text('Snooze'), findsNothing);
-      expect(find.text("I'm up"), findsNothing);
+      expect(app.pilotWake.firedAlarm?.id, 'tea', reason: 'the native fire must resolve to the plain alarm');
+      expect(app.pilotWake.firedAlarm?.snooze, isFalse);
 
       // Even if the native band alarm expires without taps, snooze must not start.
       await app.debugOnHapticsTerminated('expired', at: at.add(const Duration(seconds: 30)));
       expect(app.snooze.status.value.phase, SnoozePhase.idle);
     } finally {
-      await t.pumpWidget(const SizedBox());
       app.dispose();
     }
   });
