@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart' show Color, IconData;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../notify/alert_policy.dart';
 import '../../notify/alert_rule.dart';
+import '../../notify/notification_center.dart' show NotificationCenter;
+import '../../notify/notification_prefs.dart';
 
 // Mock-up v8 palette (--med, --grad, --water, --move, --sleep, --hr, --phone, grey).
 const kHubMed = Color(0xFF5ED3C3), kHubGrad = Color(0xFFF2C94C), kHubGrey = Color(0xFF9AA6B8),
@@ -89,14 +91,10 @@ HubItem? hubItemById(String id) {
 const hubComingLater = 'Coming in a later pilot';
 
 /// Why [route] cannot be picked for [item], or null. [rule] is the item's
-/// stored AlertRule (null for relay-channel rows); [batteryPct] is the
-/// battery alert level when the item is the band battery.
-String? hubBlockReason(HubItem item, HubRoute route, {AlertRule? rule, int? batteryPct}) {
+/// stored AlertRule (null for relay-channel rows).
+String? hubBlockReason(HubItem item, HubRoute route, {AlertRule? rule}) {
   if (route == HubRoute.then) return hubComingLater;
   if (route == HubRoute.off) return null;
-  if (item.id == 'device' && batteryPct != null && batteryPct <= 0 && hubHasBand(route)) {
-    return "Can't buzz at 0%: raise the level";
-  }
   if (item.ext != null && hubHasPhone(route)) return "${item.ext}, so we don't";
   if (rule != null && hubHasBand(route) &&
       AlertCapabilityRegistry.destinationSupportReason(rule, 'band') == 'bandScheduleUnavailable') {
@@ -149,12 +147,51 @@ const hubWaterEvery = [(30, '30 min'), (60, '1 h'), (90, '90 min'), (120, '2 h')
 
 String _everyText(int min) => hubWaterEvery.firstWhere((e) => e.$1 == min, orElse: () => (min, '$min min')).$2;
 
-/// The grey line under a row's name. [apps] is (buzzing, seen) for the relay row.
-String hubSubtitle(HubItem it, {required int waterMin, required int batteryPct, (int, int) apps = (0, 0)}) => switch (it.id) {
-  'meds' => 'at each scheduled dose',
-  'checkIn' => 'an evening prompt',
+String hubClockText(int minute) {
+  final m = ((minute % 1440) + 1440) % 1440;
+  return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+}
+
+/// The real times behind a schedule row, from the stored settings; empty when
+/// none exist (the row then shows no hairline).
+class HubTimes {
+  const HubTimes({this.meds = const [], this.checkIn, this.water = const []});
+  final List<int> meds;
+  final int? checkIn;
+  final List<int> water;
+
+  /// The minutes of the day this item fires at, or empty.
+  List<int> of(String id) => switch (id) {
+    'meds' => meds,
+    'checkIn' => checkIn == null ? const [] : [checkIn!],
+    'water' => water,
+    _ => const [],
+  };
+}
+
+/// Water slots from the stored interval and quiet window (the scheduler's own
+/// cadence), or empty when the reminder is off.
+List<int> hubWaterCadence(NotificationPrefs prefs) => NotificationCenter.waterCadenceMinutes(prefs);
+
+/// The quiet window as (from, to) minute spans inside one day, for the dotted
+/// part of a hairline; empty when quiet hours are off.
+List<(int, int)> hubQuietSpans(NotificationPrefs prefs) {
+  if (!prefs.quietEnabled || prefs.quietStartMin == prefs.quietEndMin) return const [];
+  if (prefs.quietStartMin < prefs.quietEndMin) return [(prefs.quietStartMin, prefs.quietEndMin)];
+  return [(0, prefs.quietEndMin), (prefs.quietStartMin, 1440)];
+}
+
+/// A mark is dimmed when the alert skips quiet time and the mark falls in it.
+bool hubDimmed(NotificationPrefs prefs, AlertRule rule, int minute) =>
+    hubQuietOf(rule) == HubQuiet.skip && prefs.inQuietHours(minute);
+
+/// The grey line under a row's name. Where the settings hold a real schedule
+/// the line is that schedule ("08:00, 21:00"), as in the mock-up.
+String hubSubtitle(HubItem it, {required int waterMin, required int batteryPct, (int, int) apps = (0, 0), HubTimes times = const HubTimes()}) => switch (it.id) {
+  'meds' => times.meds.isEmpty ? 'at each scheduled dose' : times.meds.map(hubClockText).join(', '),
+  'checkIn' => times.checkIn == null ? 'an evening prompt' : hubClockText(times.checkIn!),
   'reminders' => 'Sunday evening, when a week found something',
-  'water' => 'every ${_everyText(waterMin)}',
+  'water' => times.water.isEmpty ? 'every ${_everyText(waterMin)}' : 'every ${_everyText(waterMin)}, ${hubClockText(times.water.first)}–${hubClockText(times.water.last)}',
   'movement' => 'after 2 h without moving',
   'windDown' => 'about 45 min before bed',
   'health' => 'when something moves from your usual',

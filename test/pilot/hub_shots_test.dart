@@ -35,6 +35,11 @@ class _Clock implements HubClock {
   @override DateTime now() => read();
 }
 
+class _Schedules implements HubSchedules {
+  @override Future<List<int>> medMinutes(DateTime today) async => [480, 1260];
+  @override Future<double?> bedtimeMin() async => null;
+}
+
 class _Channels extends ChangeNotifier implements HubChannels {
   final on = <String>{'apps', 'calls', 'alarms'};
   @override bool isOn(String c) => on.contains(c);
@@ -43,7 +48,7 @@ class _Channels extends ChangeNotifier implements HubChannels {
 }
 
 NotificationPrefs _prefs() {
-  var p = const NotificationPrefs(waterEnabled: true, waterIntervalMin: 30);
+  var p = const NotificationPrefs(waterEnabled: true, waterIntervalMin: 30, checkInEnabled: true, medsEnabled: true);
   void patch(String id, int mask) => p = p.withAlertRule({...p.alertRule(id).toJson(), 'enabled': mask != 0, 'destinations': mask});
   patch('meds', 1);
   patch('checkIn', 1);
@@ -91,7 +96,7 @@ void main() {
     addTearDown(t.view.reset);
     final patterns = [for (final (i, n) in ['Ripple', 'Double', 'Pill', 'Climb', 'Ramp', 'Low battery'].indexed)
       SavedHapticPattern(id: 'p$i', name: n, sequence: BuzzSequence([0, 250 + i * 40, 600 + i * 90, 1000 + i * 120]))];
-    final ctl = HubController(channels: _Channels(), read: () async => _prefs(), write: (_) async {}, readPatterns: () async => patterns);
+    final ctl = HubController(channels: _Channels(), read: () async => _prefs(), write: (_) async {}, readPatterns: () async => patterns, schedules: _Schedules());
     await ctl.load();
     var at = DateTime(2026, 11, 22, 10);
     final timers = HubTimers(clock: _Clock(() => at), autoTick: false);

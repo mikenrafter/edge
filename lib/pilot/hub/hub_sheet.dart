@@ -50,7 +50,6 @@ class _HubSheetState extends State<HubSheet> {
 
   AlertRule? get rule => item.isRule ? ctl.rule(item.id) : null;
   HubRoute get route => ctl.routeOf(item);
-  int get batteryPct => ctl.prefs.batteryAlertPct;
 
   String _currentPatternName() {
     if (!item.isRule) return 'Default';
@@ -87,7 +86,7 @@ class _HubSheetState extends State<HubSheet> {
   Widget _where(BuildContext context) => Column(children: [for (final (r, name, desc) in hubRoutes) _pick(context, r, name, desc)]);
 
   Widget _pick(BuildContext context, HubRoute r, String name, String desc) {
-    final reason = hubBlockReason(item, r, rule: rule, batteryPct: batteryPct), sel = route == r, p = P.of(context);
+    final reason = hubBlockReason(item, r, rule: rule), sel = route == r, p = P.of(context);
     return Semantics(button: true, enabled: reason == null, selected: sel, label: '$name${reason == null ? '' : '. $reason'}', excludeSemantics: true,
       onTap: reason == null ? () => ctl.setRoute(item, r) : null,
       child: QuietTap(key: ValueKey('hub-route:${r.name}'), onTap: reason == null ? () => ctl.setRoute(item, r) : null, behavior: HitTestBehavior.opaque,
@@ -193,7 +192,7 @@ class _HubSheetState extends State<HubSheet> {
       rows.add(Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Flexible(child: label('Each reminder logs one assumed glass')),
         Switch(key: const ValueKey('hub-water-assume'), value: prefs.waterAssumeDrank, onChanged: ctl.setWaterAssume)]));
     } else if (item.id == 'device') {
-      // The stored floor is 5 % (NotificationPrefs.batteryPctMin); the mock-up's 0 % stop is not reachable until that moves.
+      // Owner decision: the stored 5 to 40 % range stays; there is no 0 % stop.
       final level = (_drag ?? prefs.batteryAlertPct).clamp(NotificationPrefs.batteryPctMin, NotificationPrefs.batteryPctMax).toDouble();
       rows..add(label('Alert when the band drops to ${level.round()}%'))
         ..add(Slider(key: const ValueKey('hub-battery-level'), value: level, min: NotificationPrefs.batteryPctMin.toDouble(), max: NotificationPrefs.batteryPctMax.toDouble(),

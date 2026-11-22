@@ -7,6 +7,7 @@ import '../../notify/buzz_sequence.dart';
 import '../../ui2/scroll_quiet.dart' show QuietTap;
 import '../../ui2/theme.dart';
 import 'hub_policy.dart';
+import '../../notify/notification_prefs.dart';
 
 const kHubCtl = Color(0xFF1B2440), kHubCtlLine = Color(0xFF2F3D66), kHubOn = Color(0xFFDBE4FF),
     kHubDim = Color(0xFF4A5570), kHubOffCtl = Color(0xFF141A26), kHubOffLine = Color(0xFF232C3D),
@@ -80,13 +81,15 @@ class HubCard extends StatelessWidget {
 
 /// .r: icon, name, grey line, quiet line, and the route button on the right.
 class HubRow extends StatelessWidget {
-  const HubRow({super.key, required this.item, required this.route, required this.sub, this.quiet, this.quietKind, this.onTap});
+  const HubRow({super.key, required this.item, required this.route, required this.sub, this.quiet, this.quietKind, this.onTap, this.hairline});
   final HubItem item;
   final HubRoute route;
   final String sub;
   final String? quiet;
   final HubQuiet? quietKind;
   final VoidCallback? onTap;
+  /// The v8 `.hair` under the sub line, for rows with real times.
+  final Widget? hairline;
   @override Widget build(BuildContext context) {
     final p = P.of(context), off = route == HubRoute.off;
     final qc = quietKind == HubQuiet.ring ? kHubRing : quietKind == HubQuiet.wait ? kHubAccent : kHubSub;
@@ -96,6 +99,7 @@ class HubRow extends StatelessWidget {
         Expanded(child: Opacity(opacity: off ? .5 : 1, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(item.name, style: F.body.copyWith(color: p.ink)),
           Text(off ? 'Off' : sub, style: F.cap.copyWith(color: kHubSub, fontSize: 12)),
+          if (!off && hairline != null) hairline!,
           if (!off && quiet != null) Padding(padding: const EdgeInsets.only(top: 2), child: Row(children: [
             Icon(quietKind == HubQuiet.ring ? LucideIcons.bellRing : quietKind == null ? LucideIcons.info : LucideIcons.moon, size: 12, color: qc),
             const SizedBox(width: 4),
@@ -225,3 +229,53 @@ class HubChip extends StatelessWidget {
 
 /// Tabular digits for timers.
 const kHubTabular = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
+
+/// v8 `.hair`: a 6 px strip with the day's quiet time dotted (2 px, 3 on 3 off)
+/// and one 2 px mark per time (3 px when there are six or fewer), in the row's
+/// colour; a mark the alert would skip (in quiet time) is dimmed to 25 %.
+class HubHairline extends StatelessWidget {
+  const HubHairline({super.key, required this.times, required this.color, required this.prefs, required this.dimmed});
+  final List<int> times;
+  final Color color;
+  final NotificationPrefs prefs;
+  final bool Function(int minute) dimmed;
+  @override Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: 5, bottom: 1),
+    child: SizedBox(height: 6, width: double.infinity, child: CustomPaint(painter: _HairPainter(times, color, hubQuietSpans(prefs), [for (final t in times) dimmed(t)]))));
+}
+
+class _HairPainter extends CustomPainter {
+  _HairPainter(this.times, this.color, this.quiet, this.dim);
+  final List<int> times;
+  final Color color;
+  final List<(int, int)> quiet;
+  final List<bool> dim;
+  @override void paint(Canvas canvas, Size size) {
+    final q = Paint()..color = const Color(0xFF3B4380);
+    for (final (a, b) in quiet) {
+      final x0 = a / 1440 * size.width, x1 = b / 1440 * size.width;
+      for (var x = x0; x < x1; x += 6) { canvas.drawRect(Rect.fromLTRB(x, 2, (x + 3).clamp(x0, x1), 4), q); }
+    }
+    final w = times.length <= 6 ? 3.0 : 2.0;
+    for (var i = 0; i < times.length; i++) {
+      final x = times[i] / 1440 * size.width;
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, 0, w, size.height), const Radius.circular(1)),
+        Paint()..color = dim[i] ? color.withValues(alpha: .25) : color);
+    }
+  }
+  @override bool shouldRepaint(_HairPainter o) => o.times != times || o.color != color || o.quiet != quiet || o.dim != dim;
+}
+
+/// v8 `.fab`: 56 px, radius 16, #5c5fd6, with a soft shadow. Drawn with a
+/// BoxShadow, not Material elevation: the elevation shadow rendered as a hard
+/// dark square around the button.
+class HubFab extends StatelessWidget {
+  const HubFab({super.key, required this.icon, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  @override Widget build(BuildContext context) => Semantics(button: true, label: tooltip, excludeSemantics: true, onTap: onTap,
+    child: QuietTap(onTap: onTap, behavior: HitTestBehavior.opaque, child: Container(width: 56, height: 56, alignment: Alignment.center,
+      decoration: BoxDecoration(color: kHubIndigo, borderRadius: BorderRadius.circular(16),
+        boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 12, offset: Offset(0, 4))]),
+      child: Icon(icon, size: 24, color: Colors.white))));
+}

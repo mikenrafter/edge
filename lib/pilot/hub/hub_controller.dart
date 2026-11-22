@@ -3,12 +3,16 @@
 // seam NotificationSettings uses, so the hub and Settings > Alerts never
 // disagree: the hub adds no storage of its own (pilot-9).
 import 'package:flutter/foundation.dart';
+import '../../data/db.dart' show LocalDb;
+import '../../data/med_store.dart' show MedDb;
 import '../../haptics/pattern_store.dart' show SavedHapticPattern;
 import '../../notify/alert_rule.dart';
 import '../../notify/buzz_sequence.dart';
+import '../../notify/notification_center.dart' show NotificationCenter;
 import '../../notify/notification_prefs.dart';
 import '../../notify/notification_relay.dart';
 import '../../settings/settings_repository.dart';
+import '../../state/app_state.dart' show AppState;
 import 'hub_policy.dart';
 
 /// The relay channels behind the other-app rows (apps, calls, phone clock
@@ -34,10 +38,34 @@ class RelayHubChannels extends ChangeNotifier implements HubChannels {
   }
 }
 
+/// Where the stored schedule times come from. Interfaces, not function fields
+/// (heavy-calc guard): the real one reads the med definitions and the learned
+/// bedtime; tests pass a fake.
+abstract interface class HubSchedules {
+  /// Today's active dose minutes, sorted, one per distinct minute.
+  Future<List<int>> medMinutes(DateTime today);
+  /// The Sleep Coach bedtime the check-in is timed from, or null.
+  Future<double?> bedtimeMin();
+}
+
+class StoredHubSchedules implements HubSchedules {
+  const StoredHubSchedules(this.app);
+  final AppState? app;
+  @override Future<List<int>> medMinutes(DateTime today) async {
+    final defs = await MedDb.defs(await LocalDb.instance);
+    final out = <int>{};
+    for (final d in defs) {
+      for (final s in d.schedule) { if (s.onDay(today)) out.add(s.minuteOfDay); }
+    }
+    return out.toList()..sort();
+  }
+  @override Future<double?> bedtimeMin() async => app?.reminderBedtimeMin();
+}
+
 class HubController extends ChangeNotifier {
   HubController({this.channels, Future<NotificationPrefs> Function()? read,
     Future<void> Function(NotificationPrefs)? write, this.after,
-    Future<List<SavedHapticPattern>> Function()? readPatterns})
+    Future<List<SavedHapticPattern>> Function()? readPatterns, this.schedules})
     : _read = read ?? NotificationPrefs.load,
       _write = write ?? _defaultWrite,
       _readPatterns = readPatterns ?? _defaultPatterns;
@@ -48,6 +76,7 @@ class HubController extends ChangeNotifier {
       (await SettingsRepository.instance.patterns()).list;
 
   final HubChannels? channels;
+  final HubSchedules? schedules;
   /// Runs after a save, like NotificationSettings._apply: re-arm reminders,
   /// the water timer and the battery threshold.
   final Future<void> Function(NotificationPrefs next)? after;
@@ -59,6 +88,8 @@ class HubController extends ChangeNotifier {
   List<SavedHapticPattern> patterns = const [];
   bool loaded = false;
   String? error;
+  List<int> _meds = const [];
+  double? _bedtime;
 
   Future<void> load() async {
     try {
@@ -68,6 +99,9 @@ class HubController extends ChangeNotifier {
     } catch (e) {
       error = e.toString();
     }
+    // Missing schedule data only means no hairline for that row.
+    try { _meds = await schedules?.medMinutes(DateTime.now()) ?? const []; } catch (_) { _meds = const []; }
+    try { _bedtime = await schedules?.bedtimeMin(); } catch (_) { _bedtime = null; }
     loaded = true;
     notifyListeners();
   }
@@ -87,6 +121,9 @@ class HubController extends ChangeNotifier {
   }
 
   AlertRule rule(String id) => prefs.alertRule(id);
+
+  /// The real times for the schedule rows, from the stored settings.
+  HubTimes get times => HubTimes(meds: _meds, checkIn: NotificationCenter.checkInMinute(prefs, _bedtime), water: hubWaterCadence(prefs));
 
   HubRoute routeOf(HubItem it) {
     if (!it.isRule) {

@@ -55,7 +55,7 @@ class _HubState extends State<AlarmsHubScreen> {
       ctl = widget.controller!;
     } else {
       _channels = app == null ? null : RelayHubChannels(app.notificationRelay);
-      ctl = HubController(channels: _channels, after: app == null ? null : (next) async {
+      ctl = HubController(channels: _channels, schedules: StoredHubSchedules(app), after: app == null ? null : (next) async {
         await app.refreshAiReminders();
         await app.armWaterReminder(next);
         await app.refreshBatteryThreshold(next);
@@ -84,7 +84,8 @@ class _HubState extends State<AlarmsHubScreen> {
     final rule = it.isRule ? ctl.rule(it.id) : null;
     final q = rule != null ? hubQuietOf(rule) : (it.channel == 'alarms' ? HubQuiet.ring : null);
     return HubRow(key: ValueKey('hub-row:${it.id}'), item: it, route: ctl.routeOf(it),
-      sub: hubSubtitle(it, waterMin: prefs.waterIntervalMin, batteryPct: prefs.batteryAlertPct, apps: ctl.channels?.apps ?? (0, 0)),
+      sub: hubSubtitle(it, waterMin: prefs.waterIntervalMin, batteryPct: prefs.batteryAlertPct, apps: ctl.channels?.apps ?? (0, 0), times: ctl.times),
+      hairline: rule == null || ctl.times.of(it.id).isEmpty ? null : HubHairline(key: ValueKey('hub-hair:${it.id}'), times: ctl.times.of(it.id), color: it.color, prefs: prefs, dimmed: (m) => hubDimmed(prefs, rule, m)),
       quiet: rule != null ? hubQuietText(q!) : hubChannelQuietText(it.channel!), quietKind: q, onTap: () => _open(it));
   }
 
@@ -116,13 +117,14 @@ class _HubState extends State<AlarmsHubScreen> {
     final p = P.of(context);
     return PilotTheme(child: Builder(builder: (context) => Theme(
       // Mock-up v8 .fab: 56 px, radius 16, #5c5fd6.
+      // The Alarms tab keeps the pilot list's own FAB: same colour and shape, flat (the Material elevation shadow is the dark halo).
       data: Theme.of(context).copyWith(floatingActionButtonTheme: const FloatingActionButtonThemeData(backgroundColor: kHubIndigo, foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))))),
+        elevation: 0, focusElevation: 0, hoverElevation: 0, highlightElevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))))),
       child: Scaffold(backgroundColor: p.bg,
-        floatingActionButton: tab == 0 || !_fab ? null : FloatingActionButton(key: const ValueKey('hub-fab'), tooltip: tab == 2 ? 'New reminder' : 'New intervals', onPressed: () {
+        floatingActionButton: tab == 0 || !_fab ? null : HubFab(key: const ValueKey('hub-fab'), icon: LucideIcons.plus, tooltip: tab == 2 ? 'New reminder' : 'New intervals', onTap: () {
           if (tab == 2) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('New reminders come in a later pilot'))); }
           else { setState(() { timers.saved.add(HubIntervals('New intervals', 30, 30, 5)); ivOpen = timers.saved.length - 1; }); }
-        }, child: const Icon(LucideIcons.plus)),
+        }),
         body: SafeArea(child: Column(children: [
           const NavBar('Alarms'),
           Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 4), child: HubTabs(items: const ['Alarms', 'Timers', 'Reminders', 'Notifications'], index: tab, onTap: (i) => setState(() => tab = i),

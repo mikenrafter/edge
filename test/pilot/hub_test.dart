@@ -27,6 +27,14 @@ class _Done implements HubFinishListener {
   @override void finished(String name) => names.add(name);
 }
 
+class _Schedules implements HubSchedules {
+  _Schedules(this.meds, [this.bed]);
+  final List<int> meds;
+  final double? bed;
+  @override Future<List<int>> medMinutes(DateTime today) async => meds;
+  @override Future<double?> bedtimeMin() async => bed;
+}
+
 class _Channels extends ChangeNotifier implements HubChannels {
   final on = <String>{};
   @override bool isOn(String c) => on.contains(c);
@@ -79,14 +87,6 @@ void main() {
       expect(hubBlockReason(calls, HubRoute.off), isNull);
       expect(hubBlockReason(hubItemById('clock')!, HubRoute.phone), "Clock app already rings, so we don't");
     });
-    // catches: a band choice offered when the band cannot buzz.
-    test('battery at 0 % blocks the band choices in place', () {
-      final b = hubItemById('device')!;
-      expect(hubBlockReason(b, HubRoute.band, batteryPct: 0), "Can't buzz at 0%: raise the level");
-      expect(hubBlockReason(b, HubRoute.both, batteryPct: 0), isNotNull);
-      expect(hubBlockReason(b, HubRoute.phone, batteryPct: 0), isNull);
-      expect(hubBlockReason(b, HubRoute.band, batteryPct: 5), isNull);
-    });
     // catches: offering Band for a schedule the band cannot run (falls back silently).
     test('band schedule unavailable kinds disable band choices', () {
       final c = hubItemById('checkIn')!;
@@ -105,6 +105,34 @@ void main() {
     test('battery levels stay inside the stored bounds', () {
       expect(hubBatteryLevels.first, NotificationPrefs.batteryPctMin);
       expect(hubBatteryLevels.last, NotificationPrefs.batteryPctMax);
+    });
+    // catches: a descriptive line where the stored schedule is known.
+    test('subtitles show the real schedule when it exists', () {
+      final meds = hubItemById('meds')!, water = hubItemById('water')!, check = hubItemById('checkIn')!;
+      String sub(HubItem i, HubTimes t) => hubSubtitle(i, waterMin: 30, batteryPct: 15, times: t);
+      expect(sub(meds, const HubTimes(meds: [480, 1260])), '08:00, 21:00');
+      expect(sub(meds, const HubTimes()), 'at each scheduled dose');
+      expect(sub(check, const HubTimes(checkIn: 1230)), '20:30');
+      expect(sub(check, const HubTimes()), 'an evening prompt');
+      expect(sub(water, const HubTimes(water: [420, 450, 1290])), 'every 30 min, 07:00–21:30');
+      expect(sub(water, const HubTimes()), 'every 30 min');
+    });
+    // catches: the water slots disagreeing with the scheduler's cadence, or quiet spans wrong across midnight.
+    test('water cadence and quiet spans come from the stored prefs', () {
+      const prefs = NotificationPrefs(waterEnabled: true, waterIntervalMin: 30);
+      final slots = hubWaterCadence(prefs);
+      expect(slots.first, 420);
+      expect(slots.last, 1290);
+      expect(hubWaterCadence(const NotificationPrefs()), isEmpty);
+      expect(hubQuietSpans(prefs), [(0, 420), (1320, 1440)]);
+      expect(hubQuietSpans(prefs.copyWith(quietEnabled: false)), isEmpty);
+    });
+    // catches: dimming marks the alert would still deliver, or leaving skipped ones lit.
+    test('only skip-in-quiet alerts dim marks inside quiet time', () {
+      const prefs = NotificationPrefs();
+      expect(hubDimmed(prefs, prefs.alertRule('water'), 23 * 60), true);
+      expect(hubDimmed(prefs, prefs.alertRule('water'), 12 * 60), false);
+      expect(hubDimmed(prefs, prefs.alertRule('meds'), 23 * 60), false);
     });
     // catches: rows in the wrong tab.
     test('reminders and notifications list the v8 groups', () {
@@ -288,7 +316,7 @@ void main() {
     test('the hub flag is off by default', () => expect(PilotFlag.alarmsHub.enabled, false));
 
     Widget hub(HubController c, {int tab = 0, String? sheet, int sheetTab = 0, String? pattern, int tmode = 0}) =>
-        AlarmsHubScreen(initialTab: tab, controller: c, timers: HubTimers(autoTick: false), alarmsTab: const Center(child: Text('alarm list')),
+        AlarmsHubScreen(key: UniqueKey(), initialTab: tab, controller: c, timers: HubTimers(autoTick: false), alarmsTab: const Center(child: Text('alarm list')),
             initialSheet: sheet, sheetTab: sheetTab, sheetPattern: pattern, timersMode: tmode);
 
     // catches: tab order or the FAB showing on tabs that must not have it.
@@ -359,6 +387,41 @@ void main() {
       expect(t.getSize(find.byKey(const ValueKey('hub-sheet'))).height, h);
       expect(find.byKey(const ValueKey('hub-water-every')), findsOneWidget);
       expect(find.byKey(const ValueKey('hub-water-assume')), findsOneWidget);
+    });
+
+    // catches: a hairline on rows without times, a missing one on rows with times, or invented times.
+    testWidgets('reminder hairlines show real times only', (t) async {
+      var prefs = const NotificationPrefs(waterEnabled: true, checkInEnabled: true, medsEnabled: true);
+      for (final id in ['water', 'checkIn', 'meds', 'movement']) {
+        prefs = prefs.withAlertRule({...prefs.alertRule(id).toJson(), 'enabled': true, 'destinations': 1});
+      }
+      final c = HubController(read: () async => prefs, write: (_) async {}, readPatterns: () async => const [], schedules: _Schedules([480, 1260]));
+      await c.load();
+      await _pump(t, hub(c, tab: 2));
+      for (final id in ['water', 'checkIn', 'meds']) { expect(find.byKey(ValueKey('hub-hair:$id')), findsOneWidget, reason: id); }
+      for (final id in ['movement', 'windDown', 'reminders']) { expect(find.byKey(ValueKey('hub-hair:$id')), findsNothing, reason: id); }
+      expect(find.text('08:00, 21:00'), findsOneWidget);
+      expect(find.text('20:30'), findsOneWidget);
+      expect(t.getSize(find.byKey(const ValueKey('hub-hair:meds'))).height, 12); // 6 px strip + v8 margin 5 0 1
+      // No stored doses: the row keeps its descriptive line and no hairline.
+      final none = HubController(read: () async => prefs, write: (_) async {}, readPatterns: () async => const [], schedules: _Schedules(const []));
+      await none.load();
+      await _pump(t, hub(none, tab: 2));
+      expect(find.byKey(const ValueKey('hub-hair:meds')), findsNothing);
+      expect(find.text('at each scheduled dose'), findsOneWidget);
+    });
+
+    // catches: the FAB drawn through Material elevation (hard dark halo) or at the wrong size.
+    testWidgets('hub FAB is a 56 px rounded square with a box shadow only', (t) async {
+      final c = _ctl();
+      await c.load();
+      await _pump(t, hub(c, tab: 2));
+      final fab = find.byKey(const ValueKey('hub-fab'));
+      expect(t.getSize(find.descendant(of: fab, matching: find.byType(Container)).first), const Size(56, 56));
+      final box = t.widget<Container>(find.descendant(of: fab, matching: find.byType(Container)).first).decoration! as BoxDecoration;
+      expect(box.borderRadius, BorderRadius.circular(16));
+      expect(box.boxShadow, isNotEmpty);
+      expect(find.descendant(of: fab, matching: find.byType(FloatingActionButton)), findsNothing);
     });
 
     // catches: the item-settings footer appearing for items without a stored setting.
