@@ -190,7 +190,8 @@ void main() {
       );
       expect(find.text('Tea break'), findsAtLeastNWidgets(1));
       expect(find.text('Dismiss'), findsOneWidget);
-      expect(find.text('Snooze'), findsNothing);
+      // The card's "Snooze: None" readout is a label (v23 statsOf), not an action.
+      expect(find.widgetWithText(TextButton, 'Snooze'), findsNothing);
       expect(find.text("I'm up"), findsNothing);
       await t.tap(find.text('Dismiss'));
       await t.pumpAndSettle();
