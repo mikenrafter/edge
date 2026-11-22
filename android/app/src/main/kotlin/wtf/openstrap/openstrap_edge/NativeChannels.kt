@@ -236,12 +236,16 @@ object NativeChannels {
                             "broadcast_to_tasker"
                         )
                     )
+                    "setTorch" -> result.success(try {
+                        setTorch(app, call.argument<Boolean>("enabled") == true)
+                    } catch (e: Exception) { false })
                     "perform" -> result.success(
                         perform(
                             app,
                             call.argument<String>("action") ?: "",
                             call.argument<String>("slot"),
-                            call.argument<Int>("taps")
+                            call.argument<Int>("taps"),
+                            call.argument<Boolean>("ensurePlaying") == true
                         )
                     )
                     else -> result.notImplemented()
@@ -402,7 +406,7 @@ object NativeChannels {
         }
     }
 
-    private fun perform(ctx: Context, action: String, slot: String? = null, taps: Int? = null): Boolean {
+    private fun perform(ctx: Context, action: String, slot: String? = null, taps: Int? = null, ensurePlaying: Boolean = false): Boolean {
         return try {
             when (action) {
                 "media_play_pause" -> dispatchMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
@@ -410,7 +414,7 @@ object NativeChannels {
                 "media_prev" -> dispatchMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                 "volume_up" -> adjustVolume(ctx, AudioManager.ADJUST_RAISE)
                 "volume_down" -> adjustVolume(ctx, AudioManager.ADJUST_LOWER)
-                "ring_phone" -> ringPhone(ctx)
+                "ring_phone" -> return ringPhone(ctx, ensurePlaying)
                 "torch" -> toggleTorch(ctx)
                 "broadcast_to_tasker" -> sendTaskerBroadcast(ctx, slot, taps)
                 else -> return false
@@ -578,15 +582,17 @@ object NativeChannels {
         )
     }
 
-    private fun ringPhone(ctx: Context) {
+    private fun ringPhone(ctx: Context, ensurePlaying: Boolean): Boolean {
         // Toggle: a second double-tap while it's ringing stops it early.
         if (activeRingtone?.isPlaying == true) {
+            // Alarm retries ensure a wake is playing; gestures retain their toggle.
+            if (ensurePlaying) return true
             stopRing()
-            return
+            return true
         }
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-        val rt = RingtoneManager.getRingtone(ctx.applicationContext, uri) ?: return
+        val rt = RingtoneManager.getRingtone(ctx.applicationContext, uri) ?: return !ensurePlaying
         // Loop for the whole find-my-phone window (API 28+); older versions loop a
         // TYPE_RINGTONE by default. Either way the timeout below guarantees it stops.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) rt.isLooping = true
@@ -600,6 +606,7 @@ object NativeChannels {
         ringStopRunnable = stop
         ringHandler.postDelayed(stop, RING_TIMEOUT_MS)
         vibrate(ctx)
+        return !ensurePlaying || rt.isPlaying
     }
 
     private fun stopRing() {
@@ -609,17 +616,29 @@ object NativeChannels {
         activeRingtone = null
     }
 
+    private fun flashCameraId(cm: CameraManager): String? =
+        cm.cameraIdList.firstOrNull {
+            cm.getCameraCharacteristics(it)
+                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+
     // Torch via CameraManager.setTorchMode — no CAMERA permission required (API 23+).
     private fun toggleTorch(ctx: Context) {
         val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val camId = cm.cameraIdList.firstOrNull {
-            cm.getCameraCharacteristics(it)
-                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        } ?: return
+        val camId = flashCameraId(cm) ?: return
         registerTorchTracking(ctx) // no-op if already registered at startup
         val desired = torchStates[camId] != true
         cm.setTorchMode(camId, desired)
         torchStates[camId] = desired
+    }
+
+    private fun setTorch(ctx: Context, enabled: Boolean): Boolean {
+        val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val camId = flashCameraId(cm) ?: return false
+        registerTorchTracking(ctx) // no-op if already registered at startup
+        cm.setTorchMode(camId, enabled)
+        torchStates[camId] = enabled
+        return true
     }
 
     @Suppress("DEPRECATION")

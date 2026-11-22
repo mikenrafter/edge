@@ -89,7 +89,7 @@ void main() {
     }
 
     test('an action that never answers is a failed outcome, the next action '
-        'still runs, and its claim is kept (no second run on a re-send)',
+        'still runs; only the hung action gives its claim back so the re-send runs it',
         () async {
       final s = await settings();
       final claims = <String>{};
@@ -106,7 +106,8 @@ void main() {
       expect(out.map((o) => o.status), [GestureStatus.failed, GestureStatus.ran]);
       expect(out.first.error, isA<TimeoutException>());
       expect(workout, 1);
-      // The same tap again: nothing runs twice.
+      // The same tap again: the finished action is not repeated; the hung one
+      // (a lost moment otherwise) runs on the band's re-send.
       final again = await GestureDispatcher(
         settings: s,
         actionTimeout: const Duration(milliseconds: 40),
@@ -116,8 +117,31 @@ void main() {
         onWorkoutToggle: (_) async => workout++,
       ).handle(_tap());
       expect(again.map((o) => o.status),
-          [GestureStatus.skippedDuplicate, GestureStatus.skippedDuplicate]);
-      expect((workout, moment), (1, 0));
+          [GestureStatus.ran, GestureStatus.skippedDuplicate]);
+      expect((workout, moment), (1, 1));
+    });
+
+    test('a hung non-moment action keeps its claim: the re-send does not run it '
+        'twice (owner m414)', () async {
+      final s = await settings();
+      final claims = <String>{};
+      var workout = 0;
+      GestureDispatcher make(Future<void> Function(Object?) toggle) => GestureDispatcher(
+            settings: s,
+            actionTimeout: const Duration(milliseconds: 40),
+            claim: (k) async => claims.add(k),
+            release: (k) async => claims.remove(k),
+            onMarkMoment: (_) async {},
+            onWorkoutToggle: toggle,
+          );
+      final out = await make((_) async {
+        workout++;
+        await Completer<void>().future; // finished its work, never answers
+      }).handle(_tap());
+      expect(out.last.status, GestureStatus.failed);
+      final again = await make((_) async => workout++).handle(_tap());
+      expect(again.last.status, GestureStatus.skippedDuplicate);
+      expect(workout, 1);
     });
 
     test('a database that throws on the claim fails closed for every action',

@@ -1,3 +1,8 @@
+import '../../data/activity_store.dart';
+import '../../data/sleep_editor.dart';
+import '../../pilot/pilot_flags.dart';
+import '../../pilot/sleep_editor.dart';
+import '../personal_day.dart';
 import 'review_read_label.dart';
 // The open breakdown owns staged decisions. Durable writes go
 // through the repository batch, serialized with the existing moment service.
@@ -100,10 +105,11 @@ typedef ReviewReadSnapshot = ({List<ActivitySuggestion> activities, MomentFollow
 
 class DayReviewController extends ChangeNotifier {
   DayReviewController(this.repo, this.day, {MomentReviewService? service,
-      this.moments, this.editor, this.enabledSince, this.activities, ReviewReadSnapshot? snapshot}) : _snapshot = snapshot, service = service ?? MomentReviewService.shared {
+      this.moments, this.editor, this.enabledSince, this.activities, this.cycle, ReviewReadSnapshot? snapshot}) : _snapshot = snapshot, service = service ?? MomentReviewService.shared {
     _drafts.addAll(this.service.queue.decisions);
     _ranges.addAll(this.service.queue.ranges.where((r) =>
-        r.startKey.startsWith('$day ')));
+        _ownsDate(r.startKey.split(' ').first) &&
+        (cycle == null || (r.startSec != null && cycle!.overlapsSeconds(r.startSec!, r.endSec)))));
     for (final r in _ranges.where((r) => r.inProgress)) {
       _choices[ReviewKey.range(r)] = true;
       _choices['moment:${r.startKey}'] = true;
@@ -114,6 +120,9 @@ class DayReviewController extends ChangeNotifier {
   final List<ActivitySuggestion>? activities;
   final LocalRepository repo;
   final String day;
+  final PersonalDay? cycle;
+  bool _ownsDate(String date) => cycle?.calendarDays.contains(date) ?? date == day;
+  bool _includes(int at, [int? until]) => cycle?.overlapsSeconds(at, until) ?? true;
   final MomentReviewService service;
   final List<PendingMoment>? moments;
   final DateTime? enabledSince;
@@ -184,14 +193,27 @@ class DayReviewController extends ChangeNotifier {
     return null;
   }
   int savedRevision = 0;
+  final Map<String,ActivitySuggestion> _pilotRestores={};
+  bool pilotRestoreStaged(String id)=>_pilotRestores.containsKey(id);
+  Future<void> togglePilotRestore(String id)async{
+    if(!PilotFlag.timelines.enabled||!canEdit||!id.startsWith('activity:'))return;
+    if(_pilotRestores.remove(id)!=null){_changed();return;}
+    final item=await LocalDb.readerRun((db)=>ActivityStore(db).get(id.substring(9)));
+    if(_disposed)return;
+    if(item!=null&&item.status==ActivityReviewStatus.discarded)_pilotRestores[id]=item;
+    _changed();
+  }
   final Map<String, ReviewDecision> _drafts = {};
   bool loading = true, loadFailed = false, saveFailed = false;
   bool followUpFailed = false, busy = false, _disposed = false;
   ManualWindowError? saveRefusal;
+  String? saveMessage;
+  SleepMergeRequiredException? saveMerge;
+  final Map<String, SleepMergeAuthorization> _mergeApprovals = {};
   int _generation = 0;
-  bool get hasChanges => _choices.isNotEmpty;
+  bool get hasChanges => _choices.isNotEmpty||_pilotRestores.isNotEmpty;
   /// Items with a staged answer (a pair's two moments count once).
-  int get stagedCount => ids.where(_choices.containsKey).length;
+  int get stagedCount => ids.where(_choices.containsKey).length+_pilotRestores.length;
   bool get canEdit => !loading && !loadFailed && !busy;
   /// Review mode: something waits for an answer (staged or not).
   bool get reviewing => ids.isNotEmpty;
@@ -237,12 +259,14 @@ class DayReviewController extends ChangeNotifier {
         if (!answered.contains(m.key)) m.key: m}.values.toList();
       final glasses = editor?.preloadedAssumed ?? f!.pendingAssumed(now);
       if (_disposed || generation != _generation) return;
-      _activities = activities.where((s) => _activityDay(s) == day).toList();
+      _activities = activities.where((s) => _ownsDate(_activityDay(s)) &&
+          _includes(s.startTs, s.endTs)).toList();
       _activityEdits.removeWhere((id, edit) => !_activities.any((s) =>
           'activity:${s.id}' == id && s.revision == edit.suggestion.revision));
-      _marks = marks.where((m) => m.date == day).toList();
-      _pendingMarks = marks;
-      _glasses = glasses.where((g) => g.date == day).toList();
+      _marks = marks.where((m) => _ownsDate(m.date) && _includes(m.sec)).toList();
+      _pendingMarks = cycle == null ? marks : _marks.toList();
+      _glasses = glasses.where((g) => _ownsDate(g.date) &&
+          _includes(g.local.millisecondsSinceEpoch ~/ 1000)).toList();
     } catch (_) {
       if (!_disposed && generation == _generation) loadFailed = true;
     } finally {
@@ -320,7 +344,8 @@ class DayReviewController extends ChangeNotifier {
     return [m.hhmm, ?_drafts[id]?.note].join(' · ');
   }
   List<({String id, Moment moment})> pendingRows(BuildContext c) {
-    final rows = _pendingRows(c);
+    final rows = _pendingRows(c).where((r) =>
+        _includes(r.moment.at, r.moment.until)).toList();
     for (final r in rows) { _order.putIfAbsent(r.id, () => _order.length); }
     _order.removeWhere((id, _) => !rows.any((r) => r.id == id) &&
         !_settled.containsKey(id));
@@ -329,12 +354,13 @@ class DayReviewController extends ChangeNotifier {
   List<({String id, Moment moment})> _pendingRows(BuildContext c) => [
     for (final r in _ranges)
       if (r.inProgress && r.startSec != null)
-        (id: ReviewKey.range(r), moment: Moment(at: r.startSec!,
+        (id: ReviewKey.range(r), moment: Moment(at: r.startSec!, until: cycle == null ? null : r.endSec,
             title: r.choice.localized(AppLocalizations.of(c)),
             detail: '', icon: LucideIcons.link,
             color: C.domMind)),
     for (final s in _activities)
       (id: 'activity:${s.id}', moment: Moment(at: _activityEdits['activity:${s.id}']?.startTs ?? s.startTs,
+          until: (PilotFlag.timelines.enabled || cycle != null) && !s.isPrompt ? _activityEdits['activity:${s.id}']?.endTs ?? s.endTs : null,
           title: title(c, 'activity:${s.id}'), detail: listDetail(c, 'activity:${s.id}'),
           icon: s.kind == ActivityKind.track
               ? (s.isPrompt ? LucideIcons.circleHelp : LucideIcons.tag) :
@@ -356,6 +382,8 @@ class DayReviewController extends ChangeNotifier {
   ];
   void choose(String id, bool keep) {
     if (!canEdit || !needsReview(id)) return;
+    _mergeApprovals.clear();
+    saveMerge = null;
     if (id.startsWith('range:')) {
       if (!keep) return;
       final r = _ranges.singleWhere((r) => ReviewKey.range(r) == id);
@@ -393,9 +421,17 @@ class DayReviewController extends ChangeNotifier {
       return q;
     });
     _choices.clear();
+    _pilotRestores.clear();
+    _mergeApprovals.clear();
+    saveFailed = false;
+    saveMessage = null;
+    saveMerge = null;
+    _changed();
   }
   Future<void> editActivity(BuildContext c, String id) async {
     if (!canEdit) return;
+    _mergeApprovals.clear();
+    saveMerge = null;
     final s = _activities.singleWhere((s) => 'activity:${s.id}' == id);
     ActivityDecision? edit;
     if (s.kind == ActivityKind.track && s.isPrompt) return; // nothing to edit
@@ -414,6 +450,7 @@ class DayReviewController extends ChangeNotifier {
             endTs: start + s.endTs - s.startTs);
       }
     } else if (s.kind == ActivityKind.nap) {
+      if(PilotFlag.timelines.enabled){await Navigator.of(c).push(MaterialPageRoute(builder:(_)=>PilotSleepEditor(day:day,initialTime:s.startTs,proposal:s)));if(!_disposed)await load();return;}
       final window = await Navigator.of(c).push<(int, int)>(MaterialPageRoute(
           builder: (_) => NapProposalEditor(suggestion: s, stageOnly: true)));
       if (window != null) {
@@ -490,11 +527,21 @@ class DayReviewController extends ChangeNotifier {
       local.dispose();
     }
   }
+  Future<void> mergeAndSave(BuildContext c) async {
+    final refusal = saveMerge;
+    if (!canEdit || refusal == null || refusal.suggestionId == null) return;
+    _mergeApprovals[refusal.suggestionId!] = refusal.proposal.authorization;
+    await save(c);
+  }
+
   Future<void> save(BuildContext c) async {
     if (!canEdit || !hasChanges) return;
     busy = true;
+    followUpFailed = false;
     saveFailed = false;
     saveRefusal = null;
+    saveMessage = null;
+    saveMerge = null;
     _changed();
     final staged = Map.of(_choices);
     final savedAtMs = pc.clock.now().millisecondsSinceEpoch;
@@ -517,10 +564,14 @@ class DayReviewController extends ChangeNotifier {
     }
     try {
       final receipt = await service.commitDay(_SaveDay(repo,
-        activities: [for (final s in _activities)
+        activities: [for(final item in _pilotRestores.values)ActivityDecision(item,keep:true,restore:true),for (final s in _activities)
           if (staged['activity:${s.id}'] case final keep?)
-            keep ? (_activityEdits['activity:${s.id}'] ?? ActivityDecision(s,
-                keep: true, workoutType: activityByName(s.sport)?.typeKey ?? 'other'))
+            keep ? ActivityDecision(s, keep: true,
+                startTs: _activityEdits['activity:${s.id}']?.startTs,
+                endTs: _activityEdits['activity:${s.id}']?.endTs,
+                workoutType: _activityEdits['activity:${s.id}']?.workoutType ??
+                    activityByName(s.sport)?.typeKey ?? 'other',
+                merge: _mergeApprovals[s.id])
               : ActivityDecision(s, keep: false)],
         moments: marks, ranges: selectedRanges,
         workouts: [for (final m in marks)
@@ -561,13 +612,17 @@ class DayReviewController extends ChangeNotifier {
       _ranges.removeWhere(selectedRanges.contains);
       _drafts.removeWhere((key, _) => staged.containsKey(key));
       _choices.clear();
+      _pilotRestores.clear();
+      _mergeApprovals.clear();
       savedRevision++;
       if (c.mounted) bumpInsights(c);
     } catch (error) {
-      if (error is ActivityReviewException && !_disposed) await load();
+      if (error is ActivityReviewException && error is! SleepMergeRequiredException && !_disposed) await load();
       if (!_disposed) {
         saveFailed = true;
         saveRefusal = error is ManualWindowException ? error.error : null;
+        saveMessage = error is ActivityReviewException ? error.message : null;
+        saveMerge = error is SleepMergeRequiredException ? error : null;
       }
     } finally {
       busy = false;
@@ -617,6 +672,7 @@ Widget reviewButton(BuildContext c, String key, String label, VoidCallback? tap,
   label: label, onTap: tap, excludeSemantics: true,
   child: Opacity(opacity: tap == null ? .4 : 1, child: BigButton(label,
       dense: true, icon: glyph, color: color,
+      oneLine: PilotFlag.timelines.enabled,
       soft: !primary && !selected, onTap: tap)),
 );
 
@@ -688,7 +744,8 @@ class DayReviewActions extends StatelessWidget {
                 : null;
     // Three across need a word's width each; at large text a word like
     // "Discard" no longer fits a third of the row, so the buttons stack.
-    final stacked = MediaQuery.textScalerOf(c).scale(1) > 1.25;
+    // m192: pilot list buttons never wrap or stack.
+    final stacked = !PilotFlag.timelines.enabled && MediaQuery.textScalerOf(c).scale(1) > 1.25;
     return Padding(padding: const EdgeInsets.only(bottom: S.x2),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (stacked) ...[
@@ -717,6 +774,19 @@ class DayReviewNotices extends StatelessWidget {
     final l = AppLocalizations.of(c), r = controller, p = P.of(c);
     if (r == null || r.loading) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (r.saveFailed) ...[
+        Text(r.saveRefusal?.message ?? r.saveMessage ??
+            l?.momentFollowUpSaveFailed ?? 'Could not save that answer. Try again.',
+          key: const ValueKey('apk2-review-save-error'),
+          style: F.cap.copyWith(color: p.ink)),
+        if (r.saveMerge?.suggestionId != null) ...[
+          Text('${MaterialLocalizations.of(c).formatMediumDate(DateTime.fromMillisecondsSinceEpoch(r.saveMerge!.proposal.startTs * 1000))} '
+              '${clockOfTs(r.saveMerge!.proposal.startTs)}–${clockOfTs(r.saveMerge!.proposal.endTs)}',
+              style: F.cap.copyWith(color: p.ink)),
+          reviewButton(c, 'day-review-merge', l?.pilotMerge ?? 'Merge blocks',
+              r.canEdit ? () => r.mergeAndSave(c) : null),
+        ],
+      ],
       if (r.loadFailed || r.reloadFailed) ...[
         Text(l?.activityLoadFailed ?? 'Could not load activities. Try again.',
           key: const ValueKey('apk2-review-load-error'),
@@ -755,15 +825,10 @@ class DayReviewSaveBar extends StatelessWidget {
             Text(l?.dayReviewStaged(n) ?? '$n staged',
               key: const ValueKey('apk2-review-staged'),
               style: F.body.copyWith(color: p.ink, fontWeight: FontWeight.w600)),
-            if (r.saveFailed)
-              Text(r.saveRefusal?.message ?? l?.momentFollowUpSaveFailed ??
-                  'Could not save that answer. Try again.',
-                key: const ValueKey('apk2-review-save-error'),
-                style: F.cap.copyWith(color: p.ink)),
           ])),
         const SizedBox(width: S.x3),
         SizedBox(width: 140, child: reviewButton(c, 'apk2-review-save',
-          l?.dayReviewSave ?? 'Save',
+          r.busy ? (l?.activitySummarySaving ?? 'Saving') : (l?.dayReviewSave ?? 'Save'),
           r.canEdit && r.hasChanges ? () => r.save(c) : null,
           primary: true, glyph: LucideIcons.save)),
       ]),

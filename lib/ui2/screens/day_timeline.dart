@@ -1,8 +1,19 @@
+import 'dart:math' as math;
+import '../../pilot/pilot_flags.dart';
+import '../../pilot/day_layout.dart';
+import '../../pilot/timeline_policy.dart';
+import '../../pilot/sleep_editor.dart';
+import '../../pilot/recorded_stages.dart';
+import '../charts.dart' show SleepStage;
 import '../day_timeline/day_graph.dart';
 export '../day_timeline/day_graph.dart' show DayGraph, kDayMinutes;
 import '../day_timeline/timeline_chart.dart';
 import '../day_timeline/timeline_filter.dart';
 import '../day_timeline/timeline_filter_button.dart';
+import '../../state/prefs.dart';
+import '../personal_day.dart';
+import '../personal_day_inputs.dart';
+import '../personal_day_widgets.dart';
 import 'detected_activities.dart' show NapAutoLogRow;
 import 'review_read_label.dart';
 import '../../l10n/presentation_text.dart';
@@ -103,6 +114,7 @@ class Moment {
     this.annotationLabel,
     this.identity,
     this.editRef,
+    this.calendarDay,
     this.fixedLines = false,
     this.eventGroup,
     this.wakeGroup,
@@ -121,6 +133,8 @@ class Moment {
   /// What opens this row's own editor ('nap', 'session:ID', 'moment:DATE HH:mm'
   /// for an answered marked moment), or NULL when the row has none. Only rows that can be edited carry one.
   final String? editRef;
+  /// Calendar owner of the source row, retained through cycle projection.
+  final String? calendarDay;
 
   /// An answered marked moment: the row is one title line and one detail line
   /// (ellipsis), reserved even when empty, so changing the answer never
@@ -273,6 +287,7 @@ String _span(int from, int? to) =>
 /// there is no placeholder for a domain the user does not use.
 List<Moment> dayMoments({
   required Map<String, dynamic> timeline,
+  String? calendarDay,
   Map<String, dynamic> wear = const {},
   List<FoodEntry> meals = const [],
   List<({String label, int at})> doses = const [],
@@ -324,6 +339,7 @@ List<Moment> dayMoments({
       icon: LucideIcons.moon,
       color: C.blue,
       annotationKind: isMain ? AnnotationKind.mainSleep : null,
+      calendarDay: calendarDay ?? timeline['date'] as String?,
       // Clock times only: the onset is usually the evening before, and the
       // chart's own axis already says which day it is.
       annotationLabel: isMain
@@ -347,6 +363,7 @@ List<Moment> dayMoments({
       annotationKind: AnnotationKind.nap,
       identity: 'nap:$on',
       editRef: 'nap',
+      calendarDay: calendarDay ?? timeline['date'] as String?,
     ));
   }
 
@@ -586,6 +603,7 @@ List<Moment> dayMoments({
       identity: 'moment:${m.key}',
       // The answer can be changed: its row carries an Edit (CLS-1).
       editRef: 'moment:${m.key}',
+      calendarDay: m.date,
       fixedLines: true,
       title: described?.describe(l) ?? choice.localized(l),
       // The row carries the clock; the detail is only the wearer's note.
@@ -877,10 +895,12 @@ class TimelineData {
     this.loadMillis = 0,
     this.rhrMarks = const [],
     this.discarded = const [],
+    this.personalView,
   });
 
   /// When the day's result was calculated (epoch ms), or null when unknown.
   final int? computedAtMs;
+  final PersonalDayView? personalView;
   final Map<String, int> readMillis;
   final int loadMillis;
   final List<ChartAnnotation> rhrMarks;
@@ -911,6 +931,8 @@ class TimelineData {
     AppLocalizations? l,
     void Function(Set<String>)? onPending,
     FutureOr<void> Function(TimelineData)? onPrimary,
+    bool calendarOnly = false,
+    DateTime? now,
   }) =>
       repo.sharingDayReads(InlineAsyncWork(() => _read(
             repo,
@@ -918,6 +940,8 @@ class TimelineData {
             l: l,
             onPending: onPending,
             onPrimary: onPrimary,
+            calendarOnly: calendarOnly,
+            now: now,
           )));
 
   static Future<TimelineData> _read(
@@ -926,7 +950,25 @@ class TimelineData {
     AppLocalizations? l,
     void Function(Set<String>)? onPending,
     FutureOr<void> Function(TimelineData)? onPrimary,
+    bool calendarOnly = false,
+    DateTime? now,
   }) async {
+    if (!calendarOnly && Prefs.personalDayEnabled) {
+      final at = now ?? DateTime.now();
+      final view = await readPersonalDay(repo, want ?? dayLabelOf(at),
+          now: at, current: want == null);
+      if (view == null) return TimelineData(day: want);
+      final parts = <TimelineData>[];
+      var date = DateTime(view.day.start.year, view.day.start.month, view.day.start.day);
+      while (date.isBefore(view.day.end)) {
+        parts.add(await load(repo, want: dayLabelOf(date), l: l,
+            calendarOnly: true));
+        date = DateTime(date.year, date.month, date.day + 1);
+      }
+      final value = personalTimelineOf(view, parts);
+      await onPrimary?.call(value);
+      return value;
+    }
     final route = 'Review#${++_loadSequence}';
     final pending = <String>{};
     final elapsed = Stopwatch()..start();
@@ -958,7 +1000,7 @@ class TimelineData {
     final primaryWear = read('primary wear', () => repo.getDayWear(day));
     final primary = (primaryTimeline, primaryWear).wait.then((rows) async {
       final value = TimelineData(day: day, days: days, raw: rows.$1, graph: dayGraph(rows.$1),
-        moments: dayMoments(timeline: rows.$1, wear: rows.$2, l: l));
+        moments: dayMoments(calendarDay: day, timeline: rows.$1, wear: rows.$2, l: l));
       await onPrimary?.call(value);
       LoadTimings.shared.record('Review', 'first usable rows', elapsed.elapsedMicroseconds, route: route);
     }, onError: (Object error, StackTrace stack) {
@@ -1029,6 +1071,7 @@ class TimelineData {
       graph: dayGraph(timeline),
       raw: timeline,
       moments: dayMoments(
+        calendarDay: day,
         timeline: timeline,
         wakeTimeline: wake,
         wear: wear,
@@ -1089,6 +1132,58 @@ class TimelineData {
   }
 }
 
+/// Reuses DayGraph.window and the existing timeline join. Missing minutes
+/// stay null; untimed notes stay with their explicitly labelled calendar day.
+TimelineData personalTimelineOf(PersonalDayView view, List<TimelineData> parts) {
+  final cycle = view.day;
+  final start = DateTime(cycle.start.year, cycle.start.month, cycle.start.day);
+  final endDate = cycle.end.toLocal();
+  final end = DateTime(endDate.year, endDate.month, endDate.day + 1);
+  final epoch = start.millisecondsSinceEpoch ~/ 1000;
+  final minutes = end.difference(start).inMinutes;
+  final hr = List<double?>.filled(minutes, null);
+  final movement = List<double?>.filled(minutes, null);
+  final rest = <(int, int, Color)>[], work = <(int, int, Color)>[];
+  for (final part in parts) {
+    final graph = part.graph;
+    final origin = graph.dayStart;
+    if (origin == null) continue;
+    final shift = (origin - epoch) ~/ 60;
+    for (var i = 0; i < graph.slots; i++) {
+      final target = i + shift;
+      if (target < 0 || target >= minutes) continue;
+      if (i < graph.hr.length) hr[target] = graph.hr[i];
+      if (i < graph.movement.length) movement[target] = graph.movement[i];
+    }
+    rest.addAll([for (final (a, b, color) in graph.rest) (a + shift, b + shift, color)]);
+    work.addAll([for (final (a, b, color) in graph.work) (a + shift, b + shift, color)]);
+  }
+  final lo = (cycle.start.millisecondsSinceEpoch ~/ 1000 - epoch) ~/ 60;
+  final hi = ((cycle.end.millisecondsSinceEpoch ~/ 1000 - epoch) / 60).ceil();
+  final graph = DayGraph(dayStart: epoch, hr: hr, movement: movement,
+      rest: rest, work: work).window(lo, hi);
+  final moments = <Moment>[];
+  final seen = <String>{};
+  for (final part in parts) {
+    for (final moment in part.moments) {
+      if (!cycle.overlapsSeconds(moment.at, moment.until)) continue;
+      final id = moment.identity ?? '${moment.at}:${moment.until}:${moment.title}:${moment.eventId}';
+      if (seen.add(id)) moments.add(moment);
+    }
+  }
+  moments.sort((a, b) => a.at.compareTo(b.at));
+  final score = parts.where((p) => p.day == cycle.scoreDay).firstOrNull;
+  return TimelineData(day: cycle.scoreDay ?? cycle.label,
+    days: view.cycles.reversed.map((c) => c.id.value).toList(), personalView: view,
+    graph: graph, moments: moments,
+    discarded: {for(final part in parts) for(final m in part.discarded)
+      if(cycle.overlapsSeconds(m.at,m.until)) m.identity ?? '${m.at}:${m.editRef}': m}.values.toList(),
+    notes: score?.notes ?? const [],
+    raw: {'hr_owner': [for (final part in parts)
+      ...((part.raw?['hr_owner'] as List?) ?? const [])]},
+    computedAtMs: score?.computedAtMs);
+}
+
 /// An observation's title: a health measurement's own key (ours, or the
 /// scale's impedance) worded; any other name as [observationTitle] reads it.
 String measurementTitle(AppLocalizations? l, String name) => switch ((l, name)) {
@@ -1128,10 +1223,33 @@ class DayTimelineScreen extends StatefulWidget {
 class _DayTimelineScreenState extends State<DayTimelineScreen>
     implements EdgeSwipeListener, AnnotationListener, NerdStatsListener,
         DayRowEditListener {
+  final _pilotInteraction=TimelineInteraction();
+// Read-only: the recorded night(s) for the visible day, through the same
+// repository read Sleep detail uses (getSleepDetailPrimary). The night ending
+// this morning is stored under this day, the one starting tonight under the next.
+List<SleepStage?> _pilotStages=const [];String? _pilotStagesKey;
+Future<void> _loadPilotStages(String day,DayGraph g)async{
+  final key='$day:${g.dayStart}:${g.slots}';if(_pilotStagesKey==key)return;_pilotStagesKey=key;_pilotStages=const [];
+  final repo=repoOf(context),start=g.dayStart;if(repo==null||start==null)return;
+  try{
+    final d=DateTime.parse(day),out=List<SleepStage?>.filled((g.slots/5).ceil(),null);
+    final dates = _d?.personalView?.day.calendarDays ?? [dayLabelOf(d)];
+    final last = DateTime.parse(dates.last);
+    for(final id in {...dates,dayLabelOf(DateTime(last.year,last.month,last.day+1))}){
+      final night=(await repo.getSleepDetailPrimary(id))?.bundle.night;if(night==null)continue;
+      final s=recordedStages(night,origin:start,slots:g.slots);
+      for(var i=0;i<out.length&&i<s.length;i++){out[i]??=s[i];}
+    }
+    if(mounted&&_pilotStagesKey==key)setState(()=>_pilotStages=out);
+  }catch(_){/* Stages stay absent; the chart draws none. */}
+}
+  PilotTimelineTab? _pilotTab;
+  String? _pilotTabDay,_openedDay;
   final _filter = TimelineFilter();
   TimelineController? _chart;
   List<({String id, Moment moment})> _visibleRows = const [];
-  bool _programmaticScroll = false;
+  Map<String, Moment> _annotatedRows = const {};
+  int _listReveals = 0;
   void _filterChanged() {
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1142,8 +1260,14 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     });
   }
   TimelineController _chartFor(DayGraph graph) {
-    final start = graph.dayStart ?? localDayStartSec(_day ?? todayLabel())!;
-    final end = graph.slots > 0 ? start + graph.slots * 60 : localDayEndSec(_day ?? todayLabel())!;
+    final cycle = _d?.personalView?.day;
+    // While a personal cycle loads, its placeholder's day is the cycle id (an
+    // ISO instant); only a date label has a local day start, so reduce both.
+    final calendarDay = dayLabelOf(DateTime.parse(_d?.day ?? _day ?? todayLabel()));
+    final start = graph.dayStart ?? (cycle == null
+        ? localDayStartSec(calendarDay)! : cycle.start.millisecondsSinceEpoch ~/ 1000);
+    final end = graph.slots > 0 ? start + graph.slots * 60
+        : cycle != null ? cycle.end.millisecondsSinceEpoch ~/ 1000 : localDayEndSec(calendarDay)!;
     if (_chart?.home != TimelineView(start.toDouble(),end.toDouble())) {
       final old = _chart;
       _chart = TimelineController(homeStartSec:start,homeEndSec:end);
@@ -1159,10 +1283,17 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
       final best=(nearest.moment.at-at).abs();
       if (distance < best || (distance == best && row.id == _highlight)) { nearest = row; }
     }
+    if(PilotFlag.timelines.enabled&&!_pilotInteraction.handScrubbing){
+      _chart?.setScrub(nearest.moment.at.toDouble());_pilotInteraction.focus(nearest.moment.at.toDouble());
+    }
     if (_highlight != nearest.id) _reveal(nearest.id);
   }
+  // CLAIM(day-tab-stays) [owner m301, m348]: the touch that stops a fling is not
+  // a choice of tab. The 200 ms rule is app-wide now (ui2/scroll_quiet.dart,
+  // enforced by Pressable under SubTabs) and no longer lives on this screen.
   void _listScrolled() {
-    if (_programmaticScroll || !_listController.hasClients ||
+    if(PilotFlag.timelines.enabled && _pilotInteraction.handScrubbing)return;
+    if (_listReveals > 0 || !_listController.hasClients ||
         _listController.position.userScrollDirection == ScrollDirection.idle) { return; }
     final viewport = _listController.position.context.storageContext.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
@@ -1176,12 +1307,28 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
       if (delta < distance) { distance=delta; closest=row; }
     }
     if (closest != null) {
+      if(PilotFlag.timelines.enabled){_pilotInteraction.scroll();_pilotInteraction.focus(closest.moment.at.toDouble());}
       _chart?.reveal(closest.moment.at.toDouble());
       if (_highlight != closest.id) setState(() => _highlight=closest!.id);
     }
   }
-  void _selectRow(String id, Moment m) {
-    _chart?.reveal(m.at.toDouble());
+  void _selectRow(String id, Moment moment) {
+    final at = moment.at.toDouble();
+    // Zoom to the item itself: its span with a quarter of it as margin on
+    // each side, never narrower than an hour, centred on the item.
+    final end = moment.until != null && moment.until! > moment.at
+        ? moment.until!
+        : moment.at;
+    final pad = math.max(900, ((end - moment.at) / 4).round());
+    var lo = moment.at - pad, hi = end + pad;
+    if (hi - lo < 3600) {
+      final mid = (lo + hi) ~/ 2;
+      lo = mid - 1800;
+      hi = mid + 1800;
+    }
+    _chart?.selectRange(lo, hi);
+    _chart?.setScrub(at);
+    if (PilotFlag.timelines.enabled) _pilotInteraction.focus(at);
     _reveal(id);
   }
   DayReviewController? _review;
@@ -1194,7 +1341,9 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
 
   @override
   void dispose() {
+    Prefs.personalDayRevision.removeListener(_personalDayChanged);
     _highlightTimer?.cancel();
+    _pilotInteraction.dispose();
     _chart?.dispose();
     _filter.removeListener(_filterChanged);
     _filter.dispose();
@@ -1224,13 +1373,13 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     }
   }
 
-  Future<void> _loadReview(String day) async {
+  Future<void> _loadReview(String day, {PersonalDay? cycle}) async {
     final repo = repoOf(context);
     if (repo == null) return;
     _review?.removeListener(_onReview);
     _review?.dispose();
     _savedRevision = 0;
-    _review = DayReviewController(repo, day,
+    _review = DayReviewController(repo, day, cycle: cycle,
         service: widget.reviewService,
         moments: widget.reviewMoments,
         editor: widget.reviewEditor, activities: widget.reviewActivities, snapshot: widget.reviewSnapshot,
@@ -1289,8 +1438,8 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
   /// from (two rows can share a minute).
   @override
   void annotationTapped(String id) {
-    final hit = _visibleRows.where((r) => r.id == id ||
-      dayAnnotations([r.moment]).any((a) => a.id == id)).firstOrNull;
+    final moment = _annotatedRows[id];
+    final hit = _visibleRows.where((r) => r.id == id || identical(r.moment, moment)).firstOrNull;
     if (hit == null) return;
     final group = groupRepeatedEvents([for (final row in _visibleRows) row.moment])
         .where((g) => g.moments.contains(hit.moment)).first;
@@ -1298,14 +1447,25 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     final row = _visibleRows.firstWhere((r) => identical(r.moment,target));
     final state = _rowKeys[row.id]?.currentState;
     if (state is _MomentGroupRowState) state.expand();
-    _selectRow(row.id,row.moment);
+    _chart?.reveal(row.moment.at.toDouble());
+    _reveal(row.id);
   }
 
   /// Opens the editor of a saved row (a nap, a workout) and reloads after.
   @override
   Future<void> openRowEditor(Moment m) async {
-    final ref = m.editRef, day = _day ?? _d?.day;
-    if (ref == null || day == null) return;
+    final ref = m.editRef;
+    // CLAIM(personal-row-owner): the selected cycle/score never owns a row
+    // [review_r1_test.dart]. Mark keys preserve their source calendar date.
+    final day = m.calendarDay ?? (ref?.startsWith('moment:') == true
+        ? ref!.substring(7).split(' ').first
+        : dayLabelOf(DateTime.fromMillisecondsSinceEpoch(m.at * 1000)));
+    if(PilotFlag.timelines.enabled && (ref=='nap'||m.annotationKind==AnnotationKind.mainSleep||m.annotationKind==AnnotationKind.nap)){
+      await go(context,PilotSleepEditor(day:day,initialTime:m.at));
+      if(mounted && widget.data==null)unawaited(_load());
+      return;
+    }
+    if (ref == null) return;
     if (ref.startsWith('moment:')) {
       // Opens at once; the editor reads its own row (see MomentAnswerEditLoader).
       final changed = await go<bool>(context,
@@ -1332,10 +1492,10 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     void scroll() {
       final row = _rowKeys[id]?.currentContext;
       if (row != null) {
-        _programmaticScroll = true;
+        _listReveals++;
         Scrollable.ensureVisible(row,
             duration: motion(context, Motion.slow), alignment: 0).whenComplete(() {
-          _programmaticScroll = false;
+          _listReveals--;
         });
       }
     }
@@ -1393,16 +1553,30 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     super.initState();
     _filter.addListener(_filterChanged);
     _listController.addListener(_listScrolled);
+    Prefs.personalDayRevision.addListener(_personalDayChanged);
     _day = widget.day;
     if (widget.data != null) {
       _d = widget.data;
       _loading = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _d?.day != null) _loadReview(_d!.day!);
+        if (mounted && _d?.day != null) _loadReview(_d!.day!, cycle: _d!.personalView?.day);
       });
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  String _shape = Prefs.personalDayShape;
+
+  // Same rule as Home [owner m301]: learning the totals choice inside a read
+  // bumps this revision and must not move the screen off the day picked.
+  void _personalDayChanged() {
+    if (_shape != Prefs.personalDayShape) {
+      _shape = Prefs.personalDayShape;
+      _day = null;
+    }
+    if (widget.data == null) { _load(); }
+    else if (mounted) { setState(() {}); }
   }
 
   @override
@@ -1437,10 +1611,10 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
   Set<String> _pendingReads = const {};
   bool _reviewReading = false;
   int _reviewReadToken = 0;
-  Future<void> _readReview(String day) async {
+  Future<void> _readReview(String day, {PersonalDay? cycle}) async {
     final token = ++_reviewReadToken;
     if (mounted) setState(() => _reviewReading = true);
-    try { await _loadReview(day); }
+    try { await _loadReview(day, cycle: cycle); }
     finally { if (mounted && token == _reviewReadToken) setState(() => _reviewReading = false); }
   }
 
@@ -1455,15 +1629,16 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     }
     final l = AppLocalizations.of(context);
     final releasePrefetch = ReadPrefetch.shared.visibleRead('review-day');
+    final asked = _day;
     try {
-      final reviewRead = _day != null && _review?.day != _day ? _readReview(_day!) : Future<void>.value();
+      final reviewRead = !Prefs.personalDayEnabled && _day != null && _review?.day != _day ? _readReview(_day!) : Future<void>.value();
       var completeRead = false;
       final d = await TimelineData.load(repo, want: _day, l: l, onPrimary: (primary) async {
         await reviewRead;
-        if (mounted && token == _loadToken && _review?.day != primary.day && primary.day != null) {
-          await _readReview(primary.day!);
+        if (mounted && token == _loadToken && (_review?.day != primary.day || _review?.cycle?.id != primary.personalView?.day.id) && primary.day != null) {
+          await _readReview(primary.day!, cycle: primary.personalView?.day);
         }
-        if (mounted && token == _loadToken && !completeRead) setState(() { _d = primary; _loading = false; });
+        if (mounted && token == _loadToken && !completeRead) { _followCycle(asked, primary); setState(() { _d = primary; _loading = false; }); }
         releasePrefetch();
       }, onPending: (reads) {
         if (mounted && token == _loadToken) setState(() => _pendingReads = reads);
@@ -1471,14 +1646,17 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
       completeRead = true;
       // A device's own HR curve needs HR of either cadence: a ring's 5-minute
       // history draws as well as a band's 1 Hz stream.
-      final candidates = mounted
+      final candidates = mounted && d.personalView == null
           ? _anyHrCandidates(context, context.read<AppState>())
           : const <DeviceOption>[];
       if (mounted && token == _loadToken) {
         // The chart can take its actual shape while the saved-review read finishes.
+        _followCycle(asked, d);
         setState(() => _d = d);
         await reviewRead;
-        if (_review?.day != d.day && d.day != null) await _readReview(d.day!);
+        if ((_review?.day != d.day || _review?.cycle?.id != d.personalView?.day.id) && d.day != null) {
+          await _readReview(d.day!, cycle: d.personalView?.day);
+        }
         if (!mounted || token != _loadToken) return;
         _review?.reconcileSettled(d.computedAtMs);
         setState(() => (
@@ -1526,6 +1704,20 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     } finally {
       releasePrefetch();
     }
+  }
+
+  // CLAIM(day-keeps-cycle) [owner m301, m351]: a cycle id is its start instant and
+  // a finished calculation can move a start by minutes. readPersonalDay then
+  // answers with the cycle nearest the old id, under a NEW id. The user is still
+  // on the same day: carry the picked id, the "Back to" anchor and the tab key
+  // over to it, so the tab stays and no "Back to ..." link appears for a day
+  // they never left [test/wake_days/day_keeps_cycle_test.dart].
+  void _followCycle(String? asked, TimelineData d) {
+    final id = d.personalView?.day.id.value;
+    if (asked == null || id == null || id == asked || asked.length <= 10) return;
+    if (_day == asked) _day = id;
+    if (_openedDay == asked) _openedDay = id;
+    if (_pilotTabDay == asked) _pilotTabDay = id;
   }
 
   @override
@@ -1620,10 +1812,21 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
       DayReviewController? review) {
     final p = P.of(context);
     final out = <Widget>[];
-    for (final g in groupRepeatedEvents([for (final r in rows) r.moment])) {
-      final row = rows.firstWhere((r) => identical(r.moment, g.first));
+    final byMoment = {for (final row in rows) row.moment: row};
+    for (final g in groupRepeatedEvents(byMoment.keys.toList())) {
+      final row = byMoment[g.first]!;
       if (g.moments.length > 1 || g.isWake) {
-        out.add(MomentGroupRow(g, key: _rowKeys.putIfAbsent(row.id, GlobalKey.new)));
+        final members = [for (final m in g.moments) byMoment[m]!];
+        out.add(MomentGroupRow(g,
+          key: _rowKeys.putIfAbsent(row.id, GlobalKey.new),
+          selectedIndex: members.indexWhere((member) => member.id == _highlight),
+          onSelect: (i) => _selectRow(members[i].id, members[i].moment),
+          memberKeys: [
+            null,
+            for (final member in members.skip(1))
+              _rowKeys.putIfAbsent(member.id, GlobalKey.new),
+          ],
+        ));
         continue;
       }
       if (g.first.members.isNotEmpty) {
@@ -1639,15 +1842,33 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
         key: _rowKeys.putIfAbsent(row.id, GlobalKey.new),
         child: Container(
           key: ValueKey('apk2-day-row:${row.id}'),
-          color: _highlight == row.id ? p.wash(C.domMind) : null,
-          child: DayReviewActions.shows(review, row.id, row.moment, this)
+          color: _highlight == row.id ? p.wash(row.moment.color ?? C.n500) : null,
+          child: PilotFlag.timelines.enabled&&row.moment.timelineKind==DayTimelineKind.discarded
+              ? MomentRow(row.moment,below:Row(children:[Expanded(child:reviewButton(context,'pilot-restore:${row.id}',AppLocalizations.of(context)!.pilotRestore,
+                review?.canEdit==true?()=>review!.togglePilotRestore(row.id):null,selected:review?.pilotRestoreStaged(row.id)==true,glyph:LucideIcons.undo2)),const Spacer(),const Spacer()]))
+              : (PilotFlag.timelines.enabled && (row.moment.annotationKind==AnnotationKind.mainSleep||(row.moment.annotationKind==AnnotationKind.nap&&review?.needsReview(row.id)!=true)))
+              ? MomentRow(row.moment,below:Padding(padding:const EdgeInsets.only(bottom:S.x2),child:Row(children:[Expanded(child:reviewButton(context,'pilot-sleep-edit:${row.id}',AppLocalizations.of(context)!.activityEdit,()=>openRowEditor(row.moment),glyph:LucideIcons.pencil)),const Spacer(),const Spacer()])))
+              : DayReviewActions.shows(review, row.id, row.moment, this)
               // Buttons belong to their item: one inset card holds both.
               ? Container(
                   margin: const EdgeInsets.symmetric(vertical: S.x1),
                   padding: const EdgeInsets.symmetric(horizontal: S.x3),
+                  // Pilot: the earlier day-timeline pilot's row card (c6b764aae
+                  // ActivitiesTimelineState._item): orange while it waits for a
+                  // choice, plain once Keep or Discard is staged (mock-up .pend).
                   decoration: BoxDecoration(color: p.card2,
-                      // Always the same 1 px frame (transparent once reviewed), so a Save moves no row.
-                      border: Border.all(color: review?.needsReview(row.id)==true ? p.on(C.blue) : const Color(0x00000000)),
+                      border: PilotFlag.timelines.enabled
+                          ? Border.all(
+                              width: 1.2,
+                              color: review?.needsReview(row.id) == true &&
+                                      review?.choice(row.id) == null
+                                  ? p.on(C.orange)
+                                  : Colors.transparent)
+                          // Always the same 1 px frame (transparent once reviewed), so a Save moves no row.
+                          : Border.all(
+                              color: review?.needsReview(row.id) == true
+                                  ? p.on(C.blue)
+                                  : const Color(0x00000000)),
                       borderRadius: BorderRadius.circular(R.md)),
                   child: MomentRow(row.moment,
                       below: DayReviewActions(controller: review, id: row.id,
@@ -1659,12 +1880,28 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     return out;
   }
 
+  int? _seenWakeEvidence;
+  void _watchWakeEvidence(BuildContext c) {
+    if (!Prefs.personalDayEnabled || widget.data != null) return;
+    try {
+      final revision = c.select<AppState, int>((a) => a.wakeEvidenceRevision);
+      final changed = _seenWakeEvidence != null && _seenWakeEvidence != revision;
+      _seenWakeEvidence = revision;
+      if (changed) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _load();
+        });
+      }
+    } catch (_) { /* A standalone gallery has no AppState. */ }
+  }
+
   @override
-  Widget build(BuildContext c) => DayNavigationFrame(
+  Widget build(BuildContext c) => PilotFlag.timelines.enabled?_content(c):DayNavigationFrame(
       selectedDay: _day ?? _d?.day ?? widget.day ?? todayLabel(),
       onSelect: _goDay, child: _content(c));
 
   Widget _content(BuildContext c) {
+    _watchWakeEvidence(c);
     final d = _d ?? const TimelineData();
     final l = AppLocalizations.of(c);
     final p = P.of(c);
@@ -1716,7 +1953,19 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     ]..sort((a, b) => a.row.moment.at != b.row.moment.at
           ? a.row.moment.at.compareTo(b.row.moment.at)
           : a.rank.compareTo(b.rank));
+    // Keyed by the cycle, not its score day: a calculation or the clock can
+    // rename the open cycle's day under the user, and that is not a new day
+    // (the tab they chose must stay) [owner m301].
+    final tabKey=d.personalView?.day.id.value??d.day;
+    if(PilotFlag.timelines.enabled && _pilotTabDay!=tabKey){
+      _pilotTabDay=tabKey;_openedDay??=d.personalView?.day.id.value??d.day;
+      _pilotTab=initialTimelineTab(pending:ranked.any((r)=>r.row.moment.timelineKind==DayTimelineKind.pending),saved:ranked.any((r)=>r.row.moment.timelineKind!=DayTimelineKind.discarded));
+    }
     bool visible(Moment m) {
+      if(PilotFlag.timelines.enabled){
+        final kind=m.timelineKind??DayTimelineKind.saved;
+        return kind.name==(_pilotTab??PilotTimelineTab.pending).name;
+      }
       if (m.annotationKind == AnnotationKind.mainSleep || m.annotationKind == AnnotationKind.wake ||
           (m.annotationKind == null && m.timelineKind == null)) { return true; }
       return _filter.kinds.contains(m.timelineKind ?? DayTimelineKind.saved);
@@ -1724,10 +1973,48 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
     final rows = [for (final e in ranked) if (visible(e.row.moment)) e.row];
     _visibleRows = rows;
     final chart = _chartFor(d.graph);
-    final annotations = [...dayAnnotations([for (final row in rows) row.moment]),...d.rhrMarks];
+    final pairs = annotatedMoments([for (final row in rows) row.moment]);
+    _annotatedRows = {for (final (annotation, moment) in pairs) annotation.id: moment};
+    final annotations = [
+      for (final (annotation, _) in pairs) annotation,
+      if (!PilotFlag.timelines.enabled) ...d.rhrMarks,
+    ];
+    final focused = rows.where((row) => row.id == _highlight).firstOrNull?.moment;
+    final focusColor = focused == null ? null : focused.color ?? C.n500;
+    final focusId = pairs.where((pair) => identical(pair.$2, focused)).firstOrNull?.$1.id;
     final title = widget.reviewEntry
         ? (l?.homeReviewActivities ?? 'Review activities')
         : (l?.dayTimelineTitle ?? 'Breakdown of your day');
+    if(PilotFlag.timelines.enabled){
+      final day=_day??d.day??todayLabel(),days=d.days;
+      if(!_loading)unawaited(_loadPilotStages(day,d.graph));
+      // Personal days step over cycle ids (what [TimelineData.days] holds), not
+      // over the calendar score day [day]; DayNav reads them the same way.
+      final nav=d.personalView?.day.id.value??day;
+      final cycles=d.personalView?.cycles??const <PersonalDay>[];
+      final labels=d.personalView==null?const <String,String>{}:personalDayNavLabels(cycles,d.personalView!.mode,l);
+      String named(String id)=>labels[id]??prettyDay(id,l);
+      final index=days.indexOf(nav);
+      return PopScope(canPop:_allowPop||(review?.hasChanges!=true&&review?.busy!=true),onPopInvokedWithResult:(didPop,result){if(!didPop)unawaited(_leave());},child:PilotDayLayout(title:title,dayRow:Column(children:[PilotDayRow(day:d.personalView==null?prettyDay(day,l):named(nav),dirty:review?.hasChanges==true,busy:review?.busy==true,
+        onPrevious:index>=0&&index+1<days.length?()=>_goDay(days[index+1]):null,
+        onNext:index>0?()=>_goDay(days[index-1]):null,
+        onCancel:()async{await review?.discardDraft();if(mounted)setState((){});},onSave:()=>review?.save(c)),DayReviewNotices(controller:review,reloader:this)]),
+        pending:_loading,graph:d.graph,stages:_pilotStages,controller:chart,interaction:_pilotInteraction,tab:_pilotTab??PilotTimelineTab.pending,
+        onTab:(value)=>setState(()=>_pilotTab=value),listController:_listController,
+        annotations:annotations,onAnnotation:annotationTapped,onScrub:_scrubRow,
+        focusId:focusId,focusColor:focusColor,
+        // v16 shades every event's range whichever tab is open (m254/m255).
+        backdrop:dayAnnotations([for(final e in ranked)if(!visible(e.row.moment))e.row.moment]).where((a)=>a.until!=null).toList(),
+        onPan:(at){if(!_pilotInteraction.handScrubbing)_scrubRow(at);},
+        counts:{for(final t in PilotTimelineTab.values)t:ranked.where((e)=>(e.row.moment.timelineKind??DayTimelineKind.saved).name==t.name).length},
+        rows:_dayRows(rows,review),after:[
+          if(d.notes.isNotEmpty)alsoLoggedSection(c,d.notes),
+          // Mock-up v16: "Typical day ›" follows the list, left-aligned.
+          Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>go(c,const TypicalDayScreen()),child:Text('${l?.typicalDayTitle??'Typical day'} ›'))),
+          if(d.computedAtMs!=null)Text(l!.asOfTime(clockOfTs(d.computedAtMs!~/1000)),style:F.cap.copyWith(color:p.ink3)),
+          if(widget.reviewEntry)const NapAutoLogRow(),
+        ],backToOpened:_openedDay!=null&&nav!=_openedDay?TextButton(onPressed:()=>_goDay(_openedDay!),child:Text(_openedDay==todayLabel()||cycles.any((c)=>c.id.value==_openedDay&&c.contains(DateTime.now()))?(l?.homeBackToToday??'Back to today'):l!.pilotBackToDay(named(_openedDay!)))):null));
+    }
     return PopScope(
       canPop: _allowPop || (review?.hasChanges != true && review?.busy != true),
       onPopInvokedWithResult: (didPop, result) {
@@ -1753,11 +2040,16 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
               child: Padding(padding: const EdgeInsets.symmetric(horizontal: S.x4),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                DayNav(day: _day ?? d.day ?? todayLabel(), days: d.days,
-                  onDay: _goDay, alwaysShow: true),
+                PendingContent(pending: _loading && _d == null,
+                  child: DayNav(day: d.personalView?.day.id.value ?? _day ?? d.day ?? todayLabel(), days: d.days,
+                    labels: d.personalView == null ? const {}
+                        : personalDayNavLabels(d.personalView!.cycles, d.personalView!.mode, l),
+                    onDay: _goDay, alwaysShow: true)),
                 const SizedBox(height: S.x3),
                 TextButton(onPressed: () => go(c, const TypicalDayScreen()),
                   child: Text(l?.typicalDayTitle ?? 'Typical day')),
+                if (d.personalView != null)
+                  PersonalDayCaption(d.personalView!.day, d.personalView!.mode),
                 if (!_loading && _d == null && _pendingReads.contains('import to finish copying stored data'))
                   StatusCard(l?.reviewWaitingImportTitle ?? 'Waiting for import',
                     l?.reviewWaitingImportBody ?? 'The import is copying stored data. Your activities can be read when it finishes.',
@@ -1809,7 +2101,7 @@ class _DayTimelineScreenState extends State<DayTimelineScreen>
                           fineDetail: _device == null,
                           owners: coverageFromJson(d.raw?['hr_owner']),
                           controller: chart, controls: TimelineFilterButton(filter:_filter),
-                          onScrub: _scrubRow, emphasis: review?.reviewing == true ? review!.ids.toSet() : null,
+                          onScrub: _scrubRow, scrubColor: focusColor, emphasis: review?.reviewing == true ? review!.ids.toSet() : null,
                           annotations: annotations,
                           listener: this,
                           nerdStats: this,
@@ -1972,13 +2264,14 @@ class _DayGraphZoom extends StatefulWidget {
       this.owners = const [],
       this.annotations = const [],
       this.listener,
-      this.nerdStats, this.controller, this.controls, this.onScrub, this.emphasis, this.pending=false, this.fineCurve, this.footnote});
+      this.nerdStats, this.controller, this.controls, this.onScrub, this.scrubColor, this.emphasis, this.pending=false, this.fineCurve, this.footnote});
 
   final bool pending;
   final List<double?>? fineCurve;
   final String? footnote;
   final TimelineController? controller;
   final Set<String>? emphasis;
+  final Color? scrubColor;
   final Widget? controls;
   final ValueChanged<double>? onScrub;
   final AnnotationListener? listener;
@@ -2060,10 +2353,11 @@ class _ZoomState extends State<_DayGraphZoom> {
     final l=AppLocalizations.of(c) ?? lookupAppLocalizations(const Locale('en'));
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Surface(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        PendingContent(pending:widget.pending,child:SharedTimelineChart(controller:_controller,graph:widget.graph,
+        PendingContent(pending:widget.pending,child:SharedTimelineChart(controller:_controller,graph:widget.graph,syncStrip:true,
           fine:_fine??widget.fineCurve,fineStartSec:_fineStart??widget.graph.dayStart,nerdStats:widget.nerdStats,emphasis:widget.emphasis,
           annotations:widget.annotations.where((a)=>a.kind!=AnnotationKind.rhrShift).toList(),
-          onAnnotationSelected:(id)=>widget.listener?.annotationTapped(id),onScrub:widget.onScrub)),
+          onAnnotationSelected:(id)=>widget.listener?.annotationTapped(id),onScrub:widget.onScrub,
+          scrubColor:widget.scrubColor)),
         if(_fineFailed) TextButton(onPressed:_readFine,child:Text(l.homeTryAgain)),
         Text(_fineFailed ? l.wellnessLoadFailedTitle : _fine!=null ? l.dayTimelineZoomPerSecond :
           _fineMissing ? l.dayTimelineZoomPerMinuteOnly : l.dayTimelineZoomPerMinute,style:F.cap.copyWith(color:P.of(c).ink3)),
@@ -2100,6 +2394,7 @@ List<Widget> timelineBody(BuildContext c, TimelineData d,
           key: ValueKey(d.day))
       : null;
   return [
+    if (d.personalView != null) PersonalDayCaption(d.personalView!.day, d.personalView!.mode),
     ?graph,
     if (d.moments.isEmpty && d.notes.isEmpty && graph == null)
       StatusCard(
@@ -2327,8 +2622,14 @@ String _repeatTitle(AppLocalizations? l, MomentGroup group) =>
 /// to the individual times. Collapsed by default: five double taps in a row is
 /// one thing that happened, not five.
 class MomentGroupRow extends StatefulWidget {
-  const MomentGroupRow(this.group, {super.key});
+  const MomentGroupRow(this.group, {
+    super.key, this.onSelect, this.selectedIndex = -1, this.memberKeys,
+  });
+
   final MomentGroup group;
+  final ValueChanged<int>? onSelect;
+  final int selectedIndex;
+  final List<Key?>? memberKeys;
 
   @override
   State<MomentGroupRow> createState() => _MomentGroupRowState();
@@ -2374,32 +2675,63 @@ class _MomentGroupRowState extends State<MomentGroupRow> {
         ? (l?.dayTimelineBandEventsGroup(g.count) ??
               'Charger and battery · ${g.count} events')
         : _repeatTitle(l, g);
+    void toggle() => setState(() => _open = !_open);
+    final disclosureLabel =
+        '${f.title}, ${g.count} times, ${_open ? 'expanded' : 'collapsed'}';
+    final chevron = Icon(
+      _open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+      size: 17, color: p.ink3,
+    );
+    final summary = MomentRow(Moment(
+      at: f.at,
+      title: groupTitle,
+      icon: f.icon,
+      color: f.color,
+    ));
+    final select = widget.onSelect;
+    Widget member(int index, Widget child) {
+      if (select == null) return child;
+      final selected = widget.selectedIndex == index;
+      return Semantics(
+        selected: selected,
+        child: Pressable(
+          key: widget.memberKeys?[index],
+          onTap: () => select(index),
+          child: ColoredBox(
+            color: selected ? p.wash(g.moments[index].color ?? C.n500) : Colors.transparent,
+            child: child,
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Pressable(
-          onTap: () => setState(() => _open = !_open),
-          semanticLabel:
-              '${f.title}, ${g.count} times, ${_open ? 'expanded' : 'collapsed'}',
-          child: Row(
-            children: [
-              Expanded(
-                child: MomentRow(Moment(
-                  at: f.at,
-                  title: groupTitle,
-                  icon: f.icon,
-                  color: f.color,
-                )),
-              ),
-              Icon(_open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                  size: 17, color: p.ink3),
-            ],
-          ),
-        ),
+        if (select == null)
+          Pressable(
+            onTap: toggle,
+            semanticLabel: disclosureLabel,
+            child: Row(children: [Expanded(child: summary), chevron]),
+          )
+        else
+          Row(children: [
+            Expanded(child: member(0, summary)),
+            Pressable(
+              onTap: toggle,
+              semanticLabel: disclosureLabel,
+              child: chevron,
+            ),
+          ]),
         if (_open && g.isWake)
           Padding(
             padding: const EdgeInsets.only(left: S.x4),
-            child: Column(children: [for (final m in g.moments) MomentRow(m)]),
+            child: Column(children: [
+              for (final (i, moment) in g.moments.indexed)
+                // The header already owns the first moment.
+                if (i == 0 && select != null)
+                  Pressable(onTap: () => select(i), child: MomentRow(moment))
+                else member(i, MomentRow(moment)),
+            ]),
           ),
         if (_open && !g.isWake)
           // The individual times sit under the title column, in the row's own
@@ -2412,13 +2744,22 @@ class _MomentGroupRowState extends State<MomentGroupRow> {
               spacing: S.x4,
               runSpacing: S.x1,
               children: [
-                for (final m in g.moments)
-                  for (final at in m.members.isEmpty ? [m.at] : m.members)
-                    Text(
-                      g.mixed
-                          ? '${clockOfTs(at)}  ${m.title}'
-                          : clockOfTs(at),
-                      style: F.n17.copyWith(color: p.ink3)),
+                for (final (i, moment) in g.moments.indexed)
+                  for (final (j, at) in (moment.members.isEmpty ? [moment.at] : moment.members).indexed)
+                    if (j == 0)
+                      member(i, Text(
+                        g.mixed
+                            ? '${clockOfTs(at)}  ${moment.title}'
+                            : clockOfTs(at),
+                        style: F.n17.copyWith(color: p.ink3),
+                      ))
+                    else
+                      Text(
+                        g.mixed
+                            ? '${clockOfTs(at)}  ${moment.title}'
+                            : clockOfTs(at),
+                        style: F.n17.copyWith(color: p.ink3),
+                      ),
               ],
             ),
           ),

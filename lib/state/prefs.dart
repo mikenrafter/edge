@@ -1,7 +1,7 @@
+import '../ui2/personal_day.dart';
 import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:openstrap_analytics/onehz.dart' as ana;
 import '../compute/calc_power_policy.dart' show CalcPowerMode;
 import '../data/db/input_revision_store.dart' show bumpInputRev;
 import '../haptics/band_queue.dart'
@@ -29,13 +29,73 @@ class Prefs {
 
   static SharedPreferences? _sp;
 
-  static const sleepWakeZoom = 'ui.sleep_wake_zoom';
-  static bool get sleepWakeZoomOn => getBool(sleepWakeZoom, true);
-  static final sleepWakeZoomRevision = ValueNotifier<int>(0);
-  static void setSleepWakeZoom(bool on) {
-    if (sleepWakeZoomOn == on) return;
-    setBool(sleepWakeZoom, on);
-    sleepWakeZoomRevision.value++;
+  static const personalDayModeKey = 'ui.personal_day_mode';
+  static const personalDayTotalsKey = 'ui.personal_day_totals';
+  static const personalDayLearnedTotalsKey = 'ui.personal_day_learned_totals';
+  static final personalDayRevision = ValueNotifier<int>(0);
+  static String? get _personalModeName {
+    final raw = _sp?.get(personalDayModeKey);
+    return raw is String ? _sp?.getString(personalDayModeKey) : null;
+  }
+  static String? get _personalTotalsName {
+    final raw = _sp?.get(personalDayTotalsKey);
+    return raw is String ? _sp?.getString(personalDayTotalsKey) : null;
+  }
+  static bool get personalDayEnabled => PersonalDayMode.values.any(
+      (mode) => mode.name == _personalModeName);
+  static PersonalDayMode get personalDayMode {
+    final value = _personalModeName;
+    return PersonalDayMode.values.where((v) => v.name == value).firstOrNull ??
+        PersonalDayMode.calendarOffset;
+  }
+  static PersonalDayTotals? get _personalTotalsChoice {
+    final value = _personalTotalsName;
+    return PersonalDayTotals.values.where((v) => v.name == value).firstOrNull;
+  }
+  static PersonalDayTotals? get _learnedTotals {
+    final raw = _sp?.get(personalDayLearnedTotalsKey);
+    final value = raw is String ? _sp?.getString(personalDayLearnedTotalsKey) : null;
+    return PersonalDayTotals.values.where((v) => v.name == value).firstOrNull;
+  }
+  /// One global choice, learned once from a completed cycle. Until then an
+  /// unset install follows the mode; an explicit user choice always wins.
+  static PersonalDayTotals get personalDayTotals =>
+      _personalTotalsChoice ?? _learnedTotals ?? defaultTotalsFor(personalDayMode);
+  static bool get personalDayTotalsNeedsCycle =>
+      _personalTotalsChoice == null && _learnedTotals == null;
+  static Future<bool> learnPersonalDayTotals(PersonalDayTotals totals) async =>
+      !personalDayTotalsNeedsCycle ||
+      await _setPersonalChoice(personalDayLearnedTotalsKey, totals.name);
+  /// What decides a cycle's identity: on/off and the mode. A screen keeps the
+  /// day the user picked across a revision that leaves this unchanged (the
+  /// totals choice is learned inside a read), and resets only when it moves.
+  static String get personalDayShape =>
+      '$personalDayEnabled:${personalDayMode.name}';
+  static bool get personalDayTotalsIsDefault => _personalTotalsChoice == null;
+  static Future<bool> setPersonalDayEnabled(bool enabled) =>
+      _setPersonalChoice(personalDayModeKey, enabled ? personalDayMode.name : null);
+  static Future<bool> setPersonalDayMode(PersonalDayMode mode) =>
+      _setPersonalChoice(personalDayModeKey, mode.name);
+  /// Null resumes the learned choice, or the mode default before any cycle.
+  static Future<bool> setPersonalDayTotals(PersonalDayTotals? totals) =>
+      _setPersonalChoice(personalDayTotalsKey, totals?.name);
+  static Future<bool> _setPersonalChoice(String key, String? value) async {
+    final old = _sp?.get(key);
+    bool saved = false;
+    try {
+      saved = value == null ? await _sp?.remove(key) ?? false
+          : await _sp?.setString(key, value) ?? false;
+    }
+    catch (_) { /* The cache may already have changed; restore it below. */ }
+    if (!saved) {
+      try {
+        if (old is String) { await _sp?.setString(key, old); }
+        else { await _sp?.remove(key); }
+      } catch (_) { /* The platform refusal is reported to the settings row. */ }
+      return false;
+    }
+    personalDayRevision.value++;
+    return true;
   }
 
   /// Load + cache the SharedPreferences instance. Call once before runApp.
@@ -211,13 +271,7 @@ class Prefs {
   /// gestures/gesture_failures.dart); bounded to the newest 20.
   static const String gestureFailures = 'gesture_failures';
 
-  /// "Pull down to sync": Home's pull-to-refresh. On unless somebody turned it
-  /// off, so nobody else sees a change; off leaves syncing to the status line's
-  /// Sync now button.
-  static const String pullToSync = 'pull_to_sync';
-  static bool get pullToSyncOn => getBool(pullToSync, true);
-
-  /// Settings > Data & privacy > Calculations: when derive work and warming run
+  /// Settings > App behaviour > Calculations: when derive work and warming run
   /// (see CalcPowerPolicy). The enum's name; balanced when unset or unknown.
   static const String calcPowerMode = 'calc_power_mode';
   static CalcPowerMode get calcPowerModeValue {
@@ -278,6 +332,7 @@ class Prefs {
   static Future<void> reload() async {
     _sp = await SharedPreferences.getInstance();
     await _sp!.reload();
+    personalDayRevision.value++;
   }
 
   /// [setBoolAcked] for an int: false when there is no storage or the platform

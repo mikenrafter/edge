@@ -271,3 +271,9 @@ in the same change that introduces it (AGENTS.md §6).
 ## Sleep staging
 
 - Staging provenance: a night's requested method, effective method and observed seconds that retained the original labels after an HMM abstention. `hmm_cardio` means HMM and cardio both contributed; `hmm_vendor_staged` means HMM and a paired device both contributed. An absent field means unknown; it does not mean cardio or zero fallback. Avoid calling the requested method the effective method.
+
+## Display pilots
+- **Personal day**: an optional display cycle bounded by wakes, sleep onsets, or local noon. Its navigation ID is a start instant; calendar-owned writes keep their original dates.
+- **Calendar totals choice**: one global first/last calendar-day selection for completed personal cycles. Open cycles retain the current calendar scores.
+- **Sleep summary**: the read-only top card of stored sleep intervals and observed wake dispatches. Its updated stamp is the served result's included recording edge.
+- **Observation entry**: a stored detector/day finding or published pulse episode in the selected day's list. An episode replaces only the daily pulse flags it covers.

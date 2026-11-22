@@ -176,6 +176,11 @@ class DeriveCoordinator {
       heavy: kind == DeriveJobKind.heavy,
       changedOnly: kind == DeriveJobKind.light,
       automatic: true,
+      // The import's own heavy pass is the import's work; every other
+      // scheduled pass is background and stays out of the header.
+      origin: kind == DeriveJobKind.heavy && scheduler.importPassOwed
+          ? PassOrigin.import
+          : PassOrigin.background,
       processingContext: scheduler.runningContext,
     );
     final rescan = _rescanRun;
@@ -292,6 +297,19 @@ class DeriveCoordinator {
 
   void clearPublishedProgress(int owner) => _clearProgress(owner);
 
+  /// Progress for a pass that goes straight to the engine (the user's
+  /// Re-analyze, a sleep override): the header labels it by [origin] at once,
+  /// before the day count is known. The caller ends it in a `finally`.
+  PassProgress beginPass(PassOrigin origin) {
+    final owner = beginPublishedProgress();
+    _setProgress(owner, DeriveProgress(origin: origin));
+    return PassProgress._(this, owner, origin);
+  }
+
+  /// An import's day count so far (the total is not known while it streams).
+  void publishImport(int owner, int days) => _setProgress(
+      owner, DeriveProgress(origin: PassOrigin.import, dayIndex: days));
+
   void _setRecalc(RecalcState s) {
     if (_disposed) return;
     _recalc.value = s;
@@ -303,28 +321,41 @@ class DeriveCoordinator {
 
   int beginSleepEdit(String day) {
     final owner = ++_recalcSeq;
-    _recalcScope(owner, [day]);
+    _recalcScope(owner, [day], origin: PassOrigin.userEdit);
     return owner;
   }
   void endSleepEdit(int owner) => _recalcClear(owner);
 
-  void _recalcScope(int owner, List<String> days) {
+  // [PassOrigin.background] passes keep the per-day labels (recalc) but publish
+  // no [deriveProgress]: the header's Calculate phase and "Day k of N" belong
+  // to the sync's own pass and to passes the user started [owner m385].
+  void _recalcScope(int owner, List<String> days,
+      {PassOrigin origin = PassOrigin.sync}) {
     if (days.isEmpty) return;
     _recalcOwner = owner;
-    _recalcScopeSize = days.toSet().length;
-    _setRecalc(RecalcState(days: {...days}, passStartedAt: DateTime.now()));
-    _setProgress(owner, DeriveProgress(dayIndex: 0, dayTotal: _recalcScopeSize));
+    final scope = Set<String>.unmodifiable(days);
+    _recalcScopeSize = scope.length;
+    _setRecalc(RecalcState(
+      days: scope, coveredDays: scope, passStartedAt: DateTime.now(),
+    ));
+    if (origin != PassOrigin.background) {
+      _setProgress(owner,
+          DeriveProgress(origin: origin, dayIndex: 0, dayTotal: _recalcScopeSize));
+    }
   }
 
-  void _recalcDayDone(int owner, String day) {
+  void _recalcDayDone(int owner, String day,
+      {PassOrigin origin = PassOrigin.sync}) {
     if (_recalcOwner != owner) return;
     final cur = _recalc.value;
     if (!cur.days.contains(day)) return;
     final left = {...cur.days}..remove(day);
     _setRecalc(cur.copyWith(days: left));
+    if (origin == PassOrigin.background) return;
     _setProgress(
         owner,
         DeriveProgress(
+            origin: origin,
             dayIndex: _recalcScopeSize - left.length,
             dayTotal: _recalcScopeSize,
             day: day));
@@ -336,7 +367,7 @@ class DeriveCoordinator {
     final progress = deriveProgress.value;
     if (progress != null) {
       _setProgress(owner, DeriveProgress(
-      dayIndex: progress.dayIndex, dayTotal: progress.dayTotal,
+      origin: progress.origin, dayIndex: progress.dayIndex, dayTotal: progress.dayTotal,
       day: progress.day, waiting: progress.waiting, crossDay: active));
     }
   }
@@ -404,8 +435,12 @@ class DeriveCoordinator {
   Future<DeriveOutcome> debugRunScheduled({required DeriveJobKind kind}) =>
       _runScheduled(kind: kind);
   void debugSetRecalc(RecalcState s) => _setRecalc(s);
-  Future<void> debugAfterDrain({bool heavy = false, bool changedOnly = false}) =>
-      afterDrain(heavy: heavy, changedOnly: changedOnly);
+  Future<void> debugAfterDrain({
+    bool heavy = false,
+    bool changedOnly = false,
+    PassOrigin origin = PassOrigin.sync,
+  }) =>
+      afterDrain(origin: origin, heavy: heavy, changedOnly: changedOnly);
 
   // The ONE background warmer of the slow screen artifacts. Built
   // when first needed, after a pass that computed days; never while a workout,
@@ -601,7 +636,8 @@ class DeriveCoordinator {
     _sweeping = true;
     final DeriveOutcome outcome;
     try {
-      outcome = await afterDrain(heavy: true, changedOnly: false);
+      outcome = await afterDrain(
+          origin: PassOrigin.background, heavy: true, changedOnly: false);
     } finally {
       _sweeping = false;
     }
@@ -659,6 +695,8 @@ class DeriveCoordinator {
   /// reported is `failed`; one in the post-derive work after it is only logged,
   /// since re-running the derive would not repair it.
   Future<DeriveOutcome> afterDrain({
+    // Who asked. No default: a caller that forgot would show in the header.
+    required PassOrigin origin,
     bool heavy = false,
     bool changedOnly = false,
     bool automatic = false,
@@ -689,17 +727,25 @@ class DeriveCoordinator {
         changedOnly: changedOnly,
         onScope: (total) {
           scopeTotal = total;
-          _setProgress(recalcId, DeriveProgress(dayIndex: 0, dayTotal: total));
+          // A pass with no days has nothing to show.
+          if (origin != PassOrigin.background && total > 0) {
+            _setProgress(recalcId,
+                DeriveProgress(origin: origin, dayIndex: 0, dayTotal: total));
+          }
           onScope?.call(total);
         },
-        onScopeDays: (days) => _recalcScope(recalcId, days),
+        onScopeDays: (days) => _recalcScope(recalcId, days, origin: origin),
         onCrossDay: (active) => _recalcCrossDay(recalcId, active),
         onDayDone: (day, index, total) async {
           // The day's row is committed: it is no longer "recalculating", and
           // Home / Health can re-read it now rather than after the pass.
-          _recalcDayDone(recalcId, day);
-          _setProgress(recalcId,
-              DeriveProgress(dayIndex: index, dayTotal: total, day: day));
+          _recalcDayDone(recalcId, day, origin: origin);
+          if (origin != PassOrigin.background) {
+            _setProgress(
+                recalcId,
+                DeriveProgress(
+                    origin: origin, dayIndex: index, dayTotal: total, day: day));
+          }
           _dayPublisher.request();
           computedDays.add(day);
           onDay?.call(day, index, total);
@@ -780,9 +826,9 @@ class DeriveCoordinator {
           final rescanId = ++_recalcSeq;
           try {
             final n = await _rescanRecent(
-              onScopeDays: (days) => _recalcScope(rescanId, days),
+              onScopeDays: (days) => _recalcScope(rescanId, days, origin: PassOrigin.background),
               onDayDone: (day, index, total) {
-                _recalcDayDone(rescanId, day);
+                _recalcDayDone(rescanId, day, origin: PassOrigin.background);
                 _dayPublisher.request();
               },
             );
@@ -886,5 +932,26 @@ class DeriveCoordinator {
     if (hook != null) return hook(onScopeDays: onScopeDays, onDayDone: onDayDone);
     return _derive.rescanRecent(_profile,
         onScopeDays: onScopeDays, onDayDone: onDayDone);
-  }}
+  }
+}
 
+/// One [DeriveCoordinator.beginPass]: pass [scope] and [day] to the engine's
+/// callbacks, then [end] it. A class, so the calls resolve for the heavy guard.
+class PassProgress {
+  PassProgress._(this._c, this._owner, this._origin);
+  final DeriveCoordinator _c;
+  final int _owner;
+  final PassOrigin _origin;
+
+  void scope(int total) {
+    if (total > 0) {
+      _c._setProgress(
+          _owner, DeriveProgress(origin: _origin, dayIndex: 0, dayTotal: total));
+    }
+  }
+
+  void day(String day, int index, int total) => _c._setProgress(_owner,
+      DeriveProgress(origin: _origin, dayIndex: index, dayTotal: total, day: day));
+
+  void end() => _c._clearProgress(_owner);
+}

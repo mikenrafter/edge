@@ -208,7 +208,7 @@ final _states = <String, _Setup>{
   'importing': (a) =>
       a.importProgress.value = const ImportCopying(ImportStage.journal, 10, 100, 4, 9),
   'recalculating': (a) =>
-      a.derive.value = const DeriveProgress(dayIndex: 3, dayTotal: 40),
+      a.derive.value = const DeriveProgress(origin: PassOrigin.sync, dayIndex: 3, dayTotal: 40),
   'offline': (a) => a.pres = SyncPresentationState(
         phase: 'offline',
         lastSuccess: headerNow.subtract(const Duration(hours: 5)),

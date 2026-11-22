@@ -3,6 +3,9 @@
 // travels the real engine path. ("Log water" is retired in the merged
 // dispatcher: it runs as Mark a moment.)
 
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/data/day_label.dart';
@@ -123,6 +126,24 @@ void main() {
       await tap(rig);
       await settleMs(100);
       expect(haptics.calls, isEmpty);
+    });
+
+    // PROOF (sbt-1120, red on pilot-7): dev-2026-11-20.log 04:04:47.577
+    // "moment marked" then 04:04:57.569 "did not answer in 10s"; no later
+    // tap in that process (pid 25542) was ever marked. A haptic whose platform
+    // reply never comes must not hold every later moment behind it.
+    test('a haptic that never answers does not block the next moment',
+        () async {
+      final (rig, repo) = await newRig(DeviceAction.markMoment);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform,
+              (call) => Completer<Object?>().future);
+      await tap(rig);
+      await until(() => repo.journalPosts.length == 1);
+      await latchSettles();
+      await tap(rig);
+      await until(() => repo.journalPosts.length == 2,
+          within: const Duration(seconds: 3));
     });
   });
 }

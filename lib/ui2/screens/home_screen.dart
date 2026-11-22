@@ -1,3 +1,6 @@
+import '../personal_day_inputs.dart';
+import '../personal_day_widgets.dart';
+import '../personal_day.dart';
 import '../../l10n/date_text.dart';
 export '../../l10n/date_text.dart' show prettyDay, monthName, monthShortName, weekdayShortName;
 import '../../data/sleep_edit_store.dart';
@@ -54,6 +57,7 @@ import '../profile/profile.dart';
 import '../profile/settings.dart' show MoreSettings;
 import '../profile/wearable_numbers.dart';
 import '../ui2.dart';
+import '../pull_to_sync.dart';
 import '../guides/help_entry.dart';
 import '../why_row.dart';
 import 'ai_briefing.dart' show AiBriefingScreen;
@@ -1219,12 +1223,17 @@ class RingTrio extends StatelessWidget {
         height: h + S.x2,
         child: Align(
             alignment: Alignment.center,
-            child: Row(
+            // Centre against the dial, across the card's top padding as
+            // well as this slot. Keep the reserved height and tap target.
+            child: Transform.translate(
+              offset: Offset(0, ((bigText(c) ? S.x2 : 0) - S.x4) / 2),
+              child: Row(
                 key: const ValueKey('home-since'),
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Flexible(child: Text(text, semanticsLabel: semantics, maxLines: 1, overflow: TextOverflow.ellipsis, style: F.over.copyWith(color: p.ink3))),
-                ])));
+                ]),
+            )));
   }
 
   VoidCallback? _open(HomeRingKind k) {
@@ -1554,6 +1563,11 @@ _RingState _ringOf(
     case HomeRingKind.recovery:
       final v = d.readiness.value;
       final band = readinessBand(v, l);
+      if (d.wakeObserved && d.readiness.value == null) {
+        return _RingState(k, l?.homeRingRecovery ?? 'Recovery',
+          LucideIcons.batteryCharging, C.green, value: '—',
+          why: l?.personalDayNotScored ?? "Last night isn't scored yet");
+      }
       if (d.recoveryState == 'night_in_progress') {
         return _RingState(k, l?.homeRingRecovery ?? 'Recovery',
             LucideIcons.batteryCharging, C.green,
@@ -1606,6 +1620,10 @@ _RingState _ringOf(
               olderVersion: d.strain.fromOlderVersion, olderReason: d.strain.olderVersionReason);
     case HomeRingKind.sleep:
       final label = l?.homeRingSleep ?? 'Sleep';
+      if (d.wakeObserved && d.sleepMin.value == null) {
+        return _RingState(k, label, LucideIcons.moon, C.blue, value: '—',
+          why: l?.personalDayNotScored ?? "Last night isn't scored yet");
+      }
       // A baseline still filling is progress, not an absence, and is drawn
       // exactly as before: dashed, ahead of any estimate.
       if (d.sleepMin.value == null &&
@@ -1615,6 +1633,9 @@ _RingState _ringOf(
       }
       final m = sleepRingModel(
         now: now,
+        wakeObserved: d.wakeObserved,
+        dayMode: d.personalMode,
+        personalBoundary: d.personalDay != null,
         durationMin: d.sleepMin.value,
         stages: d.sleepStages,
         needMin: d.sleepNeedMin.value,
@@ -2039,6 +2060,10 @@ SleepStageMin? sleepStagesOf(Map<String, dynamic> night) {
 }
 
 class HomeData {
+  final PersonalDay? personalDay;
+  final PersonalDayMode personalMode;
+  final bool wakeObserved;
+  final List<PersonalDay> personalCycles;
   final String? name;
   final String? dayId;
   final Metric readiness;
@@ -2147,7 +2172,10 @@ class HomeData {
   /// (nothing is drawn, as before).
   final WearableDay? wearable;
 
-  const HomeData({this.sleepProvisional = false, 
+  const HomeData({this.personalDay,
+    this.personalCycles = const [],
+    this.personalMode = PersonalDayMode.calendarOffset,
+    this.wakeObserved = false, this.sleepProvisional = false,
     this.name,
     this.dayId,
     this.readiness = Metric.empty,
@@ -2274,6 +2302,7 @@ class HomeData {
     ExpectedSleepSchedule? sleepSchedule,
   }) =>
       HomeData(
+        personalDay: personalDay, personalMode: personalMode, wakeObserved: wakeObserved, personalCycles: personalCycles,
         name: name,
         sleepEdit: sleepEdit,
         dayId: dayId,
@@ -2325,6 +2354,14 @@ class HomeData {
   /// ([LocalRepository.getDayStrain]/[getDaySleepV2]) plus the one figure
   /// neither carries ([getDayOverview]'s readiness/resting_hr).
   static Future<HomeData> loadForDay(LocalRepository repo, String date,
+      [AppLocalizations? l]) async {
+    if (Prefs.personalDayEnabled) {
+      return _personal(repo, const HomeData(), date, l);
+    }
+    return _loadCalendarForDay(repo, date, l);
+  }
+
+  static Future<HomeData> _loadCalendarForDay(LocalRepository repo, String date,
       [AppLocalizations? l]) async {
     // Started first, awaited last: the first paint waits for the slowest read,
     // not the sum. `_wearableOf` swallows a failed read (null), so leaving it
@@ -2393,7 +2430,42 @@ class HomeData {
   /// refresh (first paint); [refreshPending] then says whether one is owed.
   static Future<HomeData> load(LocalRepository repo, [AppLocalizations? l,
       bool stored = false]) => repo.sharingDayReads(
-        InlineAsyncWork(() => _loadShared(repo, l, stored)));
+        InlineAsyncWork(() async {
+          final base = await _loadShared(repo, l, stored);
+          return !Prefs.personalDayEnabled ? base
+              : _personal(repo, base, todayLabel(pc.clock.now()), l, current: true);
+        }));
+
+  static Future<HomeData> _personal(LocalRepository repo, HomeData base,
+      String date, AppLocalizations? l, {bool current = false}) async {
+    // CLAIM(home-steps-mode) [owner m301, superseding m294's wake-to-wake
+    // reads]: Home reads and steps the selected mode, the same cycles the Day
+    // screen shows, so the bar never skips a day the timeline has.
+    final view = await readPersonalDay(repo, date, now: pc.clock.now(), current: current);
+    final score = view?.day.scoreDay;
+    final chosen = score == null ? const HomeData()
+      : score == base.dayId ? base : await _loadCalendarForDay(repo, score, l);
+    return HomeData(
+      dayId: view?.day.label ?? date, personalDay: view?.day,
+      personalMode: view?.mode ?? PersonalDayMode.wakeToWake,
+      personalCycles: view?.cycles ?? const [],
+      wakeObserved: view?.awake ?? false, name: base.name ?? chosen.name,
+      readiness: chosen.readiness, sleepMin: chosen.sleepMin, rhr: chosen.rhr,
+      strain: chosen.strain, steps: chosen.steps, calories: chosen.calories,
+      caloriesTotal: chosen.caloriesTotal, stepGoal: chosen.stepGoal,
+      sleepStages: chosen.sleepStages, sleepNeedMin: base.sleepNeedMin.isEmpty
+        ? chosen.sleepNeedMin : base.sleepNeedMin,
+      bedtime: base.bedtime, sleepSchedule: base.sleepSchedule,
+      nextAlarm: base.nextAlarm, learnedOnsetMin: base.learnedOnsetMin,
+      learnedWakeMin: base.learnedWakeMin, cycleLenMin: base.cycleLenMin,
+      sleepProvisional: chosen.sleepProvisional, sleepEdit: chosen.sleepEdit,
+      recoveryState: chosen.recoveryState, absentDiag: chosen.absentDiag,
+      pendingActivities: base.pendingActivities, pendingActivitiesFailed: base.pendingActivitiesFailed,
+      refreshPending: base.refreshPending, wearable: chosen.wearable,
+      overnightAt: chosen.overnightAt, activityAt: chosen.activityAt,
+      overnightDay: score, activityDay: score,
+    );
+  }
 
   static Future<HomeData> _loadShared(LocalRepository repo, AppLocalizations? l,
       bool stored) async {
@@ -2587,6 +2659,9 @@ class _HomeScreenState extends State<HomeScreen>
   /// null-means-today convention [_load] and [HomeData.load] already used
   /// before there was a switcher.
   String? _day;
+  /// The personal cycle Home shows when it is not the current one (a cycle id);
+  /// [_day] then holds that cycle's calendar day for the day-keyed readers.
+  String? _cycleId;
 
   /// `availableDays()` — newest first — for [DayNav]. Refetched with every
   /// load: cheap, and a switcher stepping onto a day that just finished
@@ -2639,6 +2714,7 @@ class _HomeScreenState extends State<HomeScreen>
     stopWatchingPausedRead();
     WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
+    Prefs.personalDayRevision.removeListener(_personalDayChanged);
     HomeSnapshotStore.changes.removeListener(_storeChanged);
     _lifecycle?.dispose();
     super.dispose();
@@ -2647,6 +2723,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void initState() {
     super.initState();
+    Prefs.personalDayRevision.addListener(_personalDayChanged);
     HomeSnapshotStore.changes.addListener(_storeChanged);
     watchPausedRead();
     WidgetsBinding.instance.addObserver(this);
@@ -2662,6 +2739,22 @@ class _HomeScreenState extends State<HomeScreen>
     _lifecycle = AppLifecycleListener(
         onHide: _onHide, onRestart: _onReturnFromBackground);
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  /// [Prefs.personalDayShape] the selected day was read under.
+  String _shape = Prefs.personalDayShape;
+
+  void _personalDayChanged() {
+    // CLAIM(home-keeps-day) [owner m301]: the revision also fires when a read
+    // learns the totals choice. That must not move Home off the day the user
+    // picked; only a different on/off or mode (other cycle ids) does.
+    if (_shape != Prefs.personalDayShape) {
+      _shape = Prefs.personalDayShape;
+      _day = null;
+      _cycleId = null;
+    }
+    if (widget.data == null) { _load(); }
+    else if (mounted) { setState(() {}); }
   }
 
   void _storeChanged() {
@@ -2795,7 +2888,15 @@ class _HomeScreenState extends State<HomeScreen>
     }
     // CLAIM(home-cache-freshness): every read qualifies retained judgments
     // before its first await [home_cache_warm_reload_test].
-    if (mounted) setState(() { _loading = true; _failed = false; });
+    // CLAIM(home-reload-keeps-values) [owner m385]: placeholders only when
+    // there is nothing of this day to show (first read, day switch, store
+    // swap, invalidated snapshot). An update keeps what is drawn.
+    if (mounted) {
+      setState(() {
+        _loading = _d == null || _dataGeneration != HomeSnapshotStore.generation;
+        _failed = false;
+      });
+    }
     final generation = HomeSnapshotStore.generation;
     bool current() => HomeSnapshotStore.generation == generation &&
         identical(repo, repoOf(context));
@@ -2803,6 +2904,7 @@ class _HomeScreenState extends State<HomeScreen>
     final releasePrefetch = ReadPrefetch.shared.visibleRead('home');
     try {
       final day = _day;
+      final cycleId = _cycleId;
       final l = AppLocalizations.of(context);
       final focus = ImportFocus.active.value;
       final today = todayLabel();
@@ -2813,15 +2915,17 @@ class _HomeScreenState extends State<HomeScreen>
       }
 
       final publishedToday =
-          day == null || day == today ? published(today, 'getToday') : null;
-      final publishedOverview = published(day, 'getDayOverview');
+          !Prefs.personalDayEnabled && (day == null || day == today)
+            ? published(today, 'getToday') : null;
+      final publishedOverview = !Prefs.personalDayEnabled
+          ? published(day, 'getDayOverview') : null;
       final d = publishedToday is Map<String, dynamic>
           ? HomeData.fromPublishedToday(publishedToday, l)
           : publishedOverview is Map<String, dynamic>
               ? HomeData.fromPublishedOverview(day!, publishedOverview)
-              : day == null || day == today
+              : cycleId == null && (day == null || day == today)
                   ? await HomeData.load(repo, l, true)
-                  : await HomeData.loadForDay(repo, day, l);
+                  : await HomeData.loadForDay(repo, cycleId ?? day!, l);
       // During focus only today and yesterday are on offer, in every case.
       final List<String> days = focus
           ? _focusDays(day)
@@ -2903,7 +3007,13 @@ class _HomeScreenState extends State<HomeScreen>
   /// already restricts the arrows to [_days] — so this just re-loads for it.
   void _goDay(String day) {
     setState(() {
-      _day = homeSwitcherDay(day, now: widget.now);
+      final at = widget.now ?? pc.clock.now();
+      final cycle = _d?.personalCycles.where((c) => c.id.value == day).firstOrNull;
+      final current = Prefs.personalDayEnabled &&
+          (day == todayLabel(at) || cycle?.contains(at) == true);
+      _cycleId = Prefs.personalDayEnabled && !current ? (cycle?.id.value ?? day) : null;
+      _day = !Prefs.personalDayEnabled ? homeSwitcherDay(day, now: widget.now)
+          : current ? null : cycle?.scoreDay ?? cycle?.label ?? day;
       _d = null;
       _recordingsThrough = null;
       _loading = true;
@@ -2913,23 +3023,24 @@ class _HomeScreenState extends State<HomeScreen>
 
 
 
-  /// Morning / afternoon / evening / night. One split at 18:00 greeted 00:30
-  /// and 15:40 alike with "Good morning" beside a sun.
-  ({String word, IconData icon, Color color}) _greeting(int h, AppLocalizations? l) {
-    if (h < 5) {
-      return (word: l?.homeGreetingStillUp ?? 'Still up', icon: LucideIcons.moon, color: C.indigo);
-    }
-    if (h < 12) {
-      return (word: l?.homeGreetingMorning ?? 'Good morning', icon: LucideIcons.sun, color: C.yellow);
-    }
-    if (h < 18) {
-      return (word: l?.homeGreetingAfternoon ?? 'Good afternoon', icon: LucideIcons.sun, color: C.orange);
-    }
-    return (word: l?.homeGreetingEvening ?? 'Good evening', icon: LucideIcons.moon, color: C.indigo);
+  int? _seenWakeEvidence;
+  void _watchWakeEvidence(BuildContext c) {
+    if (!Prefs.personalDayEnabled || widget.data != null) return;
+    try {
+      final revision = c.select<AppState, int>((a) => a.wakeEvidenceRevision);
+      final changed = _seenWakeEvidence != null && _seenWakeEvidence != revision;
+      _seenWakeEvidence = revision;
+      if (changed) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _load();
+        });
+      }
+    } catch (_) { /* A standalone gallery has no AppState. */ }
   }
 
   @override
   Widget build(BuildContext c) {
+    _watchWakeEvidence(c);
     final p = P.of(c);
     final l = AppLocalizations.of(c);
     final loaded = _dataGeneration == HomeSnapshotStore.generation ? _d : null;
@@ -2938,7 +3049,7 @@ class _HomeScreenState extends State<HomeScreen>
     // different screen: the same cards in the same places, drawn empty. Each
     // card is keyed `card:<name>` so a layout check can hold them still.
     final d = loaded ?? const HomeData();
-    final g = _greeting(widget.hour ?? DateTime.now().hour, l);
+    final g = homeGreeting(widget.hour ?? DateTime.now().hour, l);
 
     // Nothing measured at all. It is also where a day of NO WEAR lands, because
     // the overnight block no longer borrows an older night to fill the rings
@@ -2954,7 +3065,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Whether the switcher is showing today or a day stepped back onto —
     // gates the plan/live-workout copy below, which is about what to DO
     // today and reads as a stale instruction on a day already in the past.
-    final isToday = _day == null || _day == todayLabel();
+    final isToday = _cycleId == null && (_day == null || _day == todayLabel());
     // The alarm is AppState's. Only TODAY's rings estimate toward it.
     final ringData =
         isToday ? d.withSleepInputs(
@@ -3053,7 +3164,7 @@ class _HomeScreenState extends State<HomeScreen>
               : shortfall ??
                   whyFromNote(d.readiness.note) ??
                   (l?.homeReadinessNoReason ?? 'No reading.'),
-          onTap: () => go(c, ReadinessDetail(day: isToday ? null : _day)));
+          onTap: () => go(c, ReadinessDetail(day: d.personalDay?.scoreDay ?? d.personalDay?.label ?? (isToday ? null : _day))));
     } else if (firstWeeks && d.drivers.isEmpty) {
       help = RingHelp(guidance);
     }
@@ -3073,34 +3184,44 @@ class _HomeScreenState extends State<HomeScreen>
             ringData.overnightAt ?? ringData.activityAt)
         : null;
 
-    return DayNavigationFrame(selectedDay: _day ?? todayLabel(),
+    final pilotHeader = HomeHeaderOpening.enabledIn(c);
+    final navDay = d.personalDay?.id.value ?? _cycleId ?? _day ?? d.dayId;
+    final navDays = Prefs.personalDayEnabled
+        ? d.personalCycles.reversed.map((cycle) => cycle.id.value).toList()
+        : _days;
+    final navLabels = personalDayNavLabels(d.personalCycles, d.personalMode, l);
+
+    return DayNavigationFrame(selectedDay: _cycleId ?? _day ?? todayLabel(),
       onSelect: _goDay,
-      child: _refreshable(tabRootList(padding: pad.copyWith(
+      child: PullToSync(reload: _load, child: tabRootList(
+        physics: PullToSync.physics, padding: pad.copyWith(
         bottom: pad.bottom + DayNavigationFrame.clearance), children: [
-      if (d.sleepEdit case final status? when !status.isNone) SleepEditStatus(status: status),
-      // ── greeting ──
-      //
-      // The same header every tab has: the greeting is the title, the profile
-      // button is the avatar. Below it, the sync row (the status line every tab
-      // has, plus Sync now / Show details), then the connection. Its end is no
-      // longer shared with the button.
-      //
-      // ONE list child: the sync row's 44 pt targets overhang the lines around
-      // it (see [HitOverhang]), and a list item only hit-tests inside its own
-      // box, so the title and the rows must share a box.
-      card(
-        'header',
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          ScreenTitle(
-            d.name == null || d.name!.isEmpty ? g.word : '${g.word}, ${d.name}',
-            shortTitle: g.word,
-            avatar: _homeAvatar(c, l),
-          ),
-          // Keep the row control in the same spanning Column as the device
-          // rows so its full tap target remains reachable.
-          const HeaderRows(),
-        ]),
-      ),
+      if (pilotHeader)
+        card('header', HomeHeader(
+          tab: HomeHeaderTab.today,
+          day: navDay,
+          dateLabel: d.personalDay?.label ?? _day ?? d.dayId,
+          days: navDays,
+          labels: navLabels,
+          onDay: _goDay,
+          now: widget.now,
+          greeting: widget.hour == null ? null : g.word,
+        ))
+      else ...[
+        if (d.sleepEdit case final status? when !status.isNone)
+          SleepEditStatus(status: status),
+        card('header', Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ScreenTitle(
+              d.name == null || d.name!.isEmpty ? g.word : '${g.word}, ${d.name}',
+              shortTitle: g.word,
+              avatar: _homeAvatar(c, l),
+            ),
+            const HeaderRows(),
+          ],
+        )),
+      ],
       const SizedBox(height: S.x5),
       // ── conditional cards, UNDER the header ──
       //
@@ -3111,10 +3232,12 @@ class _HomeScreenState extends State<HomeScreen>
       // against the safe area.
       ?rebuilt,
 
-      // The day switcher keeps its slot (arrows dimmed) before there is a
-      // second day, so the card is there from the first launch.
-      card('daynav',
-          DayNav(day: _day ?? d.dayId, days: _days, onDay: _goDay, alwaysShow: true)),
+      if (pilotHeader) ...[
+        if (d.sleepEdit case final status? when !status.isNone)
+          SleepEditStatus(status: status),
+      ] else
+        card('daynav', DayNav(day: navDay, days: navDays, labels: navLabels,
+          onDay: _goDay, alwaysShow: true)),
       // (Held: the gap is inside the rings wrapper below, so the caption's tap
       // target can start at the day bar's edge.)
       if (held == null) const SizedBox(height: S.x3),
@@ -3146,13 +3269,13 @@ class _HomeScreenState extends State<HomeScreen>
           onOpen: (k) => go(
               c,
               switch (k) {
-                HomeRingKind.recovery => ReadinessDetail(day: isToday ? null : _day),
-                HomeRingKind.strain => DayStrainDetail(day: isToday ? null : _day),
+                HomeRingKind.recovery => ReadinessDetail(day: d.personalDay?.scoreDay ?? d.personalDay?.label ?? (isToday ? null : _day)),
+                HomeRingKind.strain => DayStrainDetail(day: d.personalDay?.scoreDay ?? d.personalDay?.label ?? (isToday ? null : _day)),
                 // The night the ring was drawn from, not last night. Today
                 // stays null even after the switcher steps back onto it:
                 // today's ring is the held-over night, and only the default
                 // pick resolves to that one.
-                HomeRingKind.sleep => SleepDetail(day: isToday ? null : _day),
+                HomeRingKind.sleep => SleepDetail(day: d.personalDay?.scoreDay ?? d.personalDay?.label ?? (isToday ? null : _day)),
               }),
         ),
       ),
@@ -3172,7 +3295,13 @@ class _HomeScreenState extends State<HomeScreen>
       // (activities, marked moments, assumed water), else "Breakdown of your
       // day". It is the way into the day, so it has no second door below.
       if (!ImportFocus.active.value) card('detected', _detectedActivities(d, _day)),
-      if (!ImportFocus.active.value) TrackQuickLog(date: _day ?? d.dayId, observer: this),
+      if (!ImportFocus.active.value)
+        // CLAIM(personal-calendar-write): logs belong to the calendar instant
+        // chosen in the logger [review_r1_test.dart], independent of navigation.
+        if (d.personalDay != null || Prefs.personalDayEnabled)
+          TrackQuickLog.at(initialAt: widget.now, observer: this)
+        else
+          TrackQuickLog(date: _day ?? d.dayId, observer: this),
       // Community asks: eligible or not, never part of the first-launch layout.
       if (!bare) const CommunityNudge(key: ValueKey('card:nudge')),
 
@@ -3274,21 +3403,6 @@ class _HomeScreenState extends State<HomeScreen>
         onTap: () => go(c, const MetricDetail('resting_hr')),
       );
   }
-
-  /// Pull to reload. The screen also reloads itself on `insightsRevision`, but
-  /// a derive that fails silently, an import, or anything that lands without
-  /// bumping it still leaves the user a way to ask.
-  // HomeSyncStatus renders AppState's shared SyncPresentationState.
-  //
-  // "Pull down to sync" (Settings) off means no RefreshIndicator at all, so an
-  // overscroll does nothing; the status line's Sync now is the way to sync.
-  Widget _refreshable(Widget list) => !Prefs.pullToSyncOn
-      ? list
-      : RefreshIndicator.noSpinner(onRefresh: () async {
-        try { await context.read<AppState>().refreshData(); }
-        on ProviderNotFoundException { /* Standalone fixture has local data only. */ }
-        if (mounted) await PendingUserAction.run(_load);
-      }, child: list);
 
   /// The rings card, wrapped when the results are held: a Stack of (the gap
   /// above the card + the card) and a transparent 44 pt target at its top. The
@@ -3680,6 +3794,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (_day != null && !back) return;
     setState(() {
       _day = null;
+      _cycleId = null;
       if (_d?.dayId != todayLabel(widget.now)) {
         _d = null;
         _loading = true;

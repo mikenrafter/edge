@@ -1,3 +1,4 @@
+import '../pilot/pilot_flags.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import '../gestures/moment_follow_ups.dart';
@@ -401,6 +402,23 @@ class ActivityStore {
     return transaction == null ? db.transaction(write) : write(transaction);
   }
 
+  /// Restore only the exact discarded revision the user reviewed. Undo an
+  /// absence only while the day still has no logged occurrence.
+  static Future<void> restorePilot(Transaction tx,ActivitySuggestion expected)async{
+    if(!PilotFlag.timelines.enabled)throw const ActivityReviewException('The timeline pilot is off.');
+    final rows=await tx.query('activity_suggestions',where:'id = ?',whereArgs:[expected.id],limit:1);
+    if(rows.isEmpty||rows.single['status']!='discarded'||rows.single['revision']!=expected.revision){
+      throw const ActivityReviewException('This item changed. Read the day again.');
+    }
+    final row=rows.single;
+    if(expected.kind==ActivityKind.track&&expected.isPrompt&&expected.trackId!=null){
+      final logged=await tx.query('track_event_feed',columns:['id'],where:'track_id = ? AND date = ?',whereArgs:[expected.trackId,row['day_id']],limit:1);
+      if(logged.isEmpty)await tx.delete('track_absence',where:'track_id = ? AND date = ?',whereArgs:[expected.trackId,row['day_id']]);
+    }
+    await tx.update('activity_suggestions',{'status':'pending','revision':expected.revision+1,'updated_at':DateTime.now().millisecondsSinceEpoch},where:'id = ?',whereArgs:[expected.id]);
+    await _changed(tx,row['day_id'] as String);
+  }
+
   /// Null when the row is already [done] (a repeated tap). Any other decided
   /// status means it changed underneath the caller, which must not report
   /// success for a write it never made.
@@ -531,6 +549,9 @@ class ActivityStore {
       final plan=await SleepBlockStore.plan(tx,day,[command]);
       final proposal=await SleepBlockStore.preflight(tx,plan);
       final outcome=await SleepBlockStore.apply(plan,tx:tx,merge:merge);
+      if (outcome is SleepRefused && outcome.proposal != null) {
+        throw SleepMergeRequiredException(outcome.proposal!, suggestionId: expected.id);
+      }
       requireSleepSaved(outcome);
       if(proposal is SleepProposalMergeRequired) {
         final p=proposal.proposal;

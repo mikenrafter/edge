@@ -1,4 +1,7 @@
+import '../../pilot/pilot_flags.dart';
+import '../../pilot/sleep_editor.dart';
 import '../../wake/wake_timeline.dart';
+import '../day_timeline/sleep_summary.dart';
 import '../../l10n/display_text.dart';
 import 'rhr_annotations.dart';
 import 'beats.dart' show Beats;
@@ -30,6 +33,7 @@ import '../../state/recalc_state.dart';
 import '../../models/metric.dart';
 import '../profile/devices.dart' show DeviceFilter;
 import '../profile/profile.dart';
+import '../pull_to_sync.dart';
 import '../ui2.dart';
 import 'investigate.dart';
 import 'home_screen.dart';
@@ -663,7 +667,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
     // Keep the research warning visible in every state and outside remembered
     // accordions, including the Sleep tab's embedded detail.
     body = [for (final child in body)
-      if (child is DayNav) child else PendingContent(pending: _loading && _d == null,
+      if (child is DayNav || PilotFlag.sleepSummary.enabled && child is SettingsAccordion) child else PendingContent(pending: _loading && _d == null,
           memoryKey: child.key == null
               ? null
               : 'sleep:${child.key}:$_memoryKind',
@@ -682,21 +686,32 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
     ];
     if (!widget.embedded) return detailScaffold(c, title, body, sub: sub, framed: true);
     final p = P.of(c);
-    return RefreshIndicator.noSpinner(
-      onRefresh: () => PendingUserAction.run(_load),
+    final pilotHeader = HomeHeaderOpening.enabledIn(c);
+    final nav = body.whereType<DayNav>().firstOrNull;
+    return PullToSync(
+      reload: _load,
       child: tabRootList(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics: PullToSync.physics,
         padding: kTabRootPad,
         children: [
-          ScreenTitle(title,
-              avatar: const ProfileAvatar(accent: C.domSleep)),
-          const HeaderRows(),
+          if (pilotHeader) ...[
+            HomeHeader(
+              tab: HomeHeaderTab.sleep,
+              day: nav?.day ?? _day ?? _d?.day ?? widget.day ?? todayLabel(),
+              days: nav?.days ?? (_d ?? _lastGood ?? widget.data)?.days ?? const [],
+              onDay: _goDay,
+            ),
+            const SizedBox(height: S.x5),
+          ] else ...[
+            ScreenTitle(title, avatar: const ProfileAvatar(accent: C.domSleep)),
+            const HeaderRows(),
+          ],
           if (sub.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(left: S.x1, bottom: S.x2),
               child: Text(sub, style: F.over.copyWith(color: p.ink3)),
             ),
-          ...body,
+          ...body.where((w) => !pilotHeader || w is! DayNav),
           if (!_failed && (_d?.isLatestNight ?? _day == null))
             ...widget.todayFooter,
           if (!ImportFocus.active.value) ...widget.footer,
@@ -768,7 +783,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
   void initState() {
     super.initState();
     watchPausedRead();
-    Prefs.sleepWakeZoomRevision.addListener(_zoomChanged);
+    PilotFlags.revision.addListener(_pilotChanged);
     _day = widget.day;
     if (widget.data != null) {
       _d = widget.data;
@@ -801,13 +816,18 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
     if (widget.data == null && (_day == null || _day == todayLabel())) _load();
   }
 
-  void _zoomChanged() {
-    if (mounted) setState(() => _scrub = null);
+  bool _summaryEnabled = PilotFlag.sleepSummary.enabled;
+  void _pilotChanged() {
+    final enabled = PilotFlag.sleepSummary.enabled;
+    if (enabled == _summaryEnabled || !mounted) return;
+    _summaryEnabled = enabled;
+    setState(() => _scrub = null);
+    if (widget.data == null) unawaited(_load());
   }
 
   @override
   void dispose() {
-    Prefs.sleepWakeZoomRevision.removeListener(_zoomChanged);
+    PilotFlags.revision.removeListener(_pilotChanged);
     stopWatchingPausedRead();
     super.dispose();
   }
@@ -943,7 +963,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
   /// "As of <time>" while this night is being recalculated; the night on
   /// screen stays. Its own row's time, so stepping to another night never
   /// borrows this one's.
-  Widget _asOf(SleepData d) => AsOfHold(
+  Widget _asOf(SleepData d, {bool statusOnly = false}) => AsOfHold(
         shown: d,
         day: d.day,
         computedAt: computedAtOf(d.night['computed_at']),
@@ -951,7 +971,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
             shownDay: d.day,
             computedAt: computedAtOf(d.night['computed_at']),
             recalc: recalc),
-        builder: (c, at) => AsOfLabel(at: at),
+        builder: (c, at) => AsOfLabel(at: at, statusOnly: statusOnly),
       );
 
   /// Another night. The scrub cursor belongs to the night it was placed on, so
@@ -1183,13 +1203,21 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
     );
     Widget link(IconData icon, String name, String sub, Widget target) =>
         detailLinkRow(c, icon, name, sub, () => go(c, target));
+    final showLegacyDayNav = !HomeHeaderOpening.enabledIn(c);
     return [
+      if (PilotFlag.sleepSummary.enabled)
+        Column(key: const ValueKey('sleep-tab:timeline'),
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (showLegacyDayNav) ..._dayNav(d),
+            Surface(child: _answerSlot(c,p,d,n)),
+          ])
+      else
       InsideCard(
         key: const ValueKey('sleep-tab:timeline'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ..._dayNav(d),
+            if (showLegacyDayNav) ..._dayNav(d),
             _answerSlot(c, p, d, n),
             if (_deviceNight(d) case final dn?)
               _night(c, p, d, dn, device: dn)
@@ -1271,6 +1299,12 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (PilotFlag.sleepSummary.enabled) ...[
+              if (_deviceNight(d) case final dn?) _night(c,p,d,dn,device:dn)
+              else _night(c,p,d,n),
+              ..._napsButton(c,l,d.day),
+              const SizedBox(height:S.x3),
+            ],
             _overnight(c, p, d),
             const SizedBox(height: S.x3),
             section(l.sleepDetailStagesSection, _stages(c, p, n)),
@@ -1375,7 +1409,8 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
                   id == 'versus' && (_d?.historyPending ?? false) ||
                   id == 'unusual' &&
                       ((_d?.historyPending ?? false) || _roughPending),
-              child: child,
+              child: PilotFlag.sleepSummary.enabled && _loading && _d == null && id == 'versus'
+                  ? const PendingRows(key:ValueKey('sleep-versus-pending'),count:4,rowHeight:80) : child,
             ),
           ),
         ],
@@ -1523,6 +1558,9 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
   /// the recalculating and failure states the pushed screen shows.
   Widget _answerSlot(
       BuildContext c, P p, SleepData d, Map<String, dynamic> n) {
+    Widget answer() => PilotFlag.sleepSummary.enabled
+        ? widget.embedded ? _pilotNightCard(c,d) : Surface(child:_pilotNightCard(c,d))
+        : _answer(c,p,d,n);
     final failed = n['calculation_error'] as String?;
     final running = n['recalculating'] == true && failed == null;
     final editStatus = SleepEditView.of(n['sleep_edit']);
@@ -1549,9 +1587,9 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
           ),
         if (editStatus?.dependsOn != null) SleepEditStatus(status: editStatus!),
         if (running && !dependents)
-          PendingContent(pending: true, child: _answer(c, p, d, n))
+          PendingContent(pending: true, child: answer())
         else
-          _answer(c, p, d, n),
+          answer(),
         if (_saving)
           Text('Saving times…', style: F.cap.copyWith(color: p.ink3)),
       ],
@@ -1567,8 +1605,58 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
         child: const Text('Retry'));
   }
 
-  /// Total sleep, when it ran, and the two ratios that qualify it. Everything
-  /// here is measured; nothing is a judgement.
+  Widget _pilotNightCard(BuildContext c, SleepData d) {
+    final l = AppLocalizations.of(c) ?? lookupAppLocalizations(const Locale('en'));
+    final n = d.night;
+    final pending = _loading && _d == null;
+    final source = n['sleep_source'];
+    final mine = source == 'manual' || source == 'confirmed';
+    DateTime? at(Object? ts) => ts is num
+        ? DateTime.fromMillisecondsSinceEpoch((ts * 1000).round()) : null;
+    final start = at(n['onset_ts']);
+    final end = at(n['wake_ts']);
+    final rejected = source == 'rejected';
+    final intervals = <SleepSummaryInterval>[
+      if (start != null && end != null)
+        SleepSummaryInterval(id: 'main', start: start, end: end),
+      for (final (i, nap) in (d.timeline['naps'] as List? ?? const []).whereType<Map>().indexed)
+        if (at(nap['start']) case final start?)
+          if (at(nap['end']) case final end?)
+            SleepSummaryInterval(id: 'nap:$i', start: start, end: end, nap: true,
+              source: nap['source'] as String?, durationMin: nap['duration_min'] as num?),
+    ];
+    // Reserve the common two-boundary timeline before a night is known.
+    // The enclosing PendingContent replaces its paint and excludes semantics.
+    if (pending && intervals.isEmpty) {
+      final date = DateTime.parse(_day ?? d.day ?? todayLabel());
+      intervals.add(SleepSummaryInterval(id:'pending', start:date,
+        end:DateTime(date.year,date.month,date.day,8)));
+    }
+    return SleepSummary(
+      key: const ValueKey('sleep-summary'),
+      asleepMin: n['duration_min'] as num?,
+      inBedMin: n['in_bed_min'] as num?,
+      efficiency: n['efficiency'] as num?,
+      unobservedMin: d.unobservedMin,
+      changedAt: null,
+      sourceIcon: rejected ? LucideIcons.undo2 : mine ? LucideIcons.userCheck : LucideIcons.wandSparkles,
+      sourceText: rejected ? l.sleepDetailNotSleep
+          : mine ? l.sleepDetailWindowMine
+          : source == 'auto_fallback' ? l.sleepDetailWindowFallback
+          : source == 'vendor_staged' ? l.sleepDetailStagedByRing
+          : start == null && !pending ? l.sleepDetailNoNightBody : l.sleepDetailWindowAuto,
+      sourceDetail: source == 'auto_fallback' ? l.sleepDetailWindowFallbackBody
+          : mine && d.solMin != null ? l.sleepDetailWindowSol(_solBand(c, d.solMin!))
+          : mine && !d.hasNight && _storedRanges(n) != null ? l.sleepDetailTimesSavedRanges : null,
+      intervals: intervals,
+      wake: d.wakeTimeline,
+      updatedAt: computedAtOf(n['recordings_through']),
+
+      context: _asOf(d, statusOnly: true),
+      onEdit: _loading ? null : () => (n['onset_ts'] is num && n['wake_ts'] is num) ? _editWindow(d.day ?? todayLabel(), (n['onset_ts'] as num).toInt(), (n['wake_ts'] as num).toInt()) : _addWindow(d.day ?? todayLabel()),
+    );
+  }
+
   Widget _answer(BuildContext c, P p, SleepData d, Map<String, dynamic> n) {
     final l = AppLocalizations.of(c);
     final tst = n['duration_min'] as num?;
@@ -1779,6 +1867,11 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
   /// Two pickers, seeded from the window we already have — the user is
   /// correcting times, not entering a date. See [correctedSleepWindow].
   Future<void> _editWindow(String day, int t0, int t1) async {
+    if(PilotFlag.timelines.enabled){
+      await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>PilotSleepEditor(day:day,initialTime:t0)));
+      if(mounted)await _load();
+      return;
+    }
     final onset = DateTime.fromMillisecondsSinceEpoch(t0 * 1000);
     final wake = DateTime.fromMillisecondsSinceEpoch(t1 * 1000);
     final l = AppLocalizations.of(context);
@@ -1967,7 +2060,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
     // that stretch unmeasured; never stretch a recorded stage into it.
     if (end != recordedEnd) n = {...n, 'wake_ts': end};
     var start = onset;
-    if (Prefs.sleepWakeZoomOn && onset != null && end != null && end > onset &&
+    if (onset != null && end != null && end > onset &&
         wakeMarks.length > 1) {
       final plotWidth = math.max(1.0, MediaQuery.sizeOf(c).width - 160);
       final ordered = [...wakeMarks]..sort((a, b) => a.at.compareTo(b.at));
@@ -2002,6 +2095,8 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
       final scaler = MediaQuery.textScalerOf(c);
       final lane =
           math.max(33.0, scaler.scale(F.over.fontSize!) * F.over.height! + 8);
+      final pendingDay = PilotFlag.sleepSummary.enabled && _loading && _d == null;
+      final pendingAxis = pendingDay ? _pendingDayAxis(c,p,d,key:const ValueKey('pilot-sleep-day-axis')) : null;
       return Surface(
         key: const ValueKey('card:night'),
         child: _sectionViewport(c, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2012,7 +2107,8 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
             height: lane * 4,
             // Real glyphs, not '': an empty label line rounds a pixel shorter
             // at large text and would move everything under the axis.
-            xLabels: [
+            axisFooter: pendingAxis,
+            xLabels: pendingAxis != null ? const [] : [
               for (final ts in [
                 start,
                 if (start != null && end != null) start + (end - start) ~/ 2 else null,
@@ -2260,6 +2356,8 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
           Map<String, dynamic> n, double height) =>
       Scrubber(
         value: _scrubFraction(n),
+        hold:PilotFlag.timelines.enabled,
+        onEnd:PilotFlag.timelines.enabled?()=>_selectScrub(null,n):null,
         onChanged: (v) => _selectScrub(v, n),
         label: AppLocalizations.of(c)?.sleepDetailHypnogramLabel ?? 'Hypnogram',
         describe: (v) {
@@ -3044,9 +3142,26 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
 
   // ── OVERNIGHT SIGNALS ─────────────────────────────────────────────────────
 
+  Widget? _pendingDayAxis(BuildContext c, P p, SleepData d, {required Key key}) {
+    final date=DateTime.tryParse(d.day ?? todayLabel());
+    if(date==null)return null;
+    final start=DateTime(date.year,date.month,date.day).millisecondsSinceEpoch ~/ 1000;
+    final end=DateTime(date.year,date.month,date.day+1).millisecondsSinceEpoch ~/ 1000;
+    return PendingStatic(child:Padding(key:key,padding:const EdgeInsets.only(top:S.x1),
+      child:Row(children:[for(final (i,ts) in [start,start+(end-start)~/2,end].indexed)
+        Expanded(child:Text(clockOfTs(ts),style:F.over.copyWith(color:p.ink3),maxLines:1,
+          textAlign:i==0?TextAlign.start:i==2?TextAlign.end:TextAlign.center))])));
+  }
+
   Widget _overnight(BuildContext c, P p, SleepData d) {
     if (_loading && _d == null) {
-      return PendingChart(title: AppLocalizations.of(c)?.sleepDetailThroughTheNight ?? 'Through the night', height: 196);
+      final title=AppLocalizations.of(c)?.sleepDetailThroughTheNight ?? 'Through the night';
+      if(PilotFlag.sleepSummary.enabled) {
+        return PendingContent(pending:true,child:Surface(child:ChartFrame(
+        title:title,unit:'',height:196,axisFooter:_pendingDayAxis(c,p,d,key:const ValueKey('pilot-sleep-signal-axis')),
+        child:const PendingPlot())));
+      }
+      return PendingChart(title:title,height:196);
     }
     final loc = AppLocalizations.of(c);
     /// One lane as `(timestamp, value)`. The timestamp is the point — the

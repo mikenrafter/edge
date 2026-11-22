@@ -26,7 +26,7 @@ void main() {
     return a;
   }
 
-  test('a scheduled pass reports every finished day, then clears', () async {
+  test('a pass the sync started reports every finished day, then clears (a scheduled one is background and reports none)', () async {
     final app = make();
     expect(app.deriveProgress.value, isNull, reason: 'no pass yet');
     final seen = <String>[];
@@ -57,7 +57,7 @@ void main() {
       return days.length;
     };
 
-    await app.debugRunScheduled(kind: DeriveJobKind.heavy);
+    await app.debugAfterDrain(heavy: true);
     await until(() => app.deriveProgress.value == null,
         what: 'deriveProgress back to null');
 
