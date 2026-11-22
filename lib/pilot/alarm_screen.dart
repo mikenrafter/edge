@@ -71,9 +71,10 @@ class _AlarmListState extends State<PilotAlarmScreen>{
       child:SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
         ListTile(key:const ValueKey('pilot-add:sleep'),minTileHeight:56,leading:Icon(LucideIcons.moon,color:P.of(c).on(C.indigo)),title:Text(l.pilotSleepAlarm,style:const TextStyle(color:Color(0xFFE8ECF3))),subtitle:Text(l.pilotSleepAlarmDescription,style:const TextStyle(color:Color(0xFF9AA6B8))),onTap:()=>Navigator.pop(c,PilotAlarmType.sleep)),
         ListTile(key:const ValueKey('pilot-add:workout'),minTileHeight:56,leading:Icon(LucideIcons.dumbbell,color:P.of(c).on(C.red)),title:Text(l.pilotWorkoutAlarm,style:const TextStyle(color:Color(0xFFE8ECF3))),subtitle:Text(l.pilotWorkoutAlarmDescription,style:const TextStyle(color:Color(0xFF9AA6B8))),onTap:()=>Navigator.pop(c,PilotAlarmType.workout)),
+        ListTile(key:const ValueKey('pilot-add:plain'),minTileHeight:56,leading:Icon(LucideIcons.bell,color:P.of(c).on(C.orange)),title:Text(l.pilotPlainAlarm,style:const TextStyle(color:Color(0xFFE8ECF3))),subtitle:Text(l.pilotPlainAlarmDescription,style:const TextStyle(color:Color(0xFF9AA6B8))),onTap:()=>Navigator.pop(c,PilotAlarmType.plain)),
       ]))));
     if(type==null||!mounted)return;
-    await _edit(PilotAlarm(id:DateTime.now().microsecondsSinceEpoch.toString(),label:type==PilotAlarmType.sleep?l.pilotSleepAlarm:l.pilotWorkoutAlarm,type:type,wakeMinute:type==PilotAlarmType.sleep?420:1140),adding:true);
+    await _edit(PilotAlarm(id:DateTime.now().microsecondsSinceEpoch.toString(),label:_typeName(type,l),type:type,wakeMinute:switch(type){PilotAlarmType.sleep=>420,PilotAlarmType.workout=>1140,PilotAlarmType.plain=>480}),adding:true);
   }
   Future<void> _wakeAction(Future<void> Function() action)async{
     setState(()=>_saving=true);try{await action();}catch(e){if(mounted)setState(()=>_error=e.toString());}finally{if(mounted)setState(()=>_saving=false);}
@@ -81,9 +82,13 @@ class _AlarmListState extends State<PilotAlarmScreen>{
   Widget _activeWake(AppState app)=>ListenableBuilder(listenable:Listenable.merge([app.pilotWake.effects,app.snooze.status]),builder:(context,_){
     final alarm=app.pilotWake.firedAlarm;if(alarm==null||app.pilotWake.acknowledged)return const SizedBox.shrink();
     final until=app.snooze.status.value.until;
-    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[Text(until==null?alarm.label:l.snoozeCardUntil(formatClockOf(until))),Row(children:[
-      if(alarm.snooze)Expanded(child:TextButton(onPressed:_saving?null:()=>_wakeAction(app.snoozePilotAlarm),child:Text(l.pilotSnooze))),
-      Expanded(child:TextButton(onPressed:_saving?null:()=>_wakeAction(()async{await app.wake.acknowledgeWake(cancelNative:true);}),child:Text(l.snoozeImUp))),
+    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[Text(until==null?alarm.label:l.snoozeCardUntil(formatClockOf(until))),
+      if(alarm.type==PilotAlarmType.workout&&until==null)Text(l.pilotWorkoutNotMet(alarm.zone,alarm.zoneMinutes,formatClock(alarm.workoutStartMinute~/60,alarm.workoutStartMinute%60)),style:F.cap.copyWith(color:P.of(context).ink3)),
+      Row(children:[
+      if(alarm.type.capabilities.snooze&&alarm.snooze)Expanded(child:TextButton(onPressed:_saving?null:()=>_wakeAction(app.snoozePilotAlarm),child:Text(l.pilotSnooze))),
+      // Mock-up v23 "When it rings": only a sleep alarm has I'm up (and Snooze); the others have one action.
+      if(alarm.type.capabilities.snooze)Expanded(child:TextButton(onPressed:_saving?null:()=>_wakeAction(()async{await app.wake.acknowledgeWake(cancelNative:true);}),child:Text(l.snoozeImUp)))
+      else Expanded(child:TextButton(onPressed:_saving?null:()=>_wakeAction(app.dismissPilotAlarm),child:Text(l.pilotDismiss))),
     ])])));
   });
   @override Widget build(BuildContext context){
@@ -115,6 +120,10 @@ class _AlarmListState extends State<PilotAlarmScreen>{
       ]))));
   }
 }
+String _typeName(PilotAlarmType t,AppLocalizations l)=>switch(t){PilotAlarmType.sleep=>l.pilotSleepAlarm,PilotAlarmType.workout=>l.pilotWorkoutAlarm,PilotAlarmType.plain=>l.pilotPlainAlarm};
+// First minute shown by an alarm's graph: sleep from before the early wake, a
+// workout from before its window, a plain alarm from two hours before it rings.
+int _focusStart(PilotAlarm a)=>switch(a.type){PilotAlarmType.sleep=>a.wakeMinute-a.earlyMinutes-150,PilotAlarmType.workout=>a.workoutStartMinute-90,PilotAlarmType.plain=>a.wakeMinute-120};
 String _wakeText(PilotAlarm a){final w=formatClock(a.wakeMinute~/60,a.wakeMinute%60);if(a.earlyMinutes<=0)return w;final e=a.wakeMinute-a.earlyMinutes;return '${formatClock(((e%1440)+1440)%1440~/60,((e%60)+60)%60)}–$w';}
 String _daysLabel(PilotAlarm a,AppLocalizations l)=>a.days.isEmpty?l.pilotOnce:a.days.length==7?l.pilotEveryDay:a.days.length==5&&a.days.containsAll({1,2,3,4,5})?l.pilotWeekdays:a.days.length==2&&a.days.containsAll({6,7})?l.pilotWeekends:a.days.toList().sortedDays(l);
 // Mock-up v22 daysText: three or more days in a row read as a range (Mon–Wed, Fri).
@@ -135,10 +144,10 @@ class _AlarmChartState extends State<_AlarmChart>{
   late final int start;DayGraph? measured;List<SleepStage?>? recorded;int? bed,expected,usualSleepMinutes;
   @override void initState(){super.initState();final day=DateTime(widget.now.year,widget.now.month,widget.now.day);start=day.millisecondsSinceEpoch~/1000;
     c=TimelineController(glideDuration:const Duration(milliseconds:450),homeStartSec:DateTime(day.year,day.month,day.day-1,12).millisecondsSinceEpoch~/1000,homeEndSec:DateTime(day.year,day.month,day.day+1,18).millisecondsSinceEpoch~/1000);
-    _reading=!widget.pending&&(widget.reference!=null||widget.graph.slots==0);
-    _range();if(!widget.pending&&(widget.reference!=null||widget.graph.slots==0))WidgetsBinding.instance.addPostFrameCallback((_)=>_load());
+    _reading=widget.alarm.type!=PilotAlarmType.plain&&!widget.pending&&(widget.reference!=null||widget.graph.slots==0);
+    _range();if(_reading)WidgetsBinding.instance.addPostFrameCallback((_)=>_load());
   }
-  void _range(){final a=widget.alarm;if(bed==null){c.selectRange(start+(a.type==PilotAlarmType.sleep?a.wakeMinute-a.earlyMinutes-150:a.workoutStartMinute-90)*60,start+(a.wakeMinute+math.max(60,a.maxSnoozes*a.snoozeMinutes).toInt())*60);}
+  void _range(){final a=widget.alarm;if(bed==null){c.selectRange(start+_focusStart(a)*60,start+(a.wakeMinute+math.max(60,a.maxSnoozes*a.snoozeMinutes).toInt())*60);}
     else{final ann=pilotAlarmAnnotations(a,lookupAppLocalizations(const Locale('en')),start,bedMinute:bed,expectedWake:expected).where((v)=>v.id!='bed');
       c.selectRange(start+(bed!-30)*60,(ann.map((v)=>v.at).reduce(math.max)+15*60).round());}}
   Future<void> _load()async{
@@ -169,6 +178,11 @@ class _AlarmChartState extends State<_AlarmChart>{
         stat(l.pilotWakeShort,_wakeText(a)),
         stat(l.pilotExpectedShort,expected==null?'—':formatClock(expected!~/60,expected!%60),forecast:true),
         if(bed!=null||widget.pending||_reading)stat(l.pilotUsualSleep,usualSleepMinutes==null?'—':pilotForecastText(l,usualSleepMinutes!),forecast:true),
+      ]:a.type==PilotAlarmType.plain?[
+        // Mock-up v23 statsOf(plain): Rings, Repeats, Snooze (always none).
+        stat(l.pilotRings,formatClock(a.wakeMinute~/60,a.wakeMinute%60)),
+        stat(l.pilotRepeats,_daysLabel(a,l)),
+        stat(l.pilotSnooze,l.pilotNoSnooze),
       ]:[
         stat(l.pilotWindow,'${formatClock(a.workoutStartMinute~/60,a.workoutStartMinute%60)}–${formatClock(a.wakeMinute~/60,a.wakeMinute%60)}'),
         stat(l.pilotZone,l.pilotZoneAtLeast(a.zone)),
@@ -201,6 +215,7 @@ Future<PilotAlarmReference?> loadPilotAlarmReference(BuildContext context,int st
 List<ChartAnnotation> pilotAlarmAnnotations(PilotAlarm a,AppLocalizations l,int start,{int? bedMinute,int? expectedWake}){
   final expected=expectedWake??a.referenceWakeMinute??a.wakeMinute,methods=PilotFlag.wakeMethods.enabled;
   ChartAnnotation mark(String id,int minute,String label,IconData icon,{int? until,AnnotationKind kind=AnnotationKind.wake})=>ChartAnnotation(id:id,kind:kind,at:start+minute*60.0,until:until==null?null:start+until*60.0,label:label,icon:icon);
+  if(a.type==PilotAlarmType.plain)return [mark('wake',a.wakeMinute,l.pilotRings,LucideIcons.bell)];
   if(a.type==PilotAlarmType.workout)return [mark('window',a.workoutStartMinute,l.pilotWindow,LucideIcons.dumbbell,until:a.wakeMinute,kind:AnnotationKind.workout),mark('wake',a.wakeMinute,l.pilotWindowEnd,LucideIcons.alarmClock)];
   return [
     if(bedMinute!=null)mark('bed',bedMinute,l.pilotFallAsleep,LucideIcons.moon,kind:AnnotationKind.mainSleep),
@@ -240,8 +255,8 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
   bool get methods=>PilotFlag.wakeMethods.enabled;
   @override void initState(){super.initState();a=widget.alarm.copy();final now=widget.now??DateTime.now();final day=DateTime(now.year,now.month,now.day);start=day.millisecondsSinceEpoch~/1000;
     c=TimelineController(glideDuration:const Duration(milliseconds:450),homeStartSec:DateTime(day.year,day.month,day.day-(a.type==PilotAlarmType.sleep?1:0),a.type==PilotAlarmType.sleep?18:0).millisecondsSinceEpoch~/1000,homeEndSec:DateTime(day.year,day.month,day.day+(a.type==PilotAlarmType.sleep?0:1),a.type==PilotAlarmType.sleep?18:0).millisecondsSinceEpoch~/1000);
-    c.selectRange(start+(a.type==PilotAlarmType.sleep?a.wakeMinute-a.earlyMinutes-20:a.workoutStartMinute-90)*60,start+(a.wakeMinute+(a.type==PilotAlarmType.sleep?20:60))*60);stages=widget.stages;expectedWake=_runtimeExpectedWake=a.referenceWakeMinute;
-    _referencePending=widget.reference!=null||widget.graph.slots==0;
+    c.selectRange(start+(a.type==PilotAlarmType.sleep?a.wakeMinute-a.earlyMinutes-20:_focusStart(a))*60,start+(a.wakeMinute+(a.type==PilotAlarmType.sleep?20:60))*60);stages=widget.stages;expectedWake=_runtimeExpectedWake=a.referenceWakeMinute;
+    _referencePending=a.type!=PilotAlarmType.plain&&(widget.reference!=null||widget.graph.slots==0);
     if(_referencePending)WidgetsBinding.instance.addPostFrameCallback((_)=>_loadReference());
   }
   List<DateTime> get nights {
@@ -315,9 +330,9 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
   }
   // The app's settings row (SetRow + Switch, as in profile/alarm.dart), with
   // the hairline the mock-up's .opt rows carry. The whole row toggles.
-  Widget toggle(String title,bool value,ValueChanged<bool> change,{String? sub,IconData icon=LucideIcons.toggleRight,Color color=C.blue})=>Column(children:[
+  Widget toggle(String title,bool value,ValueChanged<bool> change,{String? sub,IconData icon=LucideIcons.toggleRight,Color color=C.blue,bool? enabled,Key? key})=>Column(key:key,children:[
     Divider(height:1,color:P.of(context).line),
-    SetRow(icon,color,title,sub:sub??'',chevron:false,enabled:methods,onTap:()=>change(!value),trailing:Switch(value:value,onChanged:methods?change:null)),
+    SetRow(icon,color,title,sub:sub??'',chevron:false,enabled:enabled??methods,onTap:()=>change(!value),trailing:Switch(value:value,onChanged:(enabled??methods)?change:null)),
   ]);
   Widget section(String text)=>Padding(padding:const EdgeInsets.fromLTRB(2,16,2,4),child:Text(text.toUpperCase(),style:F.cap.copyWith(color:P.of(context).ink3,fontSize:11,letterSpacing:.4)));
   static const _timing={'bed':(LucideIcons.moon,C.indigo),'early':(LucideIcons.sunrise,C.teal),'gradual':(LucideIcons.vibrate,C.yellow),'sunrise':(LucideIcons.sun,C.orange),
@@ -336,13 +351,13 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
   @override Widget build(BuildContext context){
     final p=P.of(context);
     final graph=measured??widget.graph;
-    final tabs=a.type==PilotAlarmType.sleep?[l.pilotTimes,l.pilotWaking]:[l.pilotWindow,l.pilotHeartRate];
+    final tabs=switch(a.type){PilotAlarmType.sleep=>[l.pilotTimes,l.pilotWaking],PilotAlarmType.workout=>[l.pilotWindow,l.pilotHeartRate],PilotAlarmType.plain=>[l.pilotTimeTab,l.pilotRinging]};
     final handles=[PilotHandle(focus,start+_minuteFor(focus)*60.0,p.on(C.blue))];
     return PilotTheme(child:Builder(builder:(context)=>Scaffold(backgroundColor:p.bg,body:SafeArea(child:Column(children:[
       // Mock-up v22 .navx: filled Cancel / Save (the app's dense BigButton).
       Padding(padding:const EdgeInsets.fromLTRB(16,6,16,6),child:Row(children:[
         SizedBox(width:92,child:BigButton(l.pilotCancel,dense:true,soft:true,color:C.n500,onTap:saving?null:()=>Navigator.pop(context))),
-        Expanded(child:Text(widget.isNew?(a.type==PilotAlarmType.sleep?l.pilotNewSleepAlarm:l.pilotNewWorkoutAlarm):l.pilotEditAlarm(a.label),maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:F.head.copyWith(color:p.ink))),
+        Expanded(child:Text(widget.isNew?switch(a.type){PilotAlarmType.sleep=>l.pilotNewSleepAlarm,PilotAlarmType.workout=>l.pilotNewWorkoutAlarm,PilotAlarmType.plain=>l.pilotNewPlainAlarm}:l.pilotEditAlarm(a.label),maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:F.head.copyWith(color:p.ink))),
         SizedBox(width:92,child:BigButton(l.pilotSave,dense:true,color:C.indigo,busy:saving,onTap:saving?null:_save))])),
       // Owner m261: the app's one day switcher (DayStepBar), stepping nights.
       if(a.type==PilotAlarmType.sleep)Padding(padding:const EdgeInsets.fromLTRB(16,0,16,6),child:DayStepBar(key:const ValueKey('pilot-night-pager'),
@@ -375,12 +390,13 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
               Row(children:[for(final preset in [({1,2,3,4,5},l.pilotWeekdays),({6,7},l.pilotWeekends),({1,2,3,4,5,6,7},l.pilotEveryDay),(<int>{},l.pilotOnce)])Expanded(child:TextButton(onPressed:()=>setState((){a.days={...preset.$1};_repeatChanged();}),child:Text(preset.$2,maxLines:1,overflow:TextOverflow.ellipsis)))]),
             ]else Expanded(child:PilotAlarmReadout(key:const ValueKey('pilot-alarm-readout'),controller:c,graph:graph,stages:stages,alarm:a,dayStart:start,expectedMinute:expectedMinute,selectedMinute:_minuteFor(focus),bedtimeMinute:previewBed,
               rest:a.type==PilotAlarmType.sleep?[(l.pilotWakeShort,_wakeText(a)),(l.pilotExpectedShort,expectedWake==null?'—':formatClock(expectedWake!~/60,expectedWake!%60)),(l.pilotUsualSleep,previewBed==null?'—':pilotForecastText(l,(expectedMinute-previewBed!).clamp(0,1440)))]
+                :a.type==PilotAlarmType.plain?[(l.pilotRings,formatClock(a.wakeMinute~/60,a.wakeMinute%60)),(l.pilotRepeats,_daysLabel(a,l)),(l.pilotSnooze,l.pilotNoSnooze)]
                 :[(l.pilotWindow,'${formatClock(a.workoutStartMinute~/60,a.workoutStartMinute%60)}–${formatClock(a.wakeMinute~/60,a.wakeMinute%60)}'),(l.pilotZone,l.pilotZoneAtLeast(a.zone)),(l.pilotBuzzesAt,formatClock(a.wakeMinute~/60,a.wakeMinute%60))],
               title:Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:_rename,style:TextButton.styleFrom(padding:EdgeInsets.zero,foregroundColor:p.ink),child:Row(mainAxisSize:MainAxisSize.min,children:[Flexible(child:Text(a.label,maxLines:1,overflow:TextOverflow.ellipsis,style:F.body.copyWith(fontWeight:FontWeight.w600))),const SizedBox(width:6),Icon(LucideIcons.pencil,size:14,color:p.ink3)]))))),
             if(repeat)const Spacer(),
             PilotZoomControls(controller:c,onZoom:interaction.zoom,trailing:Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:()=>setState(()=>repeat=!repeat),icon:Icon(repeat?LucideIcons.check:LucideIcons.repeat,size:16),label:Text(repeat?l.pilotDone:_daysLabel(a,l),maxLines:1,overflow:TextOverflow.ellipsis)))),
           ]))),
-          section(a.type==PilotAlarmType.workout?l.pilotWindowHint:l.pilotTimesHint),
+          section(switch(a.type){PilotAlarmType.workout=>l.pilotWindowHint,PilotAlarmType.plain=>l.pilotPlainTimeHint,PilotAlarmType.sleep=>l.pilotTimesHint}),
           if(a.type==PilotAlarmType.sleep&&previewBed!=null)timeRow('bed',l.pilotFallAsleep,previewBed!,sub:previewBed==usualBed?l.pilotYourUsual:l.pilotWhatIf,timeColor:previewBed==usualBed?null:const Color(0xFFF5A36B),trailing:previewBed==usualBed?null:_resetChip(()=>setState(()=>previewBed=usualBed))),
           if(a.type==PilotAlarmType.sleep)...[
             timeRow('early',l.pilotEarlyWake,a.wakeMinute-a.earlyMinutes,showTime:a.earlyMinutes>0,sub:a.earlyMinutes==0?null:l.pilotUpToEarlier(a.earlyMinutes).replaceFirst('U','u'),trailing:a.earlyMinutes==0?null:PilotRowChip(l.pilotDisable,onTap:()=>setState(()=>a.earlyMinutes=0))),
@@ -394,8 +410,9 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
             Opacity(opacity:.85,child:PilotItemRow(key:const ValueKey('pilot-band-backup'),icon:a.band?LucideIcons.watch:LucideIcons.shieldCheck,color:C.blue,title:a.band?l.pilotBandAlarm:l.pilotBandBackup,
               titleSub:methods&&!a.band?l.pilotBackupAfterLatest:l.pilotBackupAtLatest,timeColor:const Color(0xFFC9D2E0),timeSub:l.pilotFixed,
               time:formatClock((a.wakeMinute+(methods&&!a.band?1:0))%1440~/60,(a.wakeMinute+(methods&&!a.band?1:0))%60))),
-          ]else...[timeRow('window',l.pilotWindowStart,a.workoutStartMinute),timeRow('wake',l.pilotWindowEnd,a.wakeMinute)],
-          Divider(height:1,color:p.line),
+          ]else if(a.type==PilotAlarmType.plain)timeRow('wake',l.pilotRings,a.wakeMinute)
+          else...[timeRow('window',l.pilotWindowStart,a.workoutStartMinute),timeRow('wake',l.pilotWindowEnd,a.wakeMinute)],
+          if(a.type!=PilotAlarmType.plain)...[Divider(height:1,color:p.line),
           // Mock-up v22 #primRow (m165, m254): the whole row is the switch; a
           // bare star (#f2c94c filled on, #7f8ba0 off), no tile and no Switch.
           // A workout alarm shows the row at .45, inert.
@@ -410,7 +427,7 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
                   Text(a.canBePrimary?'${a.primary?l.pilotPrimaryTapToStop:l.pilotPrimaryTapToMake} ${l.pilotPrimarySub}':l.pilotPrimaryWorkoutSub,style:F.cap.copyWith(color:const Color(0xFF9AA6B8),fontSize:12)),
                 ])),
               ])))))),
-        ],
+        ]],
         if(tab==1&&a.type==PilotAlarmType.sleep)...[
           if(!methods)Text(l.pilotEnableWakeMethods),
           section(l.pilotBeforeAlarm),
@@ -439,8 +456,18 @@ class _AlarmEditorState extends State<PilotAlarmEditor> with TickerProviderState
         if(tab==1&&a.type==PilotAlarmType.workout)...[
           section(l.pilotHeartRateZone),choices([1,2,3,4,5],a.zone,(v)=>a.zone=v,(v)=>l.pilotZoneAtLeast(v).replaceAll('+','')),
           section(l.pilotZoneMinutes),choices([...{2,5,10,a.zoneMinutes}]..sort(),a.zoneMinutes,(v)=>a.zoneMinutes=v,(v)=>l.activityLengthMinutes(v)),
-          Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:p.wash(C.blue),borderRadius:BorderRadius.circular(12)),
+          // Mock-up v23 Backstop: on arms the band ahead of time; off leaves only the app to ring it.
+          toggle(l.pilotBackstop,a.backstop,(v)=>setState(()=>a.backstop=v),key:const ValueKey('pilot-backstop'),enabled:true,
+            sub:(a.backstop?l.pilotBackstopOn:l.pilotBackstopOff)(formatClock(a.wakeMinute~/60,a.wakeMinute%60)),icon:LucideIcons.shieldCheck,color:C.blue),
+          if(a.backstop)Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:p.wash(C.blue),borderRadius:BorderRadius.circular(12)),
             child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(LucideIcons.shieldCheck,size:18,color:p.on(C.blue)),const SizedBox(width:8),Expanded(child:Text(l.pilotWorkoutFailSafe,style:F.cap.copyWith(color:p.ink)))])),
+        ],
+        if(tab==1&&a.type==PilotAlarmType.plain)...[
+          // Mock-up v23 plain "Ringing" pane: the band's own alarm, fixed; one action.
+          Divider(height:1,color:p.line),
+          SetRow(LucideIcons.watch,C.blue,l.pilotBandBuzz,sub:l.pilotPlainBandSub,chevron:false),
+          Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:p.wash(C.blue),borderRadius:BorderRadius.circular(12)),
+            child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(LucideIcons.bell,size:18,color:p.on(C.blue)),const SizedBox(width:8),Expanded(child:Text(l.pilotPlainRingingNote,style:F.cap.copyWith(color:p.ink)))])),
         ],
       ])),
     ])))));

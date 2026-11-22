@@ -6,7 +6,25 @@ import '../state/alarm_schedule.dart';
 import 'pilot_flags.dart';
 import '../state/prefs.dart';
 
-enum PilotAlarmType { sleep, workout }
+enum PilotAlarmType { sleep, workout, plain }
+// native: the band's own alarm is always armed. optional: the owner's Backstop
+// switch decides it (a workout without it rings from the app only).
+enum AlarmBackstopMode { always, optional, nativeOnly }
+// One table, keyed by type, answers every "may this alarm do X" question.
+// alarm_types_test pins it; do not add per-type `==` checks beside it.
+class PilotAlarmCapabilities {
+  const PilotAlarmCapabilities({required this.snooze,required this.primary,required this.wakeLeadUps,required this.backstop});
+  final bool snooze,primary,wakeLeadUps;
+  final AlarmBackstopMode backstop;
+}
+const kPilotAlarmCapabilities={
+  PilotAlarmType.sleep:PilotAlarmCapabilities(snooze:true,primary:true,wakeLeadUps:true,backstop:AlarmBackstopMode.always),
+  PilotAlarmType.workout:PilotAlarmCapabilities(snooze:false,primary:false,wakeLeadUps:false,backstop:AlarmBackstopMode.optional),
+  PilotAlarmType.plain:PilotAlarmCapabilities(snooze:false,primary:false,wakeLeadUps:false,backstop:AlarmBackstopMode.nativeOnly),
+};
+extension PilotAlarmTypeCapabilities on PilotAlarmType {
+  PilotAlarmCapabilities get capabilities=>kPilotAlarmCapabilities[this]!;
+}
 enum GradualPattern { ramp, steady, wave }
 enum SnoozeChaos { steady, little, lot, wild }
 
@@ -20,11 +38,13 @@ class PilotAlarm {
     this.soundDelayMinutes=1,this.vibrationDelayMinutes=1,this.sunriseMinutes=30,
     this.snooze = true, this.snoozeMinutes = 9, this.maxSnoozes = 3,
     this.chaos = SnoozeChaos.little, this.workoutStartMinute = 1050,
-    this.zone = 3, this.zoneMinutes = 5,this.referenceWakeMinute,this.onceEpochSec}) : days = days ?? {1,2,3,4,5};
+    this.zone = 3, this.zoneMinutes = 5,this.referenceWakeMinute,this.onceEpochSec,this.backstop = true}) : days = days ?? {1,2,3,4,5} {
+    normalize();
+  }
   final String id;
   String label;
   PilotAlarmType type;
-  bool enabled, primary, gradual, band, sunrise, phoneSound, phoneVibration, phoneFlash, snooze;
+  bool enabled, primary, gradual, band, sunrise, phoneSound, phoneVibration, phoneFlash, snooze, backstop;
   Set<int> days;
   int wakeMinute, earlyMinutes, gradualMinutes, phoneDelayMinutes;
   int flashDelayMinutes,soundDelayMinutes,vibrationDelayMinutes,sunriseMinutes;
@@ -35,7 +55,18 @@ class PilotAlarm {
   int? referenceWakeMinute,onceEpochSec;
   PilotAlarm copy() => PilotAlarm.fromJson(toJson());
   int? gradualStart(int? expectedWakeMinute) => gradual ? (expectedWakeMinute??wakeMinute) - gradualMinutes : null;
-  bool get canBePrimary => type == PilotAlarmType.sleep;
+  bool get canBePrimary => type.capabilities.primary;
+  // Sleep and plain alarms always arm the band; a workout arms it only with the Backstop switch on.
+  bool get hasNativeBackstop => switch(type.capabilities.backstop){AlarmBackstopMode.optional=>backstop,_=>true};
+  // Capabilities a type lacks are switched off here, so old JSON, drafts and
+  // direct construction all load the same way (a workout never snoozes).
+  void normalize(){
+    final c=type.capabilities;
+    if(!c.snooze)snooze=false;
+    if(!c.primary)primary=false;
+    if(!c.wakeLeadUps){gradual=false;sunrise=false;earlyMinutes=0;}
+    if(type==PilotAlarmType.plain)band=true;
+  }
   Map<String, Object?> toJson() => {
     'onceEpochSec':onceEpochSec,'referenceWakeMinute':referenceWakeMinute,'id':id,'label':label,'type':type.name,'enabled':enabled,'primary':primary,
     'days':days.toList(),'wakeMinute':wakeMinute,'earlyMinutes':earlyMinutes,
@@ -44,7 +75,7 @@ class PilotAlarm {
     'phoneFlash':phoneFlash,'flashDelayMinutes':flashDelayMinutes,'phoneSound':phoneSound,'phoneVibration':phoneVibration,'phoneDelayMinutes':phoneDelayMinutes,
     'soundDelayMinutes':soundDelayMinutes,'vibrationDelayMinutes':vibrationDelayMinutes,'sunriseMinutes':sunriseMinutes,
     'snooze':snooze,'snoozeMinutes':snoozeMinutes,'maxSnoozes':maxSnoozes,
-    'chaos':chaos.name,'workoutStartMinute':workoutStartMinute,'zone':zone,'zoneMinutes':zoneMinutes,
+    'chaos':chaos.name,'workoutStartMinute':workoutStartMinute,'zone':zone,'zoneMinutes':zoneMinutes,'backstop':backstop,
   };
   factory PilotAlarm.fromJson(Map<String,dynamic> j) => PilotAlarm(
     id:j['id'] as String,label:j['label'] as String,referenceWakeMinute:j['referenceWakeMinute'] as int?,onceEpochSec:j['onceEpochSec'] as int?,
@@ -58,7 +89,7 @@ class PilotAlarm {
     phoneDelayMinutes:j['phoneDelayMinutes'] as int,soundDelayMinutes:j['soundDelayMinutes'] as int? ?? 1,vibrationDelayMinutes:j['vibrationDelayMinutes'] as int? ?? 1,sunriseMinutes:j['sunriseMinutes'] as int? ?? 30,snooze:j['snooze'] as bool,
     snoozeMinutes:j['snoozeMinutes'] as int,maxSnoozes:j['maxSnoozes'] as int,
     chaos:SnoozeChaos.values.byName(j['chaos'] as String),
-    workoutStartMinute:j['workoutStartMinute'] as int,zone:j['zone'] as int,zoneMinutes:j['zoneMinutes'] as int,
+    workoutStartMinute:j['workoutStartMinute'] as int,zone:j['zone'] as int,zoneMinutes:j['zoneMinutes'] as int,backstop:j['backstop'] as bool? ?? true,
   );
 }
 
@@ -84,7 +115,7 @@ class PilotAlarmStore {
     }
     final primaryDays=<int>{};
     for(final a in copies.reversed) {
-      if(!a.canBePrimary) a.primary=false;
+      a.normalize();
       if(a.primary) {
         if(a.days.any(primaryDays.contains)) a.primary=false;
         else primaryDays.addAll(a.days);
@@ -107,13 +138,19 @@ List<AlarmScheduleEntry> _alarmEntries(PilotAlarm a,{required bool wakeMethods})
     final epoch=a.onceEpochSec;if(epoch==null)return [];
     final at=DateTime.fromMillisecondsSinceEpoch(epoch*1000);
     return [AlarmScheduleEntry(weekday:at.weekday-1,hour:at.hour,minute:at.minute,oneShotAt:at,
-      naturalWindowMinutes:wakeMethods&&a.type==PilotAlarmType.sleep?a.earlyMinutes:0)];
+      naturalWindowMinutes:wakeMethods&&a.type.capabilities.wakeLeadUps?a.earlyMinutes:0)];
   }
   return [for(final d in a.days)AlarmScheduleEntry(weekday:d-1,hour:a.wakeMinute~/60,minute:a.wakeMinute%60,
-    naturalWindowMinutes:wakeMethods&&a.type==PilotAlarmType.sleep?a.earlyMinutes:0)];
+    naturalWindowMinutes:wakeMethods&&a.type.capabilities.wakeLeadUps?a.earlyMinutes:0)];
 }
+// Sleep and plain alarms arm natively whatever the flags say; a workout needs
+// wake methods on AND its Backstop switch (off = the app rings it, if it runs).
+bool _armsNatively(PilotAlarm a,bool wakeMethods)=>switch(a.type){
+  PilotAlarmType.sleep||PilotAlarmType.plain=>true,
+  PilotAlarmType.workout=>wakeMethods&&a.hasNativeBackstop,
+};
 List<AlarmScheduleEntry> pilotAlarmSchedule(List<PilotAlarm> alarms,{required bool wakeMethods,Map<String,int> cancelledBackups=const {}})=>[
-  for(final a in alarms)if(a.type==PilotAlarmType.sleep||wakeMethods)
+  for(final a in alarms)if(_armsNatively(a,wakeMethods))
     for(final entry in _alarmEntries(a,wakeMethods:wakeMethods))
       _nativeEntry(a,entry,wakeMethods,cancelledBackups[a.id]),
 ];
@@ -133,7 +170,12 @@ Future<List<AlarmScheduleEntry>> selectedAlarmSchedule(Future<List<AlarmSchedule
   await prefs.reload();
   if(prefs.getBool(PilotFlag.alarmScreen.key)!=true) return production();
   final alarms=await PilotAlarmStore.load();
-  if(!alarms.any((a)=>a.enabled&&a.type==PilotAlarmType.sleep))return production();
+  if(!alarms.any((a)=>a.enabled&&a.type==PilotAlarmType.sleep)){
+    // No pilot sleep alarm: the weekly wake stays in force, and plain alarms
+    // (unconditional, so no flag but the screen's) ride beside it.
+    final plain=[for(final a in alarms)if(a.type==PilotAlarmType.plain)a];
+    return plain.isEmpty?production():[...await production(),...pilotAlarmSchedule(plain,wakeMethods:false)];
+  }
   final now=at??DateTime.now();
   if(prefs.getBool(PilotFlag.wakeMethods.key)==true){
     final slot=await PilotSnoozeSlot.load();

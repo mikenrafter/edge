@@ -7320,7 +7320,7 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
     if(_pilotWakeOn){
       _pilotFiredAlarm=_pilotAlarms.where((a){
         final at=pilot.pilotPreviousAt(a,stamp.add(const Duration(seconds:30)));
-        return a.type==pilot.PilotAlarmType.sleep&&at!=null&&stamp.difference(at).abs()<=const Duration(minutes:1);
+        return at!=null&&stamp.difference(at).abs()<=const Duration(minutes:1);
       }).firstOrNull;
       if(_pilotFiredAlarm case final alarm?)pilotWake.noteFire(alarm,stamp,occurrence:pilot.pilotPreviousAt(alarm,stamp.add(const Duration(seconds:30))));
     }
@@ -7467,8 +7467,11 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
   /// The snooze controller (built on first use from the debug* seams below,
   /// which must be set before that).
   SnoozeController get snooze => _snooze ??= _buildSnooze();
+  Future<void> dismissPilotAlarm()=>_dismissPilotAlarm();
   Future<void> snoozePilotAlarm()async{
     final at=pilotWake.firedAt;if(!_pilotWakeOn||at==null||pilotWake.acknowledged)return;
+    // Only sleep alarms snooze (kPilotAlarmCapabilities); workout and plain refuse here too.
+    if(!(_pilotFiredAlarm??pilotWake.firedAlarm)!.type.capabilities.snooze)return;
     _nativeAlarmFiredAt??=at;
     await snooze.onAlarmStopped(AlarmStopCause.expired,at:_wakeNow(),fire:at);
   }

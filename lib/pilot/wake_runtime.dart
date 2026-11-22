@@ -4,6 +4,10 @@ import 'package:flutter/foundation.dart';
 import '../notify/buzz_sequence.dart';
 import 'alarm_pilot.dart';
 
+int workoutZoneMinutes(PilotWorkoutEvidence e,PilotAlarm alarm)=>
+  e.zoneMinutes.entries.where((z)=>z.key>=alarm.zone).fold<double>(0,(total,z)=>total+z.value).floor();
+bool workoutQualifies(PilotWorkoutEvidence e,PilotAlarm alarm)=>workoutZoneMinutes(e,alarm)>=alarm.zoneMinutes;
+
 class PilotWorkoutEvidence {
   const PilotWorkoutEvidence({required this.start,required this.zoneMinutes});
   final DateTime start;
@@ -86,6 +90,16 @@ class PilotWakeRuntime {
         final at=pilotPreviousAt(alarm,now);
         if(at!=null&&now.difference(at)<const Duration(hours:3))await appFire(alarm,now,occurrence:at,connected:connected);
       }
+      // A workout with Backstop off has no native alarm: the app rings it at the
+      // window's end, unless a qualifying workout already happened in the window.
+      for(final alarm in alarms.where((a)=>a.enabled&&a.type==PilotAlarmType.workout&&!a.hasNativeBackstop)){
+        final at=pilotPreviousAt(alarm,now);
+        if(at==null||now.difference(at)>=const Duration(hours:3)||_played.contains('${alarm.id}:${at.millisecondsSinceEpoch}:app'))continue;
+        final start=workoutWindowStart(alarm,at);
+        final met=(await workouts(start,at)).any((e)=>!e.start.isBefore(start)&&e.start.isBefore(at)&&workoutQualifies(e,alarm));
+        if(met){_played.add('${alarm.id}:${at.millisecondsSinceEpoch}:app');continue;}
+        await appFire(alarm,now,occurrence:at,connected:connected);
+      }
       var brightness=0.0;
       var flashing=false;
       for(final alarm in alarms.where((a)=>a.enabled)){
@@ -93,17 +107,18 @@ class PilotWakeRuntime {
         if(end==null)continue;
         final key='${alarm.id}:${end.millisecondsSinceEpoch}';
         if(alarm.type==PilotAlarmType.workout){
+          if(!alarm.hasNativeBackstop)continue;
           final start=workoutWindowStart(alarm,end);
           if(end.difference(now)>const Duration(days:1))continue;
           final failSafe=_workout.putIfAbsent(key,()=>WorkoutFailSafe(_RuntimeWorkoutPort(arm,(e)=>cancelWorkout(alarm.id,e))));
           if(!_played.contains('$key:armed')&&connected){await failSafe.prepare(start,end,previousAcknowledged:acknowledged);_played.add('$key:armed');}
           if(now.isBefore(start)||!connected)continue;
           for(final evidence in await workouts(start,end)){
-            final minutes=evidence.zoneMinutes.entries.where((e)=>e.key>=alarm.zone).fold<double>(0,(total,e)=>total+e.value);
-            await failSafe.workout(started:evidence.start,zone:alarm.zone,minutes:minutes.floor(),alarm:alarm);
+            await failSafe.workout(started:evidence.start,zone:alarm.zone,minutes:workoutZoneMinutes(evidence,alarm),alarm:alarm);
           }
           continue;
         }
+        if(!alarm.type.capabilities.wakeLeadUps)continue;
         if(firedAlarm?.id==alarm.id&&firedAt!=null&&now.difference(firedAt!)<const Duration(hours:3))continue;
         final expected=leadUps.expected(alarm,end);
         if(alarm.sunrise&&alarm.sunriseMinutes>0){

@@ -80,7 +80,19 @@ extension _AppPilotWake on AppState {
       final sent=debugPilotAppFire!=null?await debugPilotAppFire!.call(alarm,at):await NotificationCenter.instance.emit(
         NotificationEvent(dedupeKey:'pilot-app:${alarm.id}:${at.millisecondsSinceEpoch}',category:NotifCategory.reminders,priority:NotifPriority.critical,
           title:alarm.label,body:lookupAppLocalizations(const Locale('en')).pilotAwakeExplanation,date:todayLabel(),route:kRouteAlarm),phoneOnly:true);
-      if(sent){_pilotFiredAlarm=alarm.copy();wake.noteWakeAwaitingAck(at.millisecondsSinceEpoch~/1000,WakePath.alarm);}
+      if(sent){_pilotFiredAlarm=alarm.copy();if(alarm.type==pilot.PilotAlarmType.sleep)wake.noteWakeAwaitingAck(at.millisecondsSinceEpoch~/1000,WakePath.alarm);}
       return sent;
     }
+  // Dismiss for a workout or plain alarm that is ringing. It is not a wake: no
+  // wake evidence, no snooze chain. It stops the card and the band's alarm.
+  Future<void> _dismissPilotAlarm()async{
+    pilotWake.acknowledge();
+    await _snooze?.imUp();
+    await _clearPilotSnoozeSlot();
+    if(isConnected){
+      try{if(await engine.disableAlarm()){_clearArmedAlarmState();unawaited(_armNextAlarmOccurrence());}}
+      catch(e){_log('[alarm] dismiss could not stop the band alarm: $e');}
+    }
+    notifyListeners();
+  }
 }
