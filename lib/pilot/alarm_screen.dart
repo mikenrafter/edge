@@ -36,7 +36,9 @@ import 'timeline_chart.dart';
 import 'timeline_policy.dart';
 
 class PilotAlarmScreen extends StatefulWidget {
-  const PilotAlarmScreen({super.key,this.alarms,this.loadAlarms,this.onSave,this.now,this.graph=const DayGraph(),this.stages=const [],this.reference});
+  const PilotAlarmScreen({super.key,this.embedded=false,this.alarms,this.loadAlarms,this.onSave,this.now,this.graph=const DayGraph(),this.stages=const [],this.reference});
+  /// Hosted by the alarms hub tab: no title bar of its own (the hub draws it).
+  final bool embedded;
   final Future<PilotAlarmReference?> Function(DateTime)? reference;
   final Future<List<PilotAlarm>> Function()? loadAlarms;
   final List<PilotAlarm>? alarms;final Future<void> Function(List<PilotAlarm>)? onSave;
@@ -103,7 +105,7 @@ class _AlarmListState extends State<PilotAlarmScreen>{
     final app=widget.onSave==null?context.watch<AppState>():null;
     final sorted=[..._alarms]..sort((a,b){final x=pilotNextAt(a,now),y=pilotNextAt(b,now);if(x==null)return y==null?0:1;if(y==null)return -1;return x.compareTo(y);});
     final next=sorted.where((a)=>a.enabled).firstOrNull?.id;
-    return PilotTheme(child:Builder(builder:(context)=>Scaffold(backgroundColor:p.bg,appBar:PreferredSize(preferredSize:const Size.fromHeight(52),child:SafeArea(bottom:false,child:NavBar(l.pilotAlarms))),floatingActionButton:FloatingActionButton(onPressed:_saving||_loading?null:_add,tooltip:l.pilotAddAlarm,child:const Icon(LucideIcons.plus)),
+    return PilotTheme(child:Builder(builder:(context)=>Scaffold(backgroundColor:p.bg,appBar:widget.embedded?null:PreferredSize(preferredSize:const Size.fromHeight(52),child:SafeArea(bottom:false,child:NavBar(l.pilotAlarms))),floatingActionButton:FloatingActionButton(onPressed:_saving||_loading?null:_add,tooltip:l.pilotAddAlarm,child:const Icon(LucideIcons.plus)),
       body:ListView(padding:const EdgeInsets.all(16),children:[
         if(app!=null)_activeWake(app),if(_error!=null)Text(_error!),if(!_loading&&_error==null&&_alarms.isEmpty)Text(l.pilotNoAlarms),
         if(_loading)const PendingContent(pending:true,child:PendingRows(count:1,rowHeight:48)),

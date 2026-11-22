@@ -4993,6 +4993,11 @@ class AppState extends ChangeNotifier implements ReminderSleepRefresher {
     }
   }
 
+  /// The Sleep Coach bedtime the reminders are timed from (minutes after
+  /// midnight), or null before one is learned. Read-only; the alarms hub uses it
+  /// to show the check-in time the scheduler will really use.
+  Future<double?> reminderBedtimeMin() async => (await _readCrossdaySummary()).bedtimeMin;
+
   String? _sweepHeadline;
   String _sweepDay = '';
   int _lastSweepScanMs = 0;

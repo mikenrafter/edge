@@ -10,6 +10,9 @@ enum PilotFlag {
   wakeMethods('pilot.wake_methods'),
   /// Alarms hub pilot: a 2 px line of every event on each alarm card. Off by default; the owner wants it optional.
   alarmHairline('pilot.alarm_hairline'),
+  /// Pilot-9: the tabbed alarms hub (Alarms, Timers, Reminders, Notifications).
+  /// Needs the alarm pilot, whose list it embeds.
+  alarmsHub('pilot.alarms_hub'),
   timelines('pilot.timelines'),
   syncStrip('pilot.sync_strip'),
   homeHeader('labs.home_header',

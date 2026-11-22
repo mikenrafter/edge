@@ -815,6 +815,7 @@ const Map<String, String> kPrefTypes = {
   'ui.load_memory.v1': 'string',
   'pilot.alarm_screen': 'bool',
   'pilot.wake_methods': 'bool',
+  'pilot.alarms_hub': 'bool',
   'pilot.timelines': 'bool',
   'pilot.sync_strip': 'bool',
   'labs.home_header': 'bool',
