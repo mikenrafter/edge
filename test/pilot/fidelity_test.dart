@@ -133,7 +133,7 @@ void main(){
     await pump(t,PilotAlarmScreen(alarms:[PilotAlarm(id:'w',label:'Work',days:{1})],now:DateTime(2026,11,23,5),reference:(_)async=>sample(),onSave:(_)async{}));
     await t.tap(find.byTooltip('Add alarm'));await t.pumpAndSettle();
     // m273: the Material sheet, in the mock-up palette.
-    expect(find.byType(ListTile),findsNWidgets(2));
+    expect(find.byType(ListTile),findsNWidgets(3));// sleep, workout, plain
     expect(t.widget<Icon>(find.descendant(of:find.byKey(const ValueKey('pilot-add:sleep')),matching:find.byType(Icon))).color,P.of(t.element(find.byType(ListTile).first)).on(C.indigo));
     expect(t.getSize(find.byKey(const ValueKey('pilot-add:sleep'))).height,greaterThanOrEqualTo(56));
     await t.tap(find.byKey(const ValueKey('pilot-add:sleep')));await t.pumpAndSettle();

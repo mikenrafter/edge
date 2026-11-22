@@ -2,7 +2,6 @@
 //      one capability table, plain alarms, optional workout backstop, and zero writes while
 //      Labs flags are off. Adapted from the conditional-alarms draft: the ConditionLatch and
 //      WorkoutCondition cases were cut (generalised latches are out of scope for this pilot).
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
