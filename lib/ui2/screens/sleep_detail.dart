@@ -1,3 +1,4 @@
+import '../../models/sleep_headline.dart';
 import '../../pilot/pilot_flags.dart';
 import '../../pilot/sleep_editor.dart';
 import '../../wake/wake_timeline.dart';
@@ -1634,7 +1635,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
     }
     return SleepSummary(
       key: const ValueKey('sleep-summary'),
-      asleepMin: n['duration_min'] as num?,
+      asleepMin: combinedSleepAsleepMin(n, timelineNaps: d.timeline['naps'] as List?),
       inBedMin: n['in_bed_min'] as num?,
       efficiency: n['efficiency'] as num?,
       unobservedMin: d.unobservedMin,
@@ -1659,7 +1660,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
 
   Widget _answer(BuildContext c, P p, SleepData d, Map<String, dynamic> n) {
     final l = AppLocalizations.of(c);
-    final tst = n['duration_min'] as num?;
+    final tst = combinedSleepAsleepMin(n, timelineNaps: d.timeline['naps'] as List?);
     final eff = n['efficiency'] as num?;
     final inBed = n['in_bed_min'] as num?;
     final watched = inBed != null && (d.unobservedMin ?? 0) > 0
@@ -2059,19 +2060,7 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
     // Snoozes can follow detected sleep. Extend only the chart's axis and leave
     // that stretch unmeasured; never stretch a recorded stage into it.
     if (end != recordedEnd) n = {...n, 'wake_ts': end};
-    var start = onset;
-    if (onset != null && end != null && end > onset &&
-        wakeMarks.length > 1) {
-      final plotWidth = math.max(1.0, MediaQuery.sizeOf(c).width - 160);
-      final ordered = [...wakeMarks]..sort((a, b) => a.at.compareTo(b.at));
-      final dense = [
-        for (var i = 1; i < ordered.length; i++)
-          (ordered[i].at - ordered[i - 1].at) * plotWidth / (end - onset),
-      ].any((gap) => gap < ChartAnnotationLane.iconSize);
-      // Keep every wake mark and ten minutes of context before its first fire.
-      if (dense) start = math.max(onset, ordered.first.at.floor() - 600);
-    }
-    if (start != onset) n = {...n, 'onset_ts': start};
+    final start = onset;
     final annotations = start != null && end != null && end > start
         ? AnnotationSet(items: marks, domainStart: start.toDouble(),
             domainEnd: end.toDouble()) : null;

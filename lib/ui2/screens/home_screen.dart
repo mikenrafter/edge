@@ -1,3 +1,4 @@
+import '../../models/sleep_headline.dart';
 import '../personal_day_inputs.dart';
 import '../personal_day_widgets.dart';
 import '../personal_day.dart';
@@ -2235,8 +2236,12 @@ class HomeData {
     Object? d(String k) => daily is Map ? daily[k] : null;
     final head = todayHeadlineOf(today);
     final state = head['recovery_state'] as String?;
+    final duration = sleep is Map ? sleep['duration_min'] : null;
+    final asleep = sleep is Map
+        ? combinedSleepAsleepMin(sleep.cast<String, dynamic>()) : null;
     return (
-      sleepMin: overnightMetric(today, sleep is Map ? sleep['duration_min'] : null, l),
+      sleepMin: overnightMetric(today, duration is Map
+          ? {...duration, 'value': asleep} : asleep, l),
       readiness: state == 'provisional'
           ? metricOf(d('readiness_provisional'))
           : overnightMetric(today, d('readiness'), l),
@@ -2395,7 +2400,7 @@ class HomeData {
       steps: _dayMetric(strain, 'steps'),
       calories: _dayMetric(strain, 'calories'),
       caloriesTotal: _dayMetric(strain, 'calories_total'),
-      sleepMin: metricOf(sleep['duration_min']),
+      sleepMin: metricOf(combinedSleepAsleepMin(sleep)),
       sleepNeedMin: need,
       sleepStages: sleepStagesOf(sleep),
       stepGoal: (profile['step_goal'] as num?)?.toInt() ?? kDefaultStepGoal,
@@ -3873,7 +3878,9 @@ Widget? noBandCard(BuildContext c, AppLocalizations? l) {
 Metric provisionalSleepOf(Map<String, dynamic> today) {
   final b = today['sleep_provisional'];
   if (b is! Map || b['provisional'] != true) return Metric.empty;
-  return Metric.parse(b['duration_min']);
+  final asleep = combinedSleepAsleepMin(b.cast<String, dynamic>());
+  final duration = b['duration_min'];
+  return Metric.parse(duration is Map ? {...duration, 'value': asleep} : asleep);
 }
 
 /// Epoch seconds → "11:08 PM" / "23:08" in the device zone.

@@ -1362,7 +1362,13 @@ class LocalRepositoryImpl extends LocalRepository {
     final tst = (acct?['tst_sec'] as num?);
     final eff = (acct?['efficiency_pct'] as num?);
     if (tst == null) return const {};
+    final periods = b.containsKey('sleep_periods')
+        ? _periodsWithMainStages(b, const {}) : null;
     return {
+      if (periods != null) ...{
+        'total_asleep_min': _totalAsleepMin(b, periods),
+        'periods': periods,
+      },
       'duration_min': _scalarMetric(
         (tst / 60).round(),
         'ESTIMATE',

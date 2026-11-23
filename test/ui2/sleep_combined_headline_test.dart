@@ -77,7 +77,8 @@ void main() {
       expect(summary,findsOneWidget);
       final widget=t.widget<SleepSummary>(summary);
       expect(widget.asleepMin,c.label=='—' ? null : c.nap ? 360 : 300);
-      expect(find.descendant(of:summary,matching:find.text(c.label)),findsOneWidget);
+      expect(find.descendant(of:summary,matching:find.byWidgetPredicate(
+        (w)=>w is Text && w.data==c.label && w.style?.fontSize==F.n34.fontSize)),findsOneWidget);
       expect(widget.intervals.where((i)=>i.nap).length,c.nap ? 1 : 0);
       expect(widget.inBedMin,360);
       expect(widget.efficiency,.8);

@@ -67,9 +67,9 @@ void main() {
     on SleepMergeRequiredException catch(e) {proposal=e.proposal;}
     expect(proposal,isA<SleepMergeProposal>(),reason:'a 15-minute gap requires explicit approval');
     expect(await _snapshot(db),before,reason:'refusal must write nothing');
-    expect((proposal!.startTs,proposal!.endTs),(onset,end));
+    expect((proposal!.startTs,proposal.endTs),(onset,end));
     await store.confirm(suggestion,startTs:suggestion.startTs,endTs:suggestion.endTs,
-      merge:proposal!.authorization);
+      merge:proposal.authorization);
     final ov=(await db.query('sleep_override',where:'day_id = ?',whereArgs:[_day])).single;
     expect((ov['onset_ts'],ov['offset_ts'],ov['source'],ov['payload_json']),
       (onset,end,'manual',null));
