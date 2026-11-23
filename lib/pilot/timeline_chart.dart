@@ -100,6 +100,8 @@ class _PilotChartState extends State<PilotTimelineChart> with TickerProviderStat
       for(final target in _annotationTargets){final delta=e.localPosition-target.center;if(delta.dx.abs()<=24&&delta.dy.abs()<=24&&delta.distance<distance){hit=target;distance=delta.distance;}}
       if(hit!=null){_handle=hit.id;widget.onSelect?.call(hit.id);}
     }
+    // Fixed overview windows have nothing to pan; dragging reads the plot.
+    if(widget.overview)return;
     _hold=Timer(const Duration(milliseconds:300),(){
       if(!mounted||_down==null||_moved)return;
       if(_handle==null){_scrub=true;_setCursor(_time(_position!.dx));}
@@ -141,8 +143,9 @@ class _PilotChartState extends State<PilotTimelineChart> with TickerProviderStat
     if(c.selection!=null&&_zoomStart!=null){c.updatePilotSelection(_zoomStart!,_time(e.localPosition.dx));return;}
     final delta=e.localPosition-_down!;
     if(delta.distance>6){_moved=true;_hold?.cancel();}
+    if(widget.overview&&_moved&&_handle==null&&delta.dx.abs()>delta.dy.abs())_scrub=true;
     if(_scrub||_handle!=null){_edit(_time(e.localPosition.dx));}
-    else if(_moved){
+    else if(_moved&&!widget.overview){
       c.panTo(_panStart!.start-delta.dx/_width*_panStart!.span);
       widget.onPan?.call(c.view.center);
     }

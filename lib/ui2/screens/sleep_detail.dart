@@ -2345,8 +2345,6 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload, PausedRe
           Map<String, dynamic> n, double height) =>
       Scrubber(
         value: _scrubFraction(n),
-        hold:PilotFlag.timelines.enabled,
-        onEnd:PilotFlag.timelines.enabled?()=>_selectScrub(null,n):null,
         onChanged: (v) => _selectScrub(v, n),
         label: AppLocalizations.of(c)?.sleepDetailHypnogramLabel ?? 'Hypnogram',
         describe: (v) {

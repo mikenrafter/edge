@@ -125,7 +125,7 @@ class _AlarmListState extends State<PilotAlarmScreen>{
           if(PilotFlag.alarmHairline.enabled)...[const SizedBox(height:8),Opacity(opacity:a.enabled?1:.35,child:AlarmHairline(key:ValueKey('pilot-hairline:${a.id}'),events:hairlineEvents(a,l),quiet:_quiet))],
           const SizedBox(height:10),
           // v22 .acard.off.dim: an off alarm's graph keeps every mark and range, at .35.
-          Opacity(opacity:a.enabled?1:.35,child:IgnorePointer(child:_AlarmChart(alarm:a,now:now,graph:widget.graph,stages:widget.stages,reference:widget.reference,pending:_loading))),
+          Opacity(opacity:a.enabled?1:.35,child:_AlarmChart(alarm:a,now:now,graph:widget.graph,stages:widget.stages,reference:widget.reference,pending:_loading)),
         ])))),
       ]))));
   }

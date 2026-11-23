@@ -2021,7 +2021,7 @@ class TrendCard extends StatefulWidget implements PendingSectionLabel {
   /// How a raw number in this metric prints, without its unit.
   final String Function(double)? format;
 
-  /// The day a series slot stands for, for the press-and-hold readout.
+  /// The day a series slot stands for in the scrub readout.
   final String Function(int slot)? dayOf;
 
   /// Keeps the verdict line's place when there is no [band], so a card that
@@ -2148,7 +2148,6 @@ class _TrendCardState extends State<TrendCard> {
       // screen-reader slider.
       plot = ExcludeSemantics(
         child: Scrubber(
-          hold: true,
           value: held == null ? null : held / (w.series.length - 1),
           step: 1 / (w.series.length - 1),
           label: w.label,
