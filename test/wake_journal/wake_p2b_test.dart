@@ -82,7 +82,7 @@ AnnotationSet _sleepAxis(WidgetTester t) => t
     )
     .set;
 
-// The night plot with the wake-zoom axis is the 'Stages' frame in card:night
+// The night plot with the full-night axis is the 'Stages' frame in card:night
 // (sleep_detail.dart:2007); 'Through the night' is the signal-lane card, which
 // the fixture has no series for.
 ChartFrame _sleepFrame(WidgetTester t) => t
@@ -416,8 +416,10 @@ void main() {
     },
   );
 
-  // why: the retired preference must not suppress denser wake-event labels.
-  testWidgets('sleep zoom ignores a saved off value and labels both endpoints',
+  // why: dense wake marks must not hide early-night stages (pilot 11).
+  // # catches: retaining the unconditional density-driven start crop.
+  // # reaches: six wake marks within 28 minutes on an eight-hour night.
+  testWidgets('dense wake marks preserve the full night and label both endpoints',
       (t) async {
     await (await SharedPreferences.getInstance()).setBool('ui.sleep_wake_zoom', false);
     await Prefs.reload();
@@ -425,13 +427,21 @@ void main() {
     final zoom = _sleepFrame(t);
     final axis = _sleepAxis(t);
     final onset = atMinute(-480).millisecondsSinceEpoch / 1000;
-    expect(axis.domainStart, greaterThan(onset));
-    expect(axis.domainStart,
-      lessThanOrEqualTo(atMinute(-20).millisecondsSinceEpoch / 1000));
+    expect(axis.domainStart, onset);
+    expect(axis.domainEnd, atMinute(8).millisecondsSinceEpoch / 1000);
+    expect(axis.items.map((m) => m.label), _labels);
+    expect(SleepData.stagesOf(sleepFixture().night,
+      domainStart: axis.domainStart.toInt(), domainEnd: axis.domainEnd.toInt()).first,
+      SleepStage.light);
+    // Crowded annotations use the lane's cluster affordance, never a crop.
+    expect(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('annotation-more:')), findsWidgets);
     expect(zoom.xLabels.first, _clock(axis.domainStart));
     expect(zoom.xLabels.last, _clock(axis.domainEnd));
   });
 
+  // why: explicit resampling must preserve unknown tails.
+  // # catches: stretching the last measured stage into unobserved time.
+  // # reaches: the requested domain ends ten minutes after observation.
   test(
     'zoom resampling keeps stage boundaries and the unobserved tail at their times',
     () {
@@ -450,7 +460,10 @@ void main() {
     },
   );
 
-  testWidgets('zoomed hypnogram and full-night signals select the same instant', (
+  // why: the Stages and signal plots share the full-night timestamp cursor.
+  // # catches: leaving the scrubber on the cropped wake domain.
+  // # reaches: dense wake annotations plus an all-night HR signal.
+  testWidgets('full-night hypnogram and signals select the same instant', (
     t,
   ) async {
     final fixture = sleepFixture();
@@ -478,19 +491,58 @@ void main() {
     );
     scrubber('Hypnogram').onChanged(.5);
     await t.pump();
-    // Zoom spans 06:30..07:08; its midpoint is 06:49.
-    // Full night spans 23:00..07:08, so the same instant is 469/488 through it.
-    expect(scrubber('Through the night').value, closeTo(469 / 488, 1e-9));
+    // Both domains span 23:00..07:08; the midpoint is 03:04.
+    expect(scrubber('Through the night').value, .5);
     expect(scrubber('Hypnogram').value, .5);
-    scrubber('Through the night').onChanged(.5);
+    scrubber('Through the night').onChanged(.25);
     await t.pump();
     expect(
       scrubber('Hypnogram').value,
-      isNull,
-      reason: 'the earlier selected instant is outside the zoomed window',
+      .25,
+      reason: 'early-night instants remain inside the full-night domain',
     );
     final panels = t.widgetList<ChartKeyReadout>(find.byType(ChartKeyReadout));
-    expect(panels.map((p) => p.time).toSet(), {'03:04'});
+    expect(panels.map((p) => p.time).toSet(), {'01:02'});
+  });
+
+  // why: pilot 11 showed two wake pairs with a blank tail after old stages.
+  // # catches: cropping away early stages or filling the tail with REM/awake.
+  // # reaches: 14:00/15:20 and 15:45/16:45 pairs, last context at 17:13.
+  testWidgets('two wake pairs retain early stages and an unmeasured extended tail', (t) async {
+    int sec(int h, int m) => DateTime.utc(2026, 10, 26, h, m).millisecondsSinceEpoch ~/ 1000;
+    final onset = sec(9, 0), firstWake = sec(15, 20), end = sec(17, 13);
+    final night = <String, dynamic>{
+      'duration_min': 300, 'onset_ts': onset, 'wake_ts': firstWake,
+      'hypnogram': [
+        {'t': onset, 'stage': 'deep'},
+        {'t': sec(12, 0), 'stage': 'light'},
+        {'t': firstWake, 'stage': 'awake'},
+      ],
+    };
+    await pumpWakePage(t, SleepDetail(data: SleepData(day:'2026-10-26', night:night,
+      wakeTimeline: WakeNightTimeline(events: [
+        for (final pair in [(sec(14,0), firstWake), (sec(15,45), sec(16,45))]) ...[
+          WakeNightEvent(kind:WakeNightEventKind.natural,
+            at:DateTime.fromMillisecondsSinceEpoch(pair.$1*1000,isUtc:true),wakeEpochSec:pair.$2),
+          WakeNightEvent(kind:WakeNightEventKind.ack,
+            at:DateTime.fromMillisecondsSinceEpoch(pair.$2*1000,isUtc:true),wakeEpochSec:pair.$2),
+        ],
+        WakeNightEvent(kind:WakeNightEventKind.ack,
+          at:DateTime.fromMillisecondsSinceEpoch(end*1000,isUtc:true),wakeEpochSec:end),
+      ]))));
+    final axis = _sleepAxis(t);
+    expect(axis.domainStart,onset);
+    expect(axis.domainEnd,end);
+    expect(axis.items.map((m)=>m.at),[sec(14,0),firstWake,sec(15,45),sec(16,45),end]);
+    final columns=SleepData.stagesOf(night,domainStart:axis.domainStart.toInt(),domainEnd:axis.domainEnd.toInt());
+    expect(columns.first,SleepStage.deep);
+    expect(columns[100],SleepStage.light); // 12:25 on an 09:00..17:13 axis.
+    expect(columns[200],isNull); // 15:50, after the last observed stage.
+    expect(columns.last,isNull);
+    final scrub=t.widget<Scrubber>(find.byWidgetPredicate((w)=>w is Scrubber && w.label=='Hypnogram'));
+    scrub.onChanged(1);
+    await t.pump();
+    expect(find.text('Not measured'),findsWidgets);
   });
 
   for (final locale in ['en', 'de', 'es', 'fr', 'hi', 'ru', 'zh']) {
