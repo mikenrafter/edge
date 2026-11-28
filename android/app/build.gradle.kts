@@ -71,7 +71,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        // The launcher label comes from here so a debug build can say "Dev".
+        // The launcher label comes from here for official and dev builds.
         manifestPlaceholders["appLabel"] = "Edge"
 
         // Retain FULL native debug symbols in the release bundle so Play Console
@@ -96,6 +96,15 @@ android {
         }
     }
 
+    val forkDevRelease = project.findProperty("forkDevRelease") == "true"
+    sourceSets {
+        getByName("debug").res.srcDir("src/devBranding/res")
+        getByName("profile").res.srcDir("src/devBranding/res")
+        if (forkDevRelease) {
+            getByName("release").res.srcDir("src/devBranding/res")
+        }
+    }
+
     buildTypes {
         debug {
             // A debug build is a different app: its own id, label and data, so
@@ -104,29 +113,30 @@ android {
             // or replacing the copy that holds real history.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            manifestPlaceholders["appLabel"] = "Edge Dev"
+            manifestPlaceholders["appLabel"] = ":Edge"
         }
         // Flutter's plugin creates `profile` from `debug` before this block
         // runs, so it does not inherit the suffix above. Set it again, so
         // `make install-profile` is the same Edge Dev app (id, label, debug
         // key, data) at AOT speed rather than a second copy of release.
         getByName("profile") {
+            signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            manifestPlaceholders["appLabel"] = "Edge Dev"
+            manifestPlaceholders["appLabel"] = ":Edge"
         }
         release {
             // Fork builds (`-PforkDevRelease=true`, set by the fork's release
-            // script) ship release as the same Edge Dev app as profile: its own
+            // script) ship release as the same :Edge app as profile: its own
             // id, label and data beside the official install.
-            if (project.findProperty("forkDevRelease") == "true") {
+            if (forkDevRelease) {
                 applicationIdSuffix = ".dev"
                 versionNameSuffix = "-dev"
-                manifestPlaceholders["appLabel"] = "Edge Dev"
+                manifestPlaceholders["appLabel"] = ":Edge"
             }
             // Use the real release key when it's configured (local key.properties or CI
             // env), otherwise fall back to debug so `flutter run --release` still works.
-            signingConfig = if (hasReleaseSigning) {
+            signingConfig = if (hasReleaseSigning && !forkDevRelease) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
