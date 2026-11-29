@@ -102,7 +102,7 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
   bool _heartRateOn = false;
   bool _gyroOn = false;
   bool _gesturesOn = false;
-  bool _firmwareOpen = false;
+  bool _pickingFirmware = false;
   DateTime? _heartRateStarted;
   int? _lastHeartRateTimestamp;
   ImuVector? _gyro;
@@ -143,6 +143,14 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
       device.platformName,
       device.advName,
     ]),
+    onNativeName: (device, name) {
+      final target = _target;
+      if (target != null &&
+          target.id == device.remoteId.str &&
+          name.trim().isNotEmpty) {
+        target.names.add(name);
+      }
+    },
     onRecord: (_, _) async {},
     onState: (_) => _onBandState(),
     onEvent: _onEvent,
@@ -385,7 +393,7 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
     // Picking a firmware file opens an Android activity. The already
     // approved link stays pinned while that picker is open.
     if (state == AppLifecycleState.detached ||
-        (state == AppLifecycleState.paused && !_firmwareOpen)) {
+        (state == AppLifecycleState.paused && !_pickingFirmware)) {
       unawaited(_disconnect().catchError((Object e) => _addLog('$e')));
     }
   }
@@ -567,20 +575,16 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
     _resetSignals();
     await _engine.reconcileLiveStreams();
     if (!mounted || !_connected || _target != target) return;
-    _firmwareOpen = true;
-    try {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => FirmwareFlashScreen(
-            engine: _engine,
-            target: '${target.name}\n${target.id}',
-            linkChanges: _linkChanges,
-          ),
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => FirmwareFlashScreen(
+          engine: _engine,
+          target: '${target.name}\n${target.id}',
+          linkChanges: _linkChanges,
+          onImagePickerActive: (active) => _pickingFirmware = active,
         ),
-      );
-    } finally {
-      _firmwareOpen = false;
-    }
+      ),
+    );
   });
 
   @override
@@ -601,7 +605,21 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_tab.label)),
+    appBar: AppBar(
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_tab.label),
+          if (_connected)
+            Text(
+              _target!.name,
+              style: Theme.of(context).textTheme.labelMedium,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+        ],
+      ),
+    ),
     body: ListView(
       key: PageStorageKey(_tab),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
@@ -906,7 +924,7 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
     children: [
       Expanded(child: Text(label)),
       const SizedBox(width: 8),
-      Flexible(child: Text(value ?? '—', textAlign: TextAlign.end)),
+      Expanded(child: Text(value ?? '—', textAlign: TextAlign.end)),
     ],
   );
 

@@ -23,11 +23,18 @@ const _warningFallback =
 enum _PickProblem { tooLarge, unreadable }
 
 class FirmwareFlashScreen extends StatefulWidget {
-  const FirmwareFlashScreen({super.key, this.engine, this.target, this.linkChanges});
+  const FirmwareFlashScreen({
+    super.key,
+    this.engine,
+    this.target,
+    this.linkChanges,
+    this.onImagePickerActive,
+  });
 
   final BleEngine? engine;
   final String? target;
   final Listenable? linkChanges;
+  final ValueChanged<bool>? onImagePickerActive;
   @override
   State<FirmwareFlashScreen> createState() => _FirmwareFlashScreenState();
 }
@@ -53,7 +60,13 @@ class _FirmwareFlashScreenState extends State<FirmwareFlashScreen> {
   Future<void> _pick() async {
     // Metadata only: the bytes are read after the size is known, so a wrong
     // pick (a video, say) is never pulled into memory.
-    final r = await FilePicker.platform.pickFiles(withData: false);
+    final FilePickerResult? r;
+    widget.onImagePickerActive?.call(true);
+    try {
+      r = await FilePicker.platform.pickFiles(withData: false);
+    } finally {
+      widget.onImagePickerActive?.call(false);
+    }
     if (!mounted || r == null || r.files.isEmpty) return;
     final file = r.files.first;
     if (file.size > FirmwareFlashController.maxImageBytes) {

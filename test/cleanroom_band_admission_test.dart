@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/cleanroom/band_admission.dart';
+import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
 void main() {
@@ -23,6 +24,44 @@ void main() {
     expect(admission.approve('bench', ['Lab Band']), isTrue);
     expect(admission.allows('bench', ['Lab Band']), isTrue);
     expect(admission.allows('worn', ['Lab Band']), isFalse);
+  });
+
+  test('BLE diagnostics never request a longitudinal database handle', () async {
+    // Why: HELLO and range replies can reach the shared state decoder without
+    // a history drain. Reading the diagnostics itself must not open SQLite.
+    // # catches: an unguarded firmware, range or backlog write in the decoder.
+    final body = Uint8List(Gen5HelloInfo.semanticBodyLen);
+    body[0] = 1;
+    body.setRange(14, 24, 'LAB1234567'.codeUnits);
+    body[91] = 50;
+    body[92] = 40;
+    body[93] = 1;
+    final hello = Gen5HelloInfo.parse(body)!;
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    Future<int> replies({required bool diagnosticsOnly}) async {
+      final engine = BleEngine(
+        diagnosticsOnly: diagnosticsOnly,
+        onRecord: (_, _) async {},
+        onState: (_) {},
+      );
+      final before = LocalDb.debugHandleRequests;
+      engine.debugAbsorbDecoded(Decoded('cmd_response', {'gen5_hello': hello}));
+      engine.debugAbsorbDecoded(
+        Decoded('cmd_response', {
+          'range_oldest': now - 86400,
+          'range_newest': now - 60,
+          'pages_behind': {'used': 7, 'free_records': 99},
+        }),
+      );
+      await engine.requestHistorySync();
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.state.firmware, hello.firmwareVersion);
+      expect(engine.state.dataRangeNewest, now - 60);
+      return LocalDb.debugHandleRequests - before;
+    }
+
+    expect(await replies(diagnosticsOnly: false), greaterThan(0));
+    expect(await replies(diagnosticsOnly: true), 0);
   });
 
   test(

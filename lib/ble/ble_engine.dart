@@ -807,11 +807,16 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
 
   /// Checked again when a queued write reaches the transport.
   final bool Function(BluetoothDevice)? admitDevice;
+
+  /// Adds the platform name learned during bootstrap to the caller's admission.
+  final void Function(BluetoothDevice, String)? onNativeName;
+
   /// Bench links omit automatic reconnect and historical transfers.
   final bool diagnosticsOnly;
 
   BleEngine({
     this.admitDevice,
+    this.onNativeName,
     this.diagnosticsOnly = false,
     required this.onRecord,
     required this.onState,
@@ -3563,6 +3568,11 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
         await _failConnect();
         return false;
       }
+      onNativeName?.call(session.device, name);
+      if (admitDevice?.call(session.device) == false) {
+        await _failConnect();
+        return false;
+      }
       _log('[BOOT gen5] Android native name present ("$name").');
     }
     // Family refinement: a recognized discriminator refines the stored type;
@@ -4079,7 +4089,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
     bool fromMarkerHandler = false,
   }) async {
     final d = _drain;
-    if (_session?.connected != true || d == null) return false;
+    if (diagnosticsOnly || _session?.connected != true || d == null) return false;
     if (!BackfillPolicy.shouldRun(
       trigger,
       _wallSecs(),
@@ -5970,7 +5980,9 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
         state.wristOn = h.wristOn;
         state.firmware = h.firmwareVersion;
         onState(state);
-        unawaited(LocalDb.noteBandFirmware(h.firmwareVersion));
+        if (!diagnosticsOnly) {
+          unawaited(LocalDb.noteBandFirmware(h.firmwareVersion));
+        }
         _log('[HELLO gen5] serial=${h.serial} fw=${h.firmwareVersion} '
             'battery=${h.batteryPct}% charging=${h.charging} '
             'wrist=${h.wristOn} whoop5=${h.isWhoop5}');
@@ -6641,6 +6653,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
   /// was still queued after it. A diagnostic write failing should never take
   /// the real sync logic down with it.
   Future<void> _bestEffortLedgerWrite(Future<void> Function() write) async {
+    if (diagnosticsOnly) return;
     try {
       await write();
     } catch (e) {
@@ -6670,6 +6683,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
   /// The previous `wrap_count` now comes from the newest stored row, so the
   /// check survives on the table it writes to rather than on ledger JSON.
   Future<void> _recordPagesBehind(Map<String, dynamic> pb) async {
+    if (diagnosticsOnly) return;
     int? asInt(Object? v) => v is num ? v.toInt() : null;
     final used = asInt(pb['used']);
     final free = asInt(pb['free_records']);
@@ -7939,6 +7953,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
   /// HISTORY_COMPLETE. Used when a workout ends so a live-fed session still gets its
   /// window backfilled from flash. Stays in `listening` — no mode change.
   Future<void> requestHistorySync() async {
+    if (diagnosticsOnly) return;
     _historyRequests++;
     await _bestEffortLedgerWrite(() => LocalDb.upsertSyncLedgerEntry(
           status: 'requested',
