@@ -391,7 +391,7 @@ void main() {
   // existing-item call.
   test('a stale item colliding with Save is cleared and the write recovers',
       () async {
-    keychain.items['coach_api_key'] = 'sk-orphaned-from-a-prior-install';
+    keychain.items['coach_api_key'] = 'sk-stale';
     keychain.throwDuplicateOnWriteCount = 1;
 
     final cfg = CoachConfig();
