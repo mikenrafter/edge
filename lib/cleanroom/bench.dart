@@ -27,6 +27,7 @@ import '../notify/buzz_sequence.dart' show BuzzDelivery;
 import '../state/imu_packet.dart';
 import '../ui2/charts.dart';
 import '../ui2/ecg_widgets.dart' show EcgLivePreview;
+import '../ui2/grammar.dart' show Surface;
 import '../ui2/profile/firmware_flash_screen.dart';
 import '../ui2/profile/tap_take_pad.dart';
 import '../ui2/theme.dart';
@@ -610,9 +611,9 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(_tab.label),
-          if (_connected)
+          if (_tab == _Tab.raw || _connected)
             Text(
-              _target!.name,
+              _connected ? '${_target!.name} · connected' : 'No band connected',
               style: Theme.of(context).textTheme.labelMedium,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -758,65 +759,88 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
         phrases.firstOrNull;
     final trace = _report?.heartRateTrace;
     return [
-      _section('Heart rate', [
-        _value('Latest', _liveHeartRate == null ? null : _bpm(_liveHeartRate)),
-        if (_heartRateOn && trace != null && trace.length > 1)
-          SizedBox(
-            height: 42,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: LineChart(trace, Theme.of(context).colorScheme.primary),
-            ),
+      _section(
+        'Heart rate',
+        [
+          _value(
+            'Latest',
+            _liveHeartRate == null ? null : _bpm(_liveHeartRate),
           ),
-        OutlinedButton(
-          onPressed: controls && !reading ? _toggleHeartRate : null,
-          child: Text(_heartRateOn ? 'Stop heart rate' : 'Start heart rate'),
-        ),
-      ]),
-      _section('Gyroscope', [
-        _value('X (°/s)', gyro?.x.toStringAsFixed(1)),
-        _value('Y (°/s)', gyro?.y.toStringAsFixed(1)),
-        _value('Z (°/s)', gyro?.z.toStringAsFixed(1)),
-        OutlinedButton(
-          onPressed: controls && !reading ? _toggleGyro : null,
-          child: Text(_gyroOn ? 'Stop gyroscope' : 'Start gyroscope'),
-        ),
-      ]),
-      _section('ECG', [
-        Text(
-          _connected && _engine.isMaverick
-              ? _ecgLabel
-              : 'Requires a band that supports ECG',
-        ),
-        if (_connected && _engine.isMaverick) ...[
-          if (reading && ecg != null)
-            EcgLivePreview(
-              buffer: ecg.live,
-              scheduler: ecg.preview,
-              label: 'Live ECG signal',
-              unit: 'µV',
-            ),
-          DropdownButton<EcgWrist>(
-            value: _wrist,
-            onChanged: controls && !reading
-                ? (wrist) {
-                    if (wrist != null) setState(() => _wrist = wrist);
-                  }
-                : null,
-            items: const [
-              DropdownMenuItem(value: EcgWrist.left, child: Text('Left wrist')),
-              DropdownMenuItem(
-                value: EcgWrist.right,
-                child: Text('Right wrist'),
+          if (_heartRateOn && trace != null && trace.length > 1)
+            SizedBox(
+              height: 42,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: LineChart(
+                  trace,
+                  Theme.of(context).colorScheme.primary,
+                ),
               ),
-            ],
-          ),
-          OutlinedButton(
-            onPressed: controls ? _toggleEcg : null,
-            child: Text(reading ? 'Stop ECG' : 'Enable ECG'),
-          ),
+            ),
         ],
-      ]),
+        action: _signalButton(
+          'heart rate',
+          _heartRateOn,
+          controls && !reading ? _toggleHeartRate : null,
+        ),
+      ),
+      _section(
+        'Gyroscope',
+        [
+          if (_gyroOn)
+            _value(
+              'X / Y / Z',
+              gyro == null
+                  ? null
+                  : '${gyro.x.toStringAsFixed(1)} / ${gyro.y.toStringAsFixed(1)} / ${gyro.z.toStringAsFixed(1)} °/s',
+            ),
+          const Divider(),
+          _sectionHeading(
+            'ECG',
+            OutlinedButton(
+              onPressed: controls && _engine.isMaverick ? _toggleEcg : null,
+              child: Text(reading ? 'Stop ECG' : 'Enable ECG'),
+            ),
+          ),
+          Text(
+            _connected && _engine.isMaverick
+                ? _ecgLabel
+                : 'Requires a band that supports ECG',
+          ),
+          if (_connected && _engine.isMaverick) ...[
+            if (reading && ecg != null)
+              EcgLivePreview(
+                buffer: ecg.live,
+                scheduler: ecg.preview,
+                label: 'Live ECG signal',
+                unit: 'µV',
+              ),
+            DropdownButton<EcgWrist>(
+              value: _wrist,
+              onChanged: controls && !reading
+                  ? (wrist) {
+                      if (wrist != null) setState(() => _wrist = wrist);
+                    }
+                  : null,
+              items: const [
+                DropdownMenuItem(
+                  value: EcgWrist.left,
+                  child: Text('Left wrist'),
+                ),
+                DropdownMenuItem(
+                  value: EcgWrist.right,
+                  child: Text('Right wrist'),
+                ),
+              ],
+            ),
+          ],
+        ],
+        action: _signalButton(
+          'gyroscope',
+          _gyroOn,
+          controls && !reading ? _toggleGyro : null,
+        ),
+      ),
       _section('Haptics tap pad', [
         const Text('Tap a rhythm or play a measured pattern on the band.'),
         if (phrase != null)
@@ -941,17 +965,36 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
     candidate.device.advName,
   ];
 
-  Widget _section(String title, List<Widget> children) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          ...children,
-        ],
+  Widget _signalButton(String signal, bool running, VoidCallback? action) {
+    final label = running ? 'Stop' : 'Start';
+    return OutlinedButton(
+      onPressed: action,
+      child: Text(label, semanticsLabel: '$label $signal'),
+    );
+  }
+
+  Widget _sectionHeading(String title, Widget? action) => Row(
+    children: [
+      Expanded(
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
       ),
-    ),
+      ?action,
+    ],
   );
+
+  Widget _section(String title, List<Widget> children, {Widget? action}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Surface(
+          pad: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _sectionHeading(title, action),
+              const SizedBox(height: 6),
+              ...children,
+            ],
+          ),
+        ),
+      );
 }
