@@ -805,7 +805,14 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
   /// settings read here to make it a real user-facing toggle.
   final bool Function() gen5DeepBuffersEnabled;
 
+  /// Checked again when a queued write reaches the transport.
+  final bool Function(BluetoothDevice)? admitDevice;
+  /// Bench links omit automatic reconnect and historical transfers.
+  final bool diagnosticsOnly;
+
   BleEngine({
+    this.admitDevice,
+    this.diagnosticsOnly = false,
     required this.onRecord,
     required this.onState,
     this.log,
@@ -1299,6 +1306,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
     Duration wait = const Duration(minutes: 15),
     bool Function()? keepWaiting,
   }) async {
+    if (diagnosticsOnly) return false;
     final device = BluetoothDevice.fromId(remoteId);
     // Adapter not on (Bluetooth toggled off, permission revoked): arming would
     // just throw, once per pass, all night. Park on the adapterState stream —
@@ -2626,6 +2634,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
   /// another connect/disconnect. Returns true on a fully-ready link.
   Future<bool> connect(BluetoothDevice device, {String? generationHint}) =>
       _locked(() async {
+    if (admitDevice?.call(device) == false) return false;
     // Already connected to this exact peripheral and ready → no-op success.
     if (_session != null &&
         _session!.connected &&
@@ -2715,6 +2724,10 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
         return false;
       }
       _clearBlocker();
+      if (admitDevice?.call(device) == false) {
+        await _failConnect();
+        return false;
+      }
       await device.connect(
         timeout: const Duration(seconds: 20),
         autoConnect: false,
@@ -2988,13 +3001,15 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
       // fire INIT — which triggers the historical flood. Historical + live records
       // then arrive on the same subscription; HISTORY_END markers are committed
       // (raw+samples+cursor, atomically) BEFORE we ACK, so the offload is resumable.
-      _drain = DrainController(
-        onRecord: _storeRecord,
-        onRecordsBatch: onRecordsBatch == null ? null : _storeRecordsBatch,
-        onCommit: _commitSinkFor(linkDeviceFamily),
-        onArchive: onArchiveRecord,
-        log: _log,
-      );
+      if (!diagnosticsOnly) {
+        _drain = DrainController(
+          onRecord: _storeRecord,
+          onRecordsBatch: onRecordsBatch == null ? null : _storeRecordsBatch,
+          onCommit: _commitSinkFor(linkDeviceFamily),
+          onArchive: onArchiveRecord,
+          log: _log,
+        );
+      }
       // READY ordering: record connection success, clear the
       // successful-bootstrap failure state, transition, and only then launch
       // the charging follow-up. The hello-failure count clears HERE and
@@ -3022,7 +3037,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
       // The INIT drain claim rides the same task-lifecycle rules as every
       // other history task ([_startInitDrain]) — quiescence barrier, task
       // generation, staleness re-checks, arm/rollback.
-      final ok = await _startInitDrain(session);
+      final ok = diagnosticsOnly || await _startInitDrain(session);
       // Live toggles only AFTER the INIT sequence: the caller reconciles the
       // owners' intent once this returns (see `_liveReady`).
       if (ok && identical(_session, session)) _liveReady = true;
@@ -4739,6 +4754,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
           _log('write skipped: link not ready.');
           return false;
         }
+        if (admitDevice?.call(session.device) == false) return false;
         if (owner != null && !identical(owner, session)) {
           _log('write skipped: it belongs to a session that is no longer live.');
           return false;
@@ -6097,6 +6113,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
   /// before INIT.) Kept across a gen5 connect attempt that falls back to the
   /// legacy order on the same link; teardown drops it with the link.
   void _armForeignBuffer() {
+    if (diagnosticsOnly) return;
     _foreignDrain ??= DrainController(
       onRecord: _storeRecord,
       onRecordsBatch: null,
@@ -9261,6 +9278,10 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
     // the previous band's 50.43 and name a firmware lock for it. The same band
     // reconnecting gets it back from its next revision-1 HELLO.
     state.firmware = null;
+    if (diagnosticsOnly) {
+      state.serial = null;
+      state.strapName = null;
+    }
     if (_flashLock) {
       // A held lock would refuse every ACK on the next link.
       _flashLock = false;
@@ -9572,8 +9593,7 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
   /// INIT finished) with no history offload, connect setup or ECG reading in
   /// flight, each of which the claim would starve.
   bool get canFlashFirmware =>
-      (_session?.connected ?? false) &&
-      (_session?.band.isGen5 ?? false) &&
+      canFlashFirmwareLink &&
       _phase == BleConnState.listening &&
       _liveReady &&
       !_connectSetup &&
@@ -9665,9 +9685,11 @@ class BleEngine implements AlarmBandWriter, AlarmEchoWriter {
 
   // Link-only half of [canFlashFirmware] (offload is allowed to be set by
   // our own claim once a transfer has started).
-  bool get canFlashFirmwareLink =>
-      (_session?.connected ?? false) &&
-      (_session?.band.isGen5 ?? false);
+  bool get canFlashFirmwareLink {
+    final session = _session;
+    return session != null && session.connected && session.band.isGen5 &&
+        admitDevice?.call(session.device) != false;
+  }
 
   // ── post-offload policy: empty-sync, stuck-strap, auto-continue ──────────────
   /// Stuck-strap: frontier frozen ≥10 min while the strap is >5 min ahead.

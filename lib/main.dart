@@ -3,6 +3,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'cleanroom/bench.dart';
 import 'telemetry/telemetry_service.dart';
 import 'ble/ios_ble_restore.dart';
 import 'notify/notification_service.dart';
@@ -36,6 +37,10 @@ const _kStartupInitTimeout = Duration(seconds: 6);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (const bool.fromEnvironment('EDGE_CLEANROOM') && Platform.isAndroid) {
+    runApp(const CleanroomApp());
+    return;
+  }
 
   // Initialize Firebase (overridden by dummy values until flutterfire configure).
   // OPTIONAL: a build with no real google-services.json / GoogleService-Info.plist

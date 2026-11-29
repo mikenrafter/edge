@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
+import '../../ble/ble_engine.dart';
 import '../../ble/firmware_flash.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
@@ -22,7 +23,11 @@ const _warningFallback =
 enum _PickProblem { tooLarge, unreadable }
 
 class FirmwareFlashScreen extends StatefulWidget {
-  const FirmwareFlashScreen({super.key});
+  const FirmwareFlashScreen({super.key, this.engine, this.target, this.linkChanges});
+
+  final BleEngine? engine;
+  final String? target;
+  final Listenable? linkChanges;
   @override
   State<FirmwareFlashScreen> createState() => _FirmwareFlashScreenState();
 }
@@ -36,7 +41,7 @@ class _FirmwareFlashScreenState extends State<FirmwareFlashScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _f ??= FirmwareFlashController(
-        EngineFlashLink(context.read<AppState>().engine));
+        EngineFlashLink(widget.engine ?? context.read<AppState>().engine));
   }
 
   @override
@@ -75,13 +80,15 @@ class _FirmwareFlashScreenState extends State<FirmwareFlashScreen> {
     await f.stage();
     if (!mounted || f.phase != FlashPhase.verified) return;
     final l = AppLocalizations.of(context);
+    final imageDetails = l?.flashConfirmBody(f.fileName ?? '', f.sha ?? '') ??
+        'The strap has the file and verified it. Nothing is installed '
+            'until you press Sure, and that cannot be undone.\n\n'
+            '${f.fileName}\nsha256 ${f.sha}';
+    final target = widget.target;
     final sure = await confirmRemove(
       context,
       title: l?.flashConfirmTitle ?? 'Install this image?',
-      body: l?.flashConfirmBody(f.fileName ?? '', f.sha ?? '') ??
-          'The strap has the file and verified it. Nothing is installed '
-              'until you press Sure, and that cannot be undone.\n\n'
-              '${f.fileName}\nsha256 ${f.sha}',
+      body: target == null ? imageDetails : '$target\n\n$imageDetails',
       remove: l?.flashConfirmSure ?? 'Sure',
       keep: l?.flashConfirmCancel ?? 'Cancel',
     );
@@ -148,7 +155,7 @@ class _FirmwareFlashScreenState extends State<FirmwareFlashScreen> {
     final l = AppLocalizations.of(c);
     // Connection, sync and battery state gate the Send button; the controller
     // does not hear about those, the app state does.
-    c.watch<AppState>();
+    if (widget.engine == null) c.watch<AppState>();
     return Scaffold(
       backgroundColor: p.bg,
       body: SafeArea(
@@ -156,10 +163,12 @@ class _FirmwareFlashScreenState extends State<FirmwareFlashScreen> {
           NavBar(l?.devicesInstallImage ?? 'Install an image'),
           Expanded(
             child: ListenableBuilder(
-              listenable: f,
+              listenable: Listenable.merge([f, widget.linkChanges]),
               builder: (c, _) => ListView(
                 padding: const EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x10),
                 children: [
+                  if (widget.target case final target?)
+                    Surface(child: Text(target)),
                   Surface(
                     child: Text(l?.flashWarning ?? _warningFallback,
                         style: F.body.copyWith(color: p.ink2, height: 1.4)),

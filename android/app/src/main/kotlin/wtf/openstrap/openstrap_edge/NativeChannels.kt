@@ -1,5 +1,6 @@
 package wtf.openstrap.openstrap_edge
 
+import android.app.Activity
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
@@ -123,24 +124,7 @@ object NativeChannels {
                     // automatically if the activity goes away, so it can never
                     // leak into a permanent wakelock.
                     "keepAwake" -> {
-                        val on = call.argument<Boolean>("on") == true
-                        val activity = CompanionBridge.currentActivity
-                        if (activity == null) {
-                            result.success(false)
-                        } else {
-                            activity.runOnUiThread {
-                                if (on) {
-                                    activity.window.addFlags(
-                                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                                    )
-                                } else {
-                                    activity.window.clearFlags(
-                                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                                    )
-                                }
-                            }
-                            result.success(true)
-                        }
+                        setScreenWake(CompanionBridge.currentActivity, call.argument<Boolean>("on") == true, result)
                     }
                     "consumeHeadlessBootPending" -> {
                         val prefs = app.getSharedPreferences(
@@ -158,25 +142,7 @@ object NativeChannels {
                 }
             }
 
-        // Native Bluetooth reads flutter_blue_plus cannot answer. The one
-        // method here backs the gen5 readiness gate: it must read the
-        // platform `BluetoothDevice.getName()` (bond/stack-backed), not the
-        // plugin's in-memory platformName cache, which is empty for a device
-        // rebuilt from its id on a cold start. See lib/ble/android_native_name.dart.
-        MethodChannel(engine.dartExecutor.binaryMessenger, BLE_NATIVE_CHANNEL)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "remoteDeviceName" -> {
-                        val mac = call.arguments as? String
-                        if (mac.isNullOrEmpty()) {
-                            result.error("bad_args", "expected the remote MAC", null)
-                        } else {
-                            remoteDeviceName(app, mac, result)
-                        }
-                    }
-                    else -> result.notImplemented()
-                }
-            }
+        registerBleName(engine, app)
 
         // OS keep-alive integrations: CompanionDeviceManager association (background
         // FGS exemption + device-presence relaunch) and the battery-optimization
@@ -377,6 +343,50 @@ object NativeChannels {
         val token = java.util.UUID.randomUUID().toString().replace("-", "")
         prefs.edit().putString(TASKER_TOKEN_KEY, token).apply()
         return token
+    }
+
+    fun registerScreenWake(engine: FlutterEngine, activity: Activity) {
+        MethodChannel(engine.dartExecutor.binaryMessenger, EDGE_TRACKING_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "keepAwake" -> setScreenWake(activity, call.argument<Boolean>("on") == true, result)
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun setScreenWake(activity: Activity?, on: Boolean, result: MethodChannel.Result) {
+        if (activity == null) {
+            result.success(false)
+            return
+        }
+        activity.runOnUiThread {
+            val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        }
+        result.success(true)
+    }
+
+    fun registerBleName(engine: FlutterEngine, app: Context) {
+        // Native Bluetooth reads flutter_blue_plus cannot answer. The one
+        // method here backs the gen5 readiness gate: it must read the
+        // platform `BluetoothDevice.getName()` (bond/stack-backed), not the
+        // plugin's in-memory platformName cache, which is empty for a device
+        // rebuilt from its id on a cold start. See lib/ble/android_native_name.dart.
+        MethodChannel(engine.dartExecutor.binaryMessenger, BLE_NATIVE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "remoteDeviceName" -> {
+                        val mac = call.arguments as? String
+                        if (mac.isNullOrEmpty()) {
+                            result.error("bad_args", "expected the remote MAC", null)
+                        } else {
+                            remoteDeviceName(app, mac, result)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     /**

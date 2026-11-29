@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 import java.io.FileInputStream
 
@@ -18,6 +19,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Keep the Android package and Dart startup on the same Flutter build option.
+val cleanroomDefines = (project.findProperty("dart-defines") as? String).orEmpty()
+    .split(",")
+    .filter { it.isNotEmpty() }
+    .map { Base64.getDecoder().decode(it).toString(Charsets.UTF_8) }
+    .filter { it.startsWith("EDGE_CLEANROOM=") }
+require(cleanroomDefines.size <= 1) { "Pass EDGE_CLEANROOM only once." }
+val cleanroom = cleanroomDefines.singleOrNull() == "EDGE_CLEANROOM=true"
+
 // Only wire up Firebase when a real, non-empty google-services.json is
 // present (see note above) — keeps a from-scratch clone buildable with zero
 // Firebase credentials, real or placeholder. `.exists()` alone isn't enough:
@@ -25,7 +35,7 @@ plugins {
 // (`base64 -d > google-services.json`), so a fork or run with that secret
 // unset/blank still produces a 0-byte file that would pass `.exists()` and
 // then fail the google-services plugin trying to parse it.
-val hasRealGoogleServicesJson = file("google-services.json").let { it.exists() && it.length() > 0 }
+val hasRealGoogleServicesJson = !cleanroom && file("google-services.json").let { it.exists() && it.length() > 0 }
 if (hasRealGoogleServicesJson) {
     apply(plugin = "com.google.gms.google-services")
     apply(plugin = "com.google.firebase.firebase-perf")
@@ -98,10 +108,19 @@ android {
 
     val forkDevRelease = project.findProperty("forkDevRelease") == "true"
     sourceSets {
-        getByName("debug").res.srcDir("src/devBranding/res")
-        getByName("profile").res.srcDir("src/devBranding/res")
-        if (forkDevRelease) {
-            getByName("release").res.srcDir("src/devBranding/res")
+        if (cleanroom) {
+            getByName("main") {
+                manifest.srcFile("src/cleanroom/AndroidManifest.xml")
+                java.srcDir("src/cleanroom/kotlin")
+                res.srcDir("src/cleanroom/res")
+            }
+            getByName("profile").manifest.srcFile("src/cleanroom/profile/AndroidManifest.xml")
+        } else {
+            getByName("debug").res.srcDir("src/devBranding/res")
+            getByName("profile").res.srcDir("src/devBranding/res")
+            if (forkDevRelease) {
+                getByName("release").res.srcDir("src/devBranding/res")
+            }
         }
     }
 
@@ -124,6 +143,11 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
             manifestPlaceholders["appLabel"] = ":Edge"
+            if (cleanroom) {
+                isDebuggable = false
+                isMinifyEnabled = true
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            }
         }
         release {
             // Fork builds (`-PforkDevRelease=true`, set by the fork's release
@@ -160,6 +184,15 @@ android {
             }
         }
     }
+
+    if (cleanroom) {
+        buildTypes.configureEach {
+            applicationIdSuffix = ".cleanroom"
+            versionNameSuffix = "-cleanroom"
+            manifestPlaceholders["appLabel"] = "Edge Cleanroom"
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
 }
 
 // Match plugin/native-asset packaging to Flutter's AOT targets. The artifact
@@ -176,6 +209,17 @@ for (buildType in listOf("release", "profile")) {
     android.buildTypes.getByName(buildType).ndk {
         abiFilters.clear()
         abiFilters.addAll(flutterTargetAbis)
+    }
+}
+
+if (cleanroom) {
+    // Flutter copies the app's profile flags into missing plugin build types.
+    // Shrink together at app level to avoid independently obfuscated names colliding.
+    rootProject.subprojects {
+        plugins.withId("com.android.library") {
+            extensions.getByType<com.android.build.api.dsl.LibraryExtension>()
+                .buildTypes.maybeCreate("profile").isMinifyEnabled = false
+        }
     }
 }
 
