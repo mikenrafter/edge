@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#020D1C</color>
+    <color name="ic_launcher_background">#1E2A27</color>
     <!-- The window behind the app while the process starts and while Flutter
          draws its first frame. Dark for EVERY user, light-mode included: the
          first paint must not flash a light frame at a dark-adapted eye
