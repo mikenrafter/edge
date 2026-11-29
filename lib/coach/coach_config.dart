@@ -73,8 +73,8 @@ String? coachApiKeyToSave({
 
 /// True when [url]'s host is one that wants no API key and, once configured,
 /// gets the user-adjustable request timeout instead of the fixed cloud one —
-/// every [isPrivateCoachHost] host, plus the 100.64.0.0/10 shared address
-/// space (RFC 6598), which is where Tailscale hands out its node addresses —
+/// every [isPrivateCoachHost] host, plus the RFC 6598 shared address
+/// space, which is where Tailscale hands out its node addresses —
 /// an Ollama reached over a tailnet was classified as cloud, needed a key it
 /// never has, and Save left the coach unconfigured. Shared by
 /// [CoachConfig.isLocalEndpoint] and the coach setup screen so a LAN-hosted
@@ -93,7 +93,7 @@ bool isLocalCoachHost(String url) {
 
 /// The stricter half of [isLocalCoachHost]: loopback, the Android emulator's
 /// host alias, `.local` mDNS names, and the three private IPv4 ranges — NOT
-/// the 100.64.0.0/10 shared space. That range is carrier-grade NAT before it
+/// the RFC 6598 shared space. That range is carrier-grade NAT before it
 /// is Tailscale, so an address in it says nothing about whose machine is on
 /// the other end; it may skip the key requirement, but never the consent
 /// prompt before health data is sent (see [CoachConfig.isPrivateEndpoint]).
@@ -112,7 +112,7 @@ bool isPrivateCoachHost(String url) {
 /// The first two octets of [url]'s host when it is a dotted IPv4 literal.
 (int, int)? _ipv4LeadingOctets(String url) {
   final h = Uri.tryParse(url)?.host ?? '';
-  // parseIPv4Address checks every octet is 0-255: `100.64.0.999` is a
+  // parseIPv4Address checks every octet is 0-255: `192.0.2.999` is a
   // registered name to Uri, not an address in any range.
   try {
     final o = Uri.parseIPv4Address(h);
