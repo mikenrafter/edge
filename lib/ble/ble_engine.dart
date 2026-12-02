@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:flutter_blue_plus_platform_interface/flutter_blue_plus_platform_interface.dart'
+    show BmBondStateEnum, BmBondStateRequest, BmCreateBondRequest, FlutterBluePlusPlatform;
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 import '../data/db.dart';
 import '../data/models.dart';
@@ -628,8 +630,9 @@ class _DiscoveredBand {
 /// sequence itself lives in [BleEngine._connectGen5Official], so injecting a
 /// recorder here tests the REAL order rather than a parallel one.
 abstract class GattBootstrapOps {
-  /// Whether the explicit bond step applies. Android bonds explicitly; iOS
-  /// bonds implicitly on the first encrypted operation, as in the legacy flow.
+  /// Whether the explicit bond step applies. Android and Linux (BlueZ) bond
+  /// explicitly; iOS bonds implicitly on the first encrypted operation, as in
+  /// the legacy flow.
   bool get bondingApplies;
 
   /// Ask for LE 2M PHY. Throws when the request fails — logged, non-fatal.
@@ -670,7 +673,7 @@ class _FbpGattOps implements GattBootstrapOps {
   _FbpGattOps(this._engine, this._device, this._session);
 
   @override
-  bool get bondingApplies => Platform.isAndroid;
+  bool get bondingApplies => Platform.isAndroid || Platform.isLinux;
 
   @override
   Future<void> preferLe2mPhy() async {
@@ -701,15 +704,33 @@ class _FbpGattOps implements GattBootstrapOps {
   Future<int> requestMtu(int mtu) => _device.requestMtu(mtu);
 
   @override
-  Future<bool> isBonded() async =>
-      // `bondState` emits an initial value, but that first emission awaits the
-      // platform's `getBondState` when nothing is cached, so this await can
-      // hang. The BOUND lives at the call site in `_connectGen5Official` —
-      // the seam, where a test can drive a read that never answers.
-      await _device.bondState.first == BluetoothBondState.bonded;
+  Future<bool> isBonded() async {
+    // flutter_blue_plus marks bondState and createBond android-only, but its
+    // BlueZ backend implements both (Device.Paired / Device.Pair()); Linux
+    // calls the platform directly.
+    if (Platform.isLinux) {
+      final r = await FlutterBluePlusPlatform.instance.getBondState(
+        BmBondStateRequest(remoteId: _device.remoteId),
+      );
+      return r.bondState == BmBondStateEnum.bonded;
+    }
+    // `bondState` emits an initial value, but that first emission awaits the
+    // platform's `getBondState` when nothing is cached, so this await can
+    // hang. The BOUND lives at the call site in `_connectGen5Official` —
+    // the seam, where a test can drive a read that never answers.
+    return await _device.bondState.first == BluetoothBondState.bonded;
+  }
 
   @override
-  Future<void> createBond() => _device.createBond();
+  Future<void> createBond() async {
+    if (Platform.isLinux) {
+      await FlutterBluePlusPlatform.instance.createBond(
+        BmCreateBondRequest(remoteId: _device.remoteId, pin: null),
+      );
+      return;
+    }
+    await _device.createBond();
+  }
 
   @override
   Future<void> subscribe(String role) {

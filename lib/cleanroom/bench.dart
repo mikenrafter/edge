@@ -491,7 +491,9 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
   });
 
   Future<void> _connect(_Candidate candidate) => _run(() async {
-    final nativeName = await AndroidNativeName.of(candidate.id);
+    final nativeName = Platform.isAndroid
+        ? await AndroidNativeName.of(candidate.id)
+        : null;
     if (!mounted) return;
     if (nativeName != null && nativeName.trim().isNotEmpty) {
       candidate.names.add(nativeName);
