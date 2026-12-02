@@ -80,6 +80,26 @@
             '';
           };
         in {
+          # Linux desktop only (`nix develop .#desktop`): no Android SDK download.
+          # GTK3 + clang/cmake/ninja/pkg-config for the runner; libsecret and
+          # jsoncpp for flutter_secure_storage_linux.
+          desktop = pkgs.mkShell {
+            packages = [
+              flutter
+              pkgs.clang
+              pkgs.cmake
+              pkgs.ninja
+              pkgs.pkg-config
+              pkgs.gtk3
+              pkgs.libsecret
+              pkgs.jsoncpp
+              pkgs.gnumake
+            ];
+            shellHook = ''
+              export FLUTTER_ROOT="${flutter}"
+              export CC=clang CXX=clang++
+            '';
+          };
           default = pkgs.mkShell {
             # platform-tools is already inside androidSdk. A second android-tools
             # package puts a different adb on PATH and confuses Flutter Doctor.
