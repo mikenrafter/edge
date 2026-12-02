@@ -37,7 +37,10 @@ const _kStartupInitTimeout = Duration(seconds: 6);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (const bool.fromEnvironment('EDGE_CLEANROOM') && Platform.isAndroid) {
+  // Linux desktop ships only the Cleanroom bench: the full app's background
+  // sync, widgets, notifications and Firebase have no desktop implementation.
+  if (Platform.isLinux ||
+      (const bool.fromEnvironment('EDGE_CLEANROOM') && Platform.isAndroid)) {
     runApp(const CleanroomApp());
     return;
   }

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart' show EventId;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ble/android_native_name.dart';
@@ -541,8 +543,8 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
     }
   });
 
-  Future<void> _saveLog() => _run(() async {
-    final saved = await saveLogFile(
+  Future<void> _saveLog() => _run(
+    () => _saveText(
       logFileName('cleanroom', DateTime.now()),
       [
         'Band: ${_target?.name ?? '—'}',
@@ -552,9 +554,26 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
         'Battery: ${_battery ?? '—'}',
         ..._log,
       ].join('\n'),
+      'Could not save the log file.',
+    ),
+  );
+
+  // Linux has no share sheet: the file goes to Downloads and the path is shown.
+  Future<void> _saveText(String name, String text, String failure) async {
+    String? savedTo;
+    final desktop = Platform.isLinux;
+    final saved = await saveLogFile(
+      name,
+      text,
+      dir: desktop ? await getDownloadsDirectory() : null,
+      share: desktop ? (path) async => savedTo = path : null,
     );
-    if (!saved) _status = 'Could not save the log file.';
-  });
+    if (!saved) {
+      _status = failure;
+    } else if (savedTo case final path?) {
+      _status = 'Saved to $path';
+    }
+  }
 
   String? get _battery {
     final battery = _engine.flashBatteryPct;
@@ -565,11 +584,11 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
     final report = _report;
     if (report == null) return;
     final now = DateTime.now();
-    final saved = await saveLogFile(
+    await _saveText(
       logFileName('cleanroom-session', now),
       report.format(now, liveHeartRate: _liveHeartRate),
+      'Could not export the session report.',
     );
-    if (!saved) _status = 'Could not export the session report.';
   });
 
   Future<void> _openFlash(_Candidate target) => _run(() async {
@@ -621,20 +640,26 @@ class _BenchState extends State<_Bench> with WidgetsBindingObserver {
         ],
       ),
     ),
-    body: ListView(
-      key: PageStorageKey(_tab),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-      children: [
-        if (_busy) const LinearProgressIndicator(),
-        if (_status case final status?)
-          Padding(padding: const EdgeInsets.all(8), child: Text(status)),
-        ...switch (_tab) {
-          _Tab.home => _home(),
-          _Tab.health => _health(),
-          _Tab.raw => _rawSignals(),
-          _Tab.settings => _settings(),
-        },
-      ],
+    // Phone-width column, centred, so a wide desktop window does not stretch it.
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          key: PageStorageKey(_tab),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+            if (_status case final status?)
+              Padding(padding: const EdgeInsets.all(8), child: Text(status)),
+            ...switch (_tab) {
+              _Tab.home => _home(),
+              _Tab.health => _health(),
+              _Tab.raw => _rawSignals(),
+              _Tab.settings => _settings(),
+            },
+          ],
+        ),
+      ),
     ),
     bottomNavigationBar: NavigationBar(
       selectedIndex: _tab.index,
