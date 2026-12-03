@@ -26,7 +26,7 @@ import 'support/bundled_fonts.dart';
 
 final _on = Platform.environment['RING_SURVEY'] == '1';
 final _variant = Platform.environment['RING_VARIANT'] ?? 'x';
-const _shots = '/home/mini/Documents/repos/edge.research/shots/ring-captions';
+const _shots = '../edge.research/shots/ring-captions';
 
 final _evening = DateTime(2026, 10, 8, 22, 0);
 const _schedule = ExpectedSleepSchedule(onsetMinute: 1380, wakeMinute: 420);

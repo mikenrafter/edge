@@ -16,7 +16,7 @@ import 'package:sqflite_common/sqflite_logger.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
 
-const _defaultSrc = '/home/mini/Documents/repos/edge.research/data/'
+const _defaultSrc = '../edge.research/data/'
     'openstrap_export_1791234499279.db';
 
 Iterable<String> _sqlOf(Object? args) sync* {

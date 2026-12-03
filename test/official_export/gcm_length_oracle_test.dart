@@ -15,7 +15,7 @@ import 'package:pointycastle/export.dart';
 
 /// The recorded oracle: SHA-256 of header + ciphertext + tag that pointycastle
 /// writes for [oracleBytes] of [oraclePlain] under [oracleKey]/[oracleNonce]/[oracleHeader]
-/// (recorded 2026-11-21 on Boat, 390 s wall including the compile).
+/// (recorded 2026-11-21 on the remote sandbox, 390 s wall including the compile).
 const oracleBytes = 537000123;
 const oracleSha256 = 'e80f1467cc408c3797d023c7e39a1bed69506b5dfd65273d6106bb6108f6892e';
 

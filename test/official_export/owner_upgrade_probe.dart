@@ -1,10 +1,10 @@
 // Upgrades a DISPOSABLE COPY of the owner's uploaded database through the fork's
 // real migrations and open repair, then builds the two candidate files the
 // receiver probe imports. Copied to owner_upgrade_test.dart by
-// harness/run_owner_harness.sh and run ONLY on a Boat sandbox I own.
+// harness/run_owner_harness.sh and run ONLY on a remote sandbox I own.
 //
 // The original is hashed before and after and never opened for writing: only the
-// copy is. The owner's data stays on Boat and the owner's machine.
+// copy is. The owner's data stays on the remote sandbox and the owner's machine.
 //
 // Env: OWNER_ORIGINAL (path), OWNER_WORK (dir for the copy and candidates),
 //      OFFICIAL_PROBE_OUT (report directory).

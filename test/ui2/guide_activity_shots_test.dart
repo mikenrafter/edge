@@ -1,4 +1,4 @@
-// Opt-in review artifacts, not pixel goldens. Run on Boat with GUIDE_SHOTS_DIR
+// Opt-in review artifacts, not pixel goldens. Run on the remote sandbox with GUIDE_SHOTS_DIR
 // set to an output directory. No app code or stored wearer data is changed.
 import '../support/live_guide_focus.dart';
 import 'dart:convert';

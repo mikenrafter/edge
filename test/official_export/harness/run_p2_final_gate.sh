@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Serial final gate, on the owned Boat worktree. The base lib archive and frozen
+# Serial final gate, on the owned remote sandbox worktree. The base lib archive and frozen
 # selection are supplied by the local caller; no owner files are used here.
 source "$(dirname "$0")/common.sh"
 export TZ=UTC0 TZDIR=/usr/share/zoneinfo

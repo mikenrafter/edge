@@ -19,7 +19,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-const _defaultSrc = '/home/mini/Documents/repos/edge.research/data/'
+const _defaultSrc = '../edge.research/data/'
     'openstrap_export_1791234499279.db';
 
 class _CapturePerf extends DerivePerf {

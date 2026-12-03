@@ -3,7 +3,7 @@
 // database it opens, including the private target file. The final payload
 // check counted that row as fork data in a dropped table and refused the file
 // after the whole mapping: "unverified payload: [droppedTableHasRows:
-// android_metadata]". Desktop SQLite never adds the table, so Boat runs passed.
+// android_metadata]". Desktop SQLite never adds the table, so remote sandbox runs passed.
 // catches: refusing the platform's own locale table; letting a real dropped
 // table's rows through with it.
 import 'dart:io';

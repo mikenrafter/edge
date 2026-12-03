@@ -1,5 +1,5 @@
 // RED tests for the owner-approved haptics page reorganisation (2026-10-08;
-// /home/mini/Documents/repos/edge.research/plan-remaining-babeltele.md,
+// ../edge.research/plan-remaining-babeltele.md,
 // "OWNER ANSWERS" Q1). Numbers in the group names are the owner's answers:
 //   1 slot rows: mini staff + per-slot preview
 //   2 presets live in their section's accordion, not on the Patterns tab

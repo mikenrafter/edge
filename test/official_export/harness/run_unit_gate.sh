@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The P1 unit gate: the profile/cursor/requirements tests plus test/guards.
-# Run through boat-run. Reports the RESULT line of flutter test itself.
+# Run through the remote sandbox runner. Reports the RESULT line of flutter test itself.
 source "$(dirname "$0")/common.sh"
 cd "$FORK_ROOT"
 flutter gen-l10n >/dev/null

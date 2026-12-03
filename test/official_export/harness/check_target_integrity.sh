@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # WHY: a warm target or pub-get lock rewrite must never weaken receiver evidence.
-# Run only on the owned Boat sandbox. The temporary shim simulates pub get drift.
+# Run only on the owned remote sandbox. The temporary shim simulates pub get drift.
 source "$(dirname "$0")/common.sh"
 shim=$(mktemp -d)
 cleanup() { rm -rf "$shim"; }

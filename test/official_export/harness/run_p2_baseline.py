@@ -2,7 +2,7 @@
 """Reproduce selected-gate failures against the frozen base lib, restoring finally.
 
 build/official_probe/base-lib.tar must match P2_BASELINE_REF (the pre-P2 HEAD).
-This runs only after the selected gate, on the idle owned Boat worktree.
+This runs only after the selected gate, on the idle owned remote sandbox worktree.
 """
 import hashlib, json, os, pathlib, subprocess, tarfile
 

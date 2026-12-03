@@ -1,8 +1,8 @@
 #!/usr/bin/env python3 -I
-"""Run a P1 harness on Boat, recording the local fork identity before sync.
+"""Run a P1 harness on the remote sandbox, recording the local fork identity before sync.
 
-Usage: python3 -I test/official_export/harness/run_on_boat.py \
-  --sandbox bx_... --logs /path/to/evidence -- bash test/official_export/harness/run_gate.sh
+Usage: python3 -I test/official_export/harness/run_remote.py \
+  --sandbox SANDBOX_ID --logs /path/to/evidence -- bash test/official_export/harness/run_gate.sh
 """
 import argparse
 import json
@@ -33,11 +33,11 @@ identity = {
 remote = 'export ' + ' '.join(k + '=' + shlex.quote(v) for k, v in identity.items())
 remote += '; printf "%s\\n" ' + shlex.quote(json.dumps(identity))
 remote += '; ' + shlex.join(command)
-runner = root.parent.parent / 'edge.research/bin/boat-run'
-# Main-checkout and sibling-worktree layouts both share the research helper.
-if not runner.exists():
-    runner = root.parent / 'edge.research/bin/boat-run'
-env = dict(os.environ, BOAT_RUN_LOGS=args.logs)
+# The remote sandbox runner is local configuration, not part of the repo.
+runner = os.environ.get('EDGE_REMOTE_RUNNER')
+if not runner:
+    parser.error('set EDGE_REMOTE_RUNNER to the remote sandbox runner command')
+env = dict(os.environ, REMOTE_RUN_LOGS=args.logs)
 raise SystemExit(subprocess.call([
     str(runner), '--sandbox', args.sandbox, '--name', args.name,
     *(['--shell',args.shell] if args.shell else []), str(root), '--', remote,

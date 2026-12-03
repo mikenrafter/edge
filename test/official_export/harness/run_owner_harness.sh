@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Owner-DB proof harness (Boat only). Upgrades a DISPOSABLE COPY of the owner's
+# Owner-DB proof harness (remote sandbox only). Upgrades a DISPOSABLE COPY of the owner's
 # schema-89 database to the current fork schema, maps a verified policy file,
 # then exercises unchanged v0.12.2 fresh/populated receivers. Samples disk use
 # every 2 s. All owner-derived files stay in this run's build/owner-p2 directory.
 source "$(dirname "$0")/common.sh"
 export TZ='MST7MDT,M3.2.0,M11.1.0'
 export TZDIR=/usr/share/zoneinfo
-case "$FORK_ROOT" in /home/user/runs/*) ;; *) echo 'owner proof is Boat-only' >&2; exit 2 ;; esac
+case "$FORK_ROOT" in /home/user/runs/*) ;; *) echo 'owner proof is remote-sandbox-only' >&2; exit 2 ;; esac
 export OWNER_ROOT="$FORK_ROOT/build/owner-p2"
 export OWNER_ORIGINAL="$OWNER_ROOT/original.db"
 export OWNER_WORK="$OWNER_ROOT/work"

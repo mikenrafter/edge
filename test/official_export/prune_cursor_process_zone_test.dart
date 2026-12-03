@@ -4,7 +4,7 @@
 // WHY: prune_cursor_test.dart proves the rule with a zone-database calendar; the
 // exporter will run with the device's process zone, so the real wrapper must agree
 // with the same independent literals when the process zone is moved. The host
-// may lack tzdata (Boat's did not apply `TZ=America/Denver`), so the zones are
+// may lack tzdata (the remote sandbox's did not apply `TZ=America/Denver`), so the zones are
 // POSIX rule strings, which need no database: Denver is `MST7MDT,M3.2.0,M11.1.0`
 // (DST from the second Sunday of March to the first Sunday of November, the same
 // rule as the independent literals below for 2026). CLAIM(official-export-prune-edge).

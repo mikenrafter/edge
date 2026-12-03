@@ -1,5 +1,5 @@
 #!/usr/bin/env python3 -I
-"""Focused mutation checks for P1 (run through boat-run). Each mutation edits one
+"""Focused mutation checks for P1 (run through the remote sandbox runner). Each mutation edits one
 source file, runs the tests that must notice it, and REQUIRES a failing test.
 Every file is restored in `finally`, even when a run is interrupted.
 Usage: python3 -I run_mutations.py [unit|receiver|harness|layout]"""

@@ -1,4 +1,4 @@
-# Sourced by the harness scripts. Run them only through boat-run (a Boat sandbox):
+# Sourced by the harness scripts. Run them only through the remote sandbox runner:
 # the owner's database and the tagged package never live on this host.
 # NO INSTALLS: these scripts only compile and run tests against the tagged source.
 set -eo pipefail
@@ -10,7 +10,7 @@ export FORK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 export OUT_DIR="$FORK_ROOT/build/official_probe"
 mkdir -p "$OUT_DIR"
 
-# boat-run syncs source without .git. Its caller supplies the local identity.
+# The remote runner syncs source without .git. Its caller supplies the local identity.
 if git -C "$FORK_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   export OFFICIAL_FORK_HEAD="$(git -C "$FORK_ROOT" rev-parse HEAD)"
   export OFFICIAL_FORK_STATUS="$(git -C "$FORK_ROOT" status --porcelain)"

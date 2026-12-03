@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Final mapper/per-phase proof on the owner's disposable database, Boat only.
+# Final mapper/per-phase proof on the owner's disposable database, remote sandbox only.
 source "$(dirname "$0")/common.sh"
 case "$FORK_ROOT" in /home/user/runs/*) ;; *) exit 2 ;; esac
 export TZ='MST7MDT,M3.2.0,M11.1.0' TZDIR=/usr/share/zoneinfo
