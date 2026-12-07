@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Band firmware after connecting</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--foreground, #eef3f8); font: 14px/1.45 var(--font-sans, system-ui, sans-serif); }
+  main { max-width: 800px; margin: auto; padding-bottom: 6rem; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 24px; letter-spacing: -.035em; }
+  .intro { margin-top: 4px; color: var(--muted-foreground, #9cabbc); max-width: 53ch; }
+  .controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin: 17px 0 12px; }
+  .jump { display: flex; flex-wrap: wrap; gap: 5px; }
+  button, select { min-height: 36px; padding: 5px 10px; font: inherit; color: inherit; border: 1px solid var(--border, #364357); border-radius: 8px; background: var(--card, #1a222e); cursor: pointer; }
+  option { color: var(--foreground, #eef3f8); background: var(--card, #1a222e); }
+  button:hover { border-color: var(--primary, #7399eb); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--ring, #83aaf6); outline-offset: 2px; }
+  .picker { display: flex; align-items: center; gap: 7px; color: var(--muted-foreground, #9cabbc); }
+  .picker select { color: var(--foreground, #eef3f8); }
+  .compare {
+    display: grid; grid-auto-flow: column; grid-auto-columns: min(100%, 348px);
+    gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px;
+  }
+  article { display: flex; flex-direction: column; min-width: 0; scroll-snap-align: start; }
+  article > h2 { font-size: 15px; font-weight: 700; }
+  .caption { font-size: 13px; color: var(--muted-foreground, #9cabbc); margin: 3px 0 10px; min-height: 2.9em; }
+  .phone {
+    --bg: #0b1017; --card-app: #151c26; --tile: #1d2632; --line: #232d3b;
+    --ink: #f1f5f9; --secondary-ink: #94a3b8; --orange: #fb923c; --green: #4ade80;
+    flex: 1; overflow: hidden; color: var(--ink); border-radius: 17px;
+    border: 1px solid #354255; background: var(--bg);
+    font: 15px/1.45 -apple-system, 'Segoe UI', system-ui, sans-serif;
+  }
+  .navbar { height: 54px; display: flex; align-items: center; gap: 12px; padding-inline: 16px; }
+  .back { display: inline-block; width: 9px; height: 9px; border: solid var(--ink); border-width: 0 0 2px 2px; transform: rotate(45deg); margin-inline: 4px; }
+  .screen-name { font-size: 17px; font-weight: 650; }
+  .content { display: grid; gap: 10px; padding: 0 14px 18px; }
+  .section-name { color: var(--secondary-ink); font-size: 11px; font-weight: 600; letter-spacing: .05em; }
+  .surface { background: var(--card-app); border: 1px solid var(--line); border-radius: 14px; }
+  .source { display: flex; gap: 12px; align-items: center; padding: 12px; }
+  .device-icon { background: var(--tile); color: var(--secondary-ink); border-radius: 12px; width: 47px; height: 47px; display: grid; flex: none; place-items: center; }
+  .watch { display: block; position: relative; height: 17px; width: 15px; border: 1.6px solid currentColor; border-radius: 4px; }
+  .watch::before, .watch::after { content: ''; position: absolute; width: 7px; height: 4px; left: 2.5px; border: 1.5px solid currentColor; }
+  .watch::before { bottom: 100%; border-radius: 2px 2px 0 0; border-bottom: 0; }
+  .watch::after { top: 100%; border-radius: 0 0 2px 2px; border-top: 0; }
+  .source-body { flex: 1; min-width: 0; }
+  .source-name { font-weight: 650; }
+  .status { color: var(--green); font-size: 12px; }
+  .dot { display: inline-block; height: 6px; width: 6px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 2px; }
+  .battery { color: var(--secondary-ink); margin-left: 9px; }
+  .chevron { width: 7px; height: 7px; border: solid var(--secondary-ink); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); margin-right: 4px; }
+  .warning { display: grid; gap: 10px; padding: 14px; border-radius: 14px; border: 2px solid var(--orange); background: #281f1b; }
+  .warning-title { display: flex; align-items: flex-start; gap: 9px; font-weight: 700; line-height: 1.35; }
+  .triangle { flex: none; color: var(--orange); font-size: 22px; line-height: 1; }
+  .warning-action { font-size: 14px; }
+  .warning-details { color: #b8c0cc; font-size: 13px; line-height: 1.4; }
+  .warning-details b { font-weight: 650; }
+  .firmware { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--ink); }
+  .firmware-label { color: #bbc5d3; }
+  .firmware-value { font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .firmware-in-warning { border-top: 1px solid #744622; padding-top: 9px; font-size: 14px; }
+  .firmware-in-source { padding-top: 5px; margin-top: 5px; border-top: 1px solid var(--line); font-size: 12px; }
+  .details-header { display: grid; justify-items: center; text-align: center; padding: 0 0 4px; }
+  .details-header .device-icon { height: 68px; width: 68px; border-radius: 18px; margin-bottom: 8px; }
+  .details-header .watch { transform: scale(1.35); }
+  .details-header h3 { font-size: 22px; line-height: 1.25; margin: 0 0 3px; letter-spacing: -.015em; }
+  .detail-row { padding: 9px 12px; }
+  .detail-row + .detail-row { border-top: 1px solid var(--line); }
+  @media (min-width: 740px) { .compare { grid-auto-columns: 1fr; } }
+</style>
+
+<main>
+  <h1>Band firmware after connecting</h1>
+  <p class="intro">The warning on My sources and the battery section in band details show the current band’s version.</p>
+
+  <div class="controls">
+    <nav class="jump" aria-label="Jump to a variant">
+      <button type="button" data-jump="a">A · Warning</button>
+      <button type="button" data-jump="c">C · Band details</button>
+    </nav>
+    <label class="picker">Example reading
+      <select id="reading">
+        <option value="listed">50.43.2.0</option>
+        <option value="unlisted">50.42.0.0</option>
+        <option value="unavailable">Firmware unavailable</option>
+      </select>
+    </label>
+  </div>
+
+  <section class="compare" aria-label="Firmware placement variants">
+    <article id="a">
+      <h2>My sources</h2>
+      <p class="caption">On My sources, the band’s version sits directly above the reported versions.</p>
+      <div class="phone">
+        <div class="navbar"><span class="back" aria-hidden="true"></span><span class="screen-name">My sources</span></div>
+        <div class="content">
+          <span class="section-name">LIVE</span>
+          <div data-source></div>
+          <div data-warning="with-firmware"></div>
+        </div>
+      </div>
+    </article>
+
+    <article id="c">
+      <h2>Band details</h2>
+      <p class="caption">Tap the band in My sources to find firmware alongside battery.</p>
+      <div class="phone">
+        <div class="navbar"><span class="back" aria-hidden="true"></span></div>
+        <div class="content">
+          <header class="details-header">
+            <span class="device-icon" aria-hidden="true"><span class="watch"></span></span>
+            <h3>WHOOP MG</h3>
+            <div class="status">Connected</div>
+          </header>
+          <div class="surface">
+            <div class="detail-row firmware"><span class="firmware-label">Battery</span><span class="firmware-value">78%</span></div>
+            <div class="detail-row" data-firmware-row></div>
+          </div>
+        </div>
+      </div>
+    </article>
+  </section>
+</main>
+
+<template id="firmware-template">
+  <div class="firmware">
+    <span class="firmware-label">Band firmware</span>
+    <span class="firmware-value" data-firmware-value aria-live="polite"></span>
+  </div>
+</template>
+
+<template id="source-template">
+  <div class="source surface">
+    <span class="device-icon" aria-hidden="true"><span class="watch"></span></span>
+    <div class="source-body">
+      <div class="source-name">WHOOP MG</div>
+      <div class="status"><span class="dot" aria-hidden="true"></span>Connected<span class="battery">78%</span></div>
+    </div>
+    <span class="chevron" aria-hidden="true"></span>
+  </div>
+</template>
+
+<template id="warning-template">
+  <aside class="warning">
+    <div class="warning-title"><span class="triangle" aria-hidden="true">⚠︎</span><span>WHOOP users: do not reconnect to the WHOOP app</span></div>
+    <p class="warning-action">If you use OpenStrap or another open-source app, or plan to switch to one later, do not connect your band to the official WHOOP app again. It can install firmware updates automatically. Uninstall or disable the WHOOP app to prevent it from updating your band.</p>
+    <p class="warning-details">Reports on WHOOP 5.0 / MG firmware <b>50.43.1.0</b> and <b>50.43.2.0</b> describe blocked data access. Bluetooth may still connect. OpenStrap cannot issue the WHOOP-signed membership token needed to unlock affected bands. We are working on a solution, but no fix is available yet.</p>
+  </aside>
+</template>
+
+<script>
+  function clone(id) {
+    return document.getElementById(id).content.firstElementChild.cloneNode(true);
+  }
+
+  function firmwareRow(style) {
+    const row = clone('firmware-template');
+    if (style) row.classList.add(style);
+    return row;
+  }
+
+  for (const slot of document.querySelectorAll('[data-source]')) {
+    const source = clone('source-template');
+    if (slot.dataset.source === 'with-firmware') {
+      source.querySelector('.source-body').append(firmwareRow('firmware-in-source'));
+    }
+    slot.replaceWith(source);
+  }
+
+  for (const slot of document.querySelectorAll('[data-warning]')) {
+    const warning = clone('warning-template');
+    if (slot.dataset.warning === 'with-firmware') {
+      warning.querySelector('.warning-details').before(firmwareRow('firmware-in-warning'));
+    }
+    slot.replaceWith(warning);
+  }
+
+  document.querySelector('[data-firmware-row]').append(firmwareRow());
+
+  const reading = document.getElementById('reading');
+  const readings = {
+    listed: '50.43.2.0',
+    unlisted: '50.42.0.0',
+    unavailable: 'Unavailable'
+  };
+
+  function updateReadings() {
+    for (const value of document.querySelectorAll('[data-firmware-value]')) {
+      value.textContent = readings[reading.value];
+    }
+  }
+
+  reading.addEventListener('change', updateReadings);
+  updateReadings();
+
+  for (const button of document.querySelectorAll('[data-jump]')) {
+    button.addEventListener('click', () => {
+      const item = document.getElementById(button.dataset.jump);
+      item.parentElement.scrollTo({left: item.offsetLeft - item.parentElement.offsetLeft});
+    });
+  }
+</script>
+</html>
