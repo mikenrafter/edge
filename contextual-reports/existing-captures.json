@@ -1,0 +1,609 @@
+{
+  "head": "9fd1da60401d56fc663ff623dac3bfa139749e60",
+  "version": "0.14.0+86",
+  "method": "Flutter test production widgets, bundled fonts, RepaintBoundary outside MaterialApp and Navigator; actual HelpReportFooter taps; no phone or native OS capture",
+  "theme": "buildTheme(Brightness.dark)",
+  "debugBanner": false,
+  "locale": "en",
+  "textScale": 1,
+  "fixtures": {
+    "sharedPreferences": {},
+    "settings": "section:null, healthStore:Health Connect, pubspec version, remaining constructor defaults; listed callbacks are noops",
+    "help": "HelpScreen() default complete kGuideCatalogue, unknown band, no topic filter",
+    "doubleTap": {
+      "chosen": "none",
+      "supported": [
+        "none",
+        "mediaPlayPause",
+        "mediaNext",
+        "mediaPrev",
+        "volumeUp",
+        "volumeDown",
+        "ringPhone",
+        "torch",
+        "markMoment",
+        "workoutToggle",
+        "logWater",
+        "broadcastToTasker"
+      ],
+      "onPick": "noop"
+    },
+    "reports": "unchanged main ReportIssueScreen defaults; blank fields, database switches off, no screenshot, no submission"
+  },
+  "captures": [
+    {
+      "file": "existing-settings-top.png",
+      "screen": "Settings",
+      "state": "initial production entry",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Settings",
+        "The band",
+        "Alarm",
+        "Buzzes on your wrist, on the band’s own clock",
+        "Bedtime guard",
+        "Buzzes if your heart rate stays 15 to 44 bpm over resting for 10 minutes, any time in the 3 hours after your usual bedtime. Not during workouts. Heart rate only. Needs the app running and the band connected. At most two alerts a night.",
+        "Off",
+        "HR zone alert",
+        "Buzz when your heart rate crosses into or out of the target zone during a live workout",
+        "Double-tap",
+        "What a double-tap on the band does",
+        "HR broadcast",
+        "Broadcast live heart rate over standard Bluetooth to gym equipment and fitness apps",
+        "Off",
+        "Heart rate alert",
+        "Notify when your heart rate is at or above a target while you are not in a workout. Only works while a heart rate sensor is connected and the app is running. A reminder you set, not a medical alert.",
+        "Off",
+        "App",
+        "Language",
+        "System default",
+        "Voice cues",
+        "Spoken rest and finish prompts in workouts",
+        "Connected apps",
+        "AI coach, intervals.icu, weather, calendar, Hue",
+        "Manage notifications",
+        "What may interrupt you, quiet hours, and off switches for all of them",
+        "Experimental sleep staging (HMM)",
+        "Research algorithm, not a medical device. Off by default.",
+        "Units",
+        "Metric",
+        "Appearance",
+        "System",
+        "Vitals only",
+        "Only shows vitals and hides scores. Scores are still calculated and saved",
+        "Off",
+        "Time format",
+        "System",
+        "Cycle tracking",
+        "Adds Cycle to Health. Off hides it and keeps everything already logged",
+        "Map on workouts",
+        "Off shows only where the workout started",
+        "Live map",
+        "Street map under your route during a workout with GPS. Asks CARTO for the tiles covering the map view. Off, the route draws on its own",
+        "On",
+        "Day rolls over at",
+        "Habits, journal entries and your daily check-in count as the previous day until this time. Strain, sleep and recovery still follow the calendar day. Water, caffeine and alcohol follow the calendar day",
+        "Midnight",
+        "Auto-pause",
+        "Pauses a GPS run, walk or ride when you stop and resumes once you are moving fast enough again",
+        "Off"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 6482.0
+        }
+      ],
+      "sha256": "938fad4330236856e45a35a277b9df2e677ef4d529c2230dee61bf0d6a5abb0b"
+    },
+    {
+      "file": "existing-settings-footer.png",
+      "screen": "Settings",
+      "state": "bottom of actual full entry with surrounding context",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Settings",
+        "Privacy",
+        "Crash reports",
+        "Crash reports and usage counts, tied to a random install ID. No health data",
+        "Report an issue",
+        "Sends what you choose to the maintainers; your data is encrypted, the report details are not",
+        "Look barcodes up online",
+        "Sends a scanned barcode to openfoodfacts.org. Nothing about you goes with it",
+        "App lock",
+        "Ask for Face ID, fingerprint or passcode when the app opens",
+        "Advanced",
+        "Tasker and Shortcuts",
+        "Android only for events out. iOS can buzz the band but cannot be triggered by it",
+        "About",
+        "Version",
+        "0.14.0 (86)",
+        "Notices and licences",
+        "Who this app is not, and whose data it uses",
+        "Reset all data",
+        "Looking for something?",
+        "Something went wrong?"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 2004.0,
+          "maxScrollExtent": 2004.0
+        }
+      ],
+      "sha256": "fff368fa49d413dfdb57293de3a953745591ac30e0f38d17b5bb6dce6b11fd46"
+    },
+    {
+      "file": "existing-settings-report-top.png",
+      "screen": "Settings",
+      "state": "existing full form reached through actual footer",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Report an issue",
+        "What it's about",
+        "Sync",
+        "Sleep",
+        "Recovery",
+        "Workout",
+        "Pairing",
+        "Other",
+        "Title",
+        "One line on what went wrong",
+        "What happened",
+        "What you did, what you expected, what you saw",
+        "Contact (optional)",
+        "Email or Discord, only if you want a reply",
+        "Attachments",
+        "Add a screenshot",
+        "Include the last 2 weeks of health data",
+        "Your sleep, heart rate and other health data from the last 14 days (fewer days of second-by-second data if the ticket would be too big), plus your daily scores and settings. It goes only if this is on, and the server deletes it after 14 days. A ticket with health data can be up to 95 MB, so use Wi-Fi if you can.",
+        "Full health database (share locally only)",
+        "Your whole health record. It only goes in the file Share locally makes, never to our server."
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 1396.1999999999998
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        }
+      ],
+      "sha256": "9cd0ab8a9da291ec9546fe7d69e8430fee235fc7f7cae661eac1e548c2928ac8"
+    },
+    {
+      "file": "existing-settings-report-bottom.png",
+      "screen": "Settings",
+      "state": "existing attachments and actions, no submission",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Report an issue",
+        "What's included",
+        "manifest.json",
+        "This list of files",
+        "meta.json",
+        "App version, phone model, system version, language, time zone and a random install ID",
+        "device.json",
+        "Your paired band and sensors: type, connection, battery and when they last synced",
+        "state.json",
+        "Sync and scoring status, and recent errors",
+        "logs/sync.log",
+        "The app's recent sync log",
+        "logs/telemetry.json",
+        "Errors and events this phone recorded in the last 7 days",
+        "user.txt",
+        "Your category, title and description",
+        "The category, title, description, app version, platform, system version, phone model, install ID, and whether a database or screenshot is attached travel unencrypted so we can track the report, and are kept for 90 days. Everything else is encrypted on this phone before it leaves, so only the maintainers can read it, and is deleted after 30 days, or after 14 days if your database is attached. “Share locally” is different: the ZIP it hands to the share sheet is not encrypted.",
+        "Create ticket",
+        "Share locally"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 897.0,
+          "maxScrollExtent": 897.0
+        }
+      ],
+      "sha256": "f313df46a066ce5c80ee10ef3cee863b438b65b1ad9481305f35d136e8aa4058"
+    },
+    {
+      "file": "existing-help-top.png",
+      "screen": "Help",
+      "state": "initial production entry",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Help",
+        "Today",
+        "Where to find your heart-rate zones",
+        "Where to remove a nap or workout that wasn't real",
+        "How to set up the AI coach",
+        "Sleep",
+        "Where to set an alarm, or a different time each day",
+        "Where to log a nap yourself",
+        "Where to fix your sleep times",
+        "Activity",
+        "Where to delete a workout",
+        "Where to start and stop a workout",
+        "Where to log a workout you forgot to record",
+        "Looking for something?",
+        "Something went wrong?"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 13.0
+        }
+      ],
+      "sha256": "9268e209de1d11ab38a278960b19767ec505c1e7a514b1443148fefd248cf368"
+    },
+    {
+      "file": "existing-help-footer.png",
+      "screen": "Help",
+      "state": "bottom of actual full entry with surrounding context",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Help",
+        "Today",
+        "Where to find your heart-rate zones",
+        "Where to remove a nap or workout that wasn't real",
+        "How to set up the AI coach",
+        "Sleep",
+        "Where to set an alarm, or a different time each day",
+        "Where to log a nap yourself",
+        "Where to fix your sleep times",
+        "Activity",
+        "Where to delete a workout",
+        "Where to start and stop a workout",
+        "Where to log a workout you forgot to record",
+        "Looking for something?",
+        "Something went wrong?"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 13.0,
+          "maxScrollExtent": 13.0
+        }
+      ],
+      "sha256": "da16e3b06af8af6bb525da56e5cab670a8b8e090bd60edf0ac3814f170e46818"
+    },
+    {
+      "file": "existing-help-report-top.png",
+      "screen": "Help",
+      "state": "existing full form reached through actual footer",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Report an issue",
+        "What it's about",
+        "Sync",
+        "Sleep",
+        "Recovery",
+        "Workout",
+        "Pairing",
+        "Other",
+        "Title",
+        "One line on what went wrong",
+        "What happened",
+        "What you did, what you expected, what you saw",
+        "Contact (optional)",
+        "Email or Discord, only if you want a reply",
+        "Attachments",
+        "Add a screenshot",
+        "Include the last 2 weeks of health data",
+        "Your sleep, heart rate and other health data from the last 14 days (fewer days of second-by-second data if the ticket would be too big), plus your daily scores and settings. It goes only if this is on, and the server deletes it after 14 days. A ticket with health data can be up to 95 MB, so use Wi-Fi if you can.",
+        "Full health database (share locally only)",
+        "Your whole health record. It only goes in the file Share locally makes, never to our server."
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 1396.1999999999998
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        }
+      ],
+      "sha256": "9cd0ab8a9da291ec9546fe7d69e8430fee235fc7f7cae661eac1e548c2928ac8"
+    },
+    {
+      "file": "existing-help-report-bottom.png",
+      "screen": "Help",
+      "state": "existing attachments and actions, no submission",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Report an issue",
+        "What's included",
+        "manifest.json",
+        "This list of files",
+        "meta.json",
+        "App version, phone model, system version, language, time zone and a random install ID",
+        "device.json",
+        "Your paired band and sensors: type, connection, battery and when they last synced",
+        "state.json",
+        "Sync and scoring status, and recent errors",
+        "logs/sync.log",
+        "The app's recent sync log",
+        "logs/telemetry.json",
+        "Errors and events this phone recorded in the last 7 days",
+        "user.txt",
+        "Your category, title and description",
+        "The category, title, description, app version, platform, system version, phone model, install ID, and whether a database or screenshot is attached travel unencrypted so we can track the report, and are kept for 90 days. Everything else is encrypted on this phone before it leaves, so only the maintainers can read it, and is deleted after 30 days, or after 14 days if your database is attached. “Share locally” is different: the ZIP it hands to the share sheet is not encrypted.",
+        "Create ticket",
+        "Share locally"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 897.0,
+          "maxScrollExtent": 897.0
+        }
+      ],
+      "sha256": "f313df46a066ce5c80ee10ef3cee863b438b65b1ad9481305f35d136e8aa4058"
+    },
+    {
+      "file": "existing-double-tap-top.png",
+      "screen": "Double-tap",
+      "state": "initial production entry",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Double-tap",
+        "Tap the band twice",
+        "Works only while the app is connected. A tap the band saved while your phone was away is ignored, so it never fires hours late.",
+        "It does",
+        "Do nothing",
+        "Double-tap does nothing.",
+        "Mark a moment",
+        "Tag the current moment in your journal.",
+        "Start / stop workout",
+        "Begin or end a workout from your wrist.",
+        "Log water",
+        "Add a glass to today's water, same step as the + on the nutrition screen.",
+        "Play / pause music",
+        "Toggle whatever is playing.",
+        "Next track",
+        "Skip to the next track.",
+        "Previous track",
+        "Go back a track.",
+        "Volume up",
+        "Raise media volume a step.",
+        "Volume down",
+        "Lower media volume a step.",
+        "Ring my phone",
+        "Play a loud sound so you can find your phone.",
+        "Flashlight",
+        "Toggle your phone's flashlight.",
+        "Broadcast to Tasker",
+        "Fire a broadcast intent so Tasker can trigger any automation."
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 239.0
+        }
+      ],
+      "sha256": "c8694896b64b81d181e6fa2e517312add6cd6e21c78be17bb0f8fc105713ca25"
+    },
+    {
+      "file": "existing-double-tap-footer.png",
+      "screen": "Double-tap",
+      "state": "bottom of actual full entry with surrounding context",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Double-tap",
+        "It does",
+        "Do nothing",
+        "Double-tap does nothing.",
+        "Mark a moment",
+        "Tag the current moment in your journal.",
+        "Start / stop workout",
+        "Begin or end a workout from your wrist.",
+        "Log water",
+        "Add a glass to today's water, same step as the + on the nutrition screen.",
+        "Play / pause music",
+        "Toggle whatever is playing.",
+        "Next track",
+        "Skip to the next track.",
+        "Previous track",
+        "Go back a track.",
+        "Volume up",
+        "Raise media volume a step.",
+        "Volume down",
+        "Lower media volume a step.",
+        "Ring my phone",
+        "Play a loud sound so you can find your phone.",
+        "Flashlight",
+        "Toggle your phone's flashlight.",
+        "Broadcast to Tasker",
+        "Fire a broadcast intent so Tasker can trigger any automation.",
+        "Looking for something?",
+        "Something went wrong?"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 239.0,
+          "maxScrollExtent": 239.0
+        }
+      ],
+      "sha256": "078ae62ea75b4c97130243ffb41bef2bff3acd509f88806cb96240b6b3823e77"
+    },
+    {
+      "file": "existing-double-tap-report-top.png",
+      "screen": "Double-tap",
+      "state": "existing full form reached through actual footer",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Report an issue",
+        "What it's about",
+        "Sync",
+        "Sleep",
+        "Recovery",
+        "Workout",
+        "Pairing",
+        "Other",
+        "Title",
+        "One line on what went wrong",
+        "What happened",
+        "What you did, what you expected, what you saw",
+        "Contact (optional)",
+        "Email or Discord, only if you want a reply",
+        "Attachments",
+        "Add a screenshot",
+        "Include the last 2 weeks of health data",
+        "Your sleep, heart rate and other health data from the last 14 days (fewer days of second-by-second data if the ticket would be too big), plus your daily scores and settings. It goes only if this is on, and the server deletes it after 14 days. A ticket with health data can be up to 95 MB, so use Wi-Fi if you can.",
+        "Full health database (share locally only)",
+        "Your whole health record. It only goes in the file Share locally makes, never to our server."
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 1396.1999999999998
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        },
+        {
+          "pixels": 0.0,
+          "maxScrollExtent": 0.0
+        }
+      ],
+      "sha256": "9cd0ab8a9da291ec9546fe7d69e8430fee235fc7f7cae661eac1e548c2928ac8"
+    },
+    {
+      "file": "existing-double-tap-report-bottom.png",
+      "screen": "Double-tap",
+      "state": "existing attachments and actions, no submission",
+      "logicalSize": [
+        411,
+        891
+      ],
+      "pixelSize": [
+        411,
+        891
+      ],
+      "mountedTextIncludingOffscreen": [
+        "Report an issue",
+        "What's included",
+        "manifest.json",
+        "This list of files",
+        "meta.json",
+        "App version, phone model, system version, language, time zone and a random install ID",
+        "device.json",
+        "Your paired band and sensors: type, connection, battery and when they last synced",
+        "state.json",
+        "Sync and scoring status, and recent errors",
+        "logs/sync.log",
+        "The app's recent sync log",
+        "logs/telemetry.json",
+        "Errors and events this phone recorded in the last 7 days",
+        "user.txt",
+        "Your category, title and description",
+        "The category, title, description, app version, platform, system version, phone model, install ID, and whether a database or screenshot is attached travel unencrypted so we can track the report, and are kept for 90 days. Everything else is encrypted on this phone before it leaves, so only the maintainers can read it, and is deleted after 30 days, or after 14 days if your database is attached. “Share locally” is different: the ZIP it hands to the share sheet is not encrypted.",
+        "Create ticket",
+        "Share locally"
+      ],
+      "scrollPositions": [
+        {
+          "pixels": 897.0,
+          "maxScrollExtent": 897.0
+        }
+      ],
+      "sha256": "f313df46a066ce5c80ee10ef3cee863b438b65b1ad9481305f35d136e8aa4058"
+    }
+  ]
+}
