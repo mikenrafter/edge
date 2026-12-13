@@ -1,0 +1,16 @@
+{
+  "head": "07d3f92381551cf4428919e50ca6655f35f66447",
+  "base": "e579b80e15cb2c2d07356526ad3899ab93d67606",
+  "method": "Flutter3.41.6 widget renderer; inherited guide painter vs PendingContent; fixed Manrope font and synthetic888 text;220x80 surface",
+  "scope": "Shared static placeholder paint sample, zero screen migrations",
+  "captures": [
+    {
+      "file": "inherited-reference.png",
+      "sha256": "193b7fe766ea23367d83d10b66fc104045c1c7d1b1c020c488fb028b68449728"
+    },
+    {
+      "file": "p1-static.png",
+      "sha256": "193b7fe766ea23367d83d10b66fc104045c1c7d1b1c020c488fb028b68449728"
+    }
+  ]
+}
