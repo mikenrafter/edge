@@ -1,0 +1,53 @@
+{
+  "source": "388dd65cfba0805596deeaa0fe5a6f6f32c1689b",
+  "base": "e579b80e15cb2c2d07356526ad3899ab93d67606",
+  "branch": "up/report-context-ui",
+  "capture": "Flutter widget renderer, bundled fonts, full actual production screen widgets; real footer navigation",
+  "viewport": {
+    "width": 411,
+    "height": 891
+  },
+  "fixtures": {
+    "settings": "Android Health Connect, app version0.14.0 (86), callbacks inert",
+    "help": "default guide catalogue",
+    "doubleTap": "all12 action capabilities, none selected"
+  },
+  "files": [
+    {
+      "path": "main-double-tap-footer.png",
+      "sha256": "078ae62ea75b4c97130243ffb41bef2bff3acd509f88806cb96240b6b3823e77"
+    },
+    {
+      "path": "main-double-tap-report.png",
+      "sha256": "09f050c9c042b875204de1d691d2310bfffe793105d66868580851b6a6d7bdd5"
+    },
+    {
+      "path": "main-double-tap-top.png",
+      "sha256": "c8694896b64b81d181e6fa2e517312add6cd6e21c78be17bb0f8fc105713ca25"
+    },
+    {
+      "path": "main-help-footer.png",
+      "sha256": "da16e3b06af8af6bb525da56e5cab670a8b8e090bd60edf0ac3814f170e46818"
+    },
+    {
+      "path": "main-help-report.png",
+      "sha256": "8d4949ba83bd1b58f5f04158b034dc443e869f016824e3aebf8e11ed476eb624"
+    },
+    {
+      "path": "main-help-top.png",
+      "sha256": "9268e209de1d11ab38a278960b19767ec505c1e7a514b1443148fefd248cf368"
+    },
+    {
+      "path": "main-settings-footer.png",
+      "sha256": "fff368fa49d413dfdb57293de3a953745591ac30e0f38d17b5bb6dce6b11fd46"
+    },
+    {
+      "path": "main-settings-report.png",
+      "sha256": "2e9784ed05366d4922cd2e459d3977c70fc4b60f5f504ba6d0f5611485c5a53e"
+    },
+    {
+      "path": "main-settings-top.png",
+      "sha256": "938fad4330236856e45a35a277b9df2e677ef4d529c2230dee61bf0d6a5abb0b"
+    }
+  ]
+}
