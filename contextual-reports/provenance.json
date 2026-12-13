@@ -1,0 +1,15 @@
+{
+  "source_head": "388dd65cfba0805596deeaa0fe5a6f6f32c1689b",
+  "base": "e579b80e15cb2c2d07356526ad3899ab93d67606",
+  "capture": "Flutter widget renderer, 411 x 891 logical pixels, bundled fonts, synthetic inputs",
+  "states": [
+    "context origin",
+    "empty submission",
+    "log opt-out",
+    "optional existing-file buzz attachment",
+    "unchanged general form"
+  ],
+  "prior": "v11 mock-up and fork implementation pair; mock-up sheet/adjacent actions vs inherited source full-screen/stacked actions",
+  "changes": "Preserve source implementation; hide unavailable main buzz producer; expand footnote to disclose fixed snapshots and plaintext local sharing",
+  "phone_installation": "not exercised"
+}

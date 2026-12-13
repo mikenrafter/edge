@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestures and Haptics</title>
+<style>
+:root{
+  --bg:#0B1017; --card:#151C26; --card2:#1D2632; --line:#232D3B;
+  --ink:#F1F5F9; --ink2:#94A3B8; --ink3:#7F8DA0;
+  --green:#22C55E; --orange:#F97316; --teal:#14B8A6; --sky:#7DD3FC;
+  --page:#070A0F; --note:#FDE68A;
+  --g-bg:#1e2148; --g-ink:#c7d2fe; --h-bg:#0f2a33; --h-ink:#7DD3FC;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px 16px 6rem}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:18px;margin:40px 0 4px}
+.lede{color:var(--ink2);max-width:800px;margin:0 0 8px}
+.changes{max-width:800px;color:var(--ink2);font-size:13px;margin:8px 0 0;padding-left:18px}
+.row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start;margin-top:14px}
+.shot{display:flex;flex-direction:column;gap:8px;width:350px;max-width:100%}
+.phone{background:var(--bg);border:1px solid #1b2430;border-radius:28px;padding:14px 12px 12px;height:740px;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.status{display:flex;justify-content:space-between;color:var(--ink3);font-size:11px;padding:0 6px 8px}
+.title{font-size:20px;font-weight:700;padding:2px 6px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.title small{font-size:12px;color:var(--ink2);font-weight:500}
+.scroll{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-bottom:8px;scrollbar-width:thin}
+.card{background:var(--card);border-radius:16px;padding:12px}
+.card h4{margin:0 0 6px;font-size:13px;color:var(--ink2);font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.muted{color:var(--ink2)} .faint{color:var(--ink3);font-size:12px}
+.btn{display:inline-flex;align-items:center;gap:6px;background:var(--card2);border:0;border-radius:999px;padding:6px 12px;font:600 12px system-ui;color:var(--ink);white-space:nowrap;cursor:pointer}
+.btn.pri{background:var(--green);color:#052e12}
+.btn.feel{background:var(--h-bg);color:var(--h-ink);padding:6px 10px}
+.btn.link{background:none;color:var(--sky);padding:0;font-weight:500}
+.note{border-left:3px solid var(--note);padding:6px 10px;background:#15130a;border-radius:0 10px 10px 0;font-size:12.5px;color:#f5ecc8}
+.note b{color:var(--note)}
+.warn{color:var(--orange);font-size:11.5px;display:block}
+.seg{display:flex;background:var(--card2);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;text-align:center;padding:6px 4px;border-radius:8px;font:12px system-ui;color:var(--ink2);background:none;border:0;cursor:pointer;white-space:nowrap}
+.seg button.on{background:var(--card);color:var(--ink);font-weight:600}
+.grp{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);padding:12px 0 2px}
+.slot{display:grid;grid-template-columns:92px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);cursor:pointer}
+.slot .name{font-size:13.5px}
+.slot .name .sub{display:block;color:var(--ink3);font-size:11.5px}
+.chev{color:var(--ink3)}
+/* collapsible section */
+.sec{border-top:1px solid var(--line)}
+.sec:first-child{border-top:0}
+.sechead{display:flex;align-items:center;gap:8px;padding:10px 0;cursor:pointer}
+.sechead .tw{color:var(--ink3);width:12px;transition:transform .15s}
+.sec.open .sechead .tw{transform:rotate(90deg)}
+.sechead .t{flex:1;font-weight:600;font-size:13.5px}
+.sechead .t .faint{font-weight:400;display:block}
+.secbody{display:none;padding-bottom:6px}
+.sec.open .secbody{display:block}
+.strip{display:flex;gap:3px;flex-wrap:wrap;margin-top:3px}
+.badge{display:inline-block;border-radius:6px;font-size:10.5px;padding:1px 6px;background:#3a2412;color:var(--orange)}
+.ref{display:block;color:var(--sky);font-size:12px;padding:6px 0 0;cursor:pointer}
+/* pills: width = length, height = strength */
+.pills{display:inline-flex;gap:2px;align-items:flex-end;height:18px;background:var(--h-bg);border-radius:8px;padding:3px 7px;max-width:92px;overflow:hidden;flex:none}
+.pills i{display:block;background:var(--h-ink);border-radius:1.5px;transition:background .08s}
+.pills i.r{background:transparent;height:100%}
+.pills i.on{background:#fff;box-shadow:0 0 6px #7dd3fc}
+.pills.lg{height:30px;max-width:none;padding:5px 10px;gap:3px}
+.pills.xs{height:12px;padding:2px 5px;max-width:64px}
+svg.notes{display:block;height:28px;max-width:92px;flex:none}
+svg.notes.lg{height:48px;max-width:none}
+.notes .on, .notes .on *{fill:#fff!important;stroke:#fff!important}
+.meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0}
+.meter i{display:block;height:100%;background:var(--teal);transition:width .3s}
+.meter i.hot{background:var(--orange)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:20px 20px 0 0;padding:14px 14px 18px;box-shadow:0 -10px 30px #000a;max-height:90%;overflow-y:auto;transform:translateY(105%);transition:transform .22s;z-index:3}
+.sheet.open{transform:none}
+.scrim{position:absolute;inset:0;background:#0009;opacity:0;pointer-events:none;transition:opacity .2s;z-index:2}
+.scrim.open{opacity:1;pointer-events:auto}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+.opt{display:grid;grid-template-columns:92px 1fr auto;gap:10px;align-items:center;padding:8px 6px;border-radius:10px;cursor:pointer}
+.opt.sel{background:var(--card2);outline:1px solid #2f4b58}
+.toast{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:#0f2a33;color:var(--h-ink);font-size:12px;padding:6px 12px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;z-index:4}
+.toast.show{opacity:1}
+.tabs4{display:flex;gap:4px;overflow-x:auto;margin:0 0 6px;scrollbar-width:none}
+.tabs4 button{flex:none;border:0;background:var(--card2);color:var(--ink2);border-radius:999px;padding:6px 11px;font:12px system-ui;cursor:pointer}
+.tabs4 button.on{background:var(--ink);color:var(--bg);font-weight:600}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--ink3);align-items:center;margin:2px 0 4px}
+/* gestures */
+.gsym{font-weight:800;font-size:12px;color:var(--g-ink);background:var(--g-bg);border-radius:8px;padding:4px 7px;text-align:center;min-width:72px;display:inline-block;letter-spacing:1px;white-space:nowrap}
+.gsym.empty{background:transparent;border:1px dashed #33405a;color:var(--ink3)}
+.gmap{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
+.gmap > div{padding:9px 0;border-top:1px solid var(--line);cursor:pointer}
+.gmap .sub{display:block;color:var(--ink3);font-size:11.5px}
+.toggle{width:34px;height:20px;border-radius:999px;background:var(--line);position:relative;flex:none;cursor:pointer;border:0}
+.toggle::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.toggle.on{background:var(--green)} .toggle.on::after{left:16px}
+.lrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line)}
+.radio{width:18px;height:18px;border-radius:50%;border:2px solid #44546a;flex:none;position:relative}
+.radio.on{border-color:var(--green)} .radio.on::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--green)}
+.check{width:18px;height:18px;border-radius:5px;border:2px solid #44546a;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;color:#052e12}
+.check.on{background:var(--green);border-color:var(--green)}
+.choice{display:flex;align-items:center;gap:10px;padding:9px 4px;border-top:1px solid var(--line);cursor:pointer}
+.choice .lbl{flex:1}
+.choice .lbl .faint{display:block}
+.choice.dis{opacity:.45;cursor:default}
+.inopt{margin:0 0 8px 28px;padding:8px 10px;background:var(--card2);border-radius:10px}
+.slider{width:100%;accent-color:var(--teal)}
+.exp{font-size:10px;font-weight:700;color:#052e12;background:var(--note);border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:2px}
+@media (max-width:420px){.shot{width:100%}}
+
+.pills i.on{background:#fff!important}
+/* full-width tabs: equal segments across the width */
+.fulltabs{display:flex;gap:3px;background:var(--card2);border-radius:12px;padding:3px}
+.fulltabs button{flex:1 1 0;min-width:0;border:0;background:none;color:var(--ink3);border-radius:9px;padding:8px 0;font:600 11px system-ui;cursor:pointer;white-space:nowrap}
+.fulltabs button.on{background:rgba(34,197,94,.18);color:#86efac}
+.fulltabs.sm button{padding:6px 0;font-size:11.5px}
+.fulltabs .dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--green);vertical-align:2px}
+/* accordion card (SettingsAccordion: own card, title, summary when closed, chevron) */
+.acc{background:var(--card);border-radius:16px}
+.acchead{display:flex;align-items:center;gap:8px;padding:12px 14px;cursor:pointer}
+.acct{font-weight:600}
+.accs{color:var(--ink3);font-size:11.5px}
+.acc.open .accs{display:none}
+.chev2{color:var(--ink3);transition:transform .15s;font-size:14px}
+.acc.open .chev2{transform:rotate(180deg)}
+.accbody{display:none;padding:0 14px 4px}
+.acc.open .accbody{display:block}
+.accrow{border-top:1px solid var(--line);padding:10px 0}
+.accrow.ref{color:var(--sky);font-size:12.5px;cursor:pointer}
+.sheet.fixed{height:78%;display:flex;flex-direction:column}
+.choices{flex:1;overflow-y:auto;min-height:0}
+.choice.focus{background:var(--card2);border-radius:10px}
+.cfg{height:178px;overflow-y:auto;background:var(--card2);border-radius:12px;padding:10px;margin-top:6px;flex:none}
+.cfgt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);margin-bottom:6px}
+.order{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.ord{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:9px;padding:6px 8px;font-size:13px;touch-action:none}
+.ord.focus{outline:1px solid #2f4b58}
+.ord.drag{opacity:.7;outline:1px dashed var(--green)}
+.ord .grip{cursor:grab;color:var(--ink3);font-size:15px;padding:0 2px;touch-action:none}
+.ord .x{color:var(--ink3);cursor:pointer;padding:0 4px}
+
+/* v7: the mock-up is the whole screen */
+body{padding:0;background:var(--bg)}
+.phone{width:100%;max-width:520px;height:100vh;height:100dvh;margin:0 auto;border:0;border-radius:0;padding:12px 16px 0}
+.head{flex:none}
+.msgrow{height:34px;flex:none;display:flex;align-items:center;gap:10px;border-radius:10px;background:var(--card);padding:0 10px;margin:0 0 10px;font-size:12px;color:var(--ink3)}
+.msgrow [data-msg]{flex:1;white-space:nowrap}
+.msgrow [data-msg].live{color:var(--h-ink)}
+.msgrow .mt{font-variant-numeric:tabular-nums;white-space:nowrap}
+.msgrow .meter{width:56px;height:6px;margin:0}
+.msgrow .ms{display:none}
+.scroll{padding-bottom:6rem}
+/* pills: one width everywhere, bars left-aligned inside, one height; strength = saturation */
+.pills{width:92px;max-width:none;height:18px;justify-content:flex-start;align-items:stretch;gap:1.5px}
+.pills i{height:auto}
+.pills.lg{width:100%;height:30px}
+.pills.clash{box-shadow:inset 0 0 0 1.5px var(--orange)}
+.slot .name .sub{white-space:normal}
+.alike{color:var(--orange)}
+.warnrow{min-height:34px;font-size:12px;color:var(--ink3);margin-bottom:6px}
+.warnrow.on{color:var(--orange)}
+.grouph{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);padding:8px 4px 0}
+.summary{border-radius:12px;padding:10px 12px;background:var(--card);color:var(--ink3);font-size:12.5px;min-height:40px}
+.summary.on{color:var(--orange);cursor:pointer}
+.refbtn{width:100%;height:40px;display:flex;align-items:center;gap:10px;background:var(--card2);border:0;border-radius:10px;padding:0 12px;color:var(--ink);font:500 13px system-ui;cursor:pointer}
+.refbtn .ic{color:var(--sky);font-size:13px}
+.accrow{min-height:52px;display:grid;align-items:center}
+.accrow:has(.refbtn){min-height:auto;padding:10px 0 12px}
+.slot .name{min-width:0}
+.grow{grid-template-columns:84px 1fr 92px!important}
+.grow .gsym{min-width:0;width:84px;font-size:11px;letter-spacing:.5px}
+.dock{flex:none;padding:6px 0 10px;background:var(--bg);border-top:1px solid var(--line)}
+.dim{opacity:.45}
+.gsym.clash{box-shadow:inset 0 0 0 1.5px var(--orange)}
+.cfg{height:96px}
+.fulltabs.xs{margin-bottom:6px} .fulltabs.xs button{padding:4px 0;font-size:10.5px}
+.mini{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);padding:2px 0}
+.mini input{accent-color:var(--green)}
+.demo{border:1px dashed #3b4a60;background:transparent;padding:6px 10px;display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center}
+.demo .fulltabs.sm button{padding:4px 0;font-size:10.5px}
+.scroll{padding-bottom:16px}
+.demo .dl{font-size:10.5px;color:var(--ink3);margin:0}
+/* v10 */
+
+.msgrow .tw{color:var(--ink3);font-size:12px;transition:transform .15s}
+.msgx{display:none;background:var(--card);border-radius:12px;padding:10px 12px;margin:-6px 0 10px}
+.msgx.open{display:block}
+.msgrow.open .tw{transform:rotate(180deg)}
+.summary{white-space:nowrap;overflow:hidden}
+.steps{display:flex;flex-direction:column;gap:3px;padding-top:1px}
+.step{display:flex;align-items:flex-start;gap:6px;font-size:13.5px}
+.num{flex:none;width:17px;height:17px;border-radius:50%;background:var(--card2);color:var(--ink2);font:700 10.5px system-ui;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
+.step .sub2{display:block;color:var(--ink3);font-size:11.5px}
+.foot{display:flex;justify-content:center;gap:14px;padding:14px 0 4px;font-size:12.5px}
+.foot button{background:none;border:0;color:var(--sky);font:500 12.5px system-ui;cursor:pointer;padding:0}
+.lab{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12.5px}
+.lab .k{color:var(--ink3)}
+.progress{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:8px 0}
+.progress i{display:block;height:100%;background:var(--teal);width:0;transition:width .3s}
+.qbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.labpage{position:absolute;inset:0;background:var(--bg);z-index:2;display:flex;flex-direction:column;padding:12px 16px 0}
+.devrow{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:none}
+.devchip{flex:none;border:0;border-radius:12px;background:var(--card);color:var(--ink);padding:7px 11px;font:600 12px system-ui;text-align:left;cursor:pointer}
+.devchip span{display:block;font-weight:400;color:var(--ink3);font-size:11px}
+.devchip.on{outline:1.5px solid var(--green)}
+.takebox{min-height:42px;display:flex;align-items:center;margin-bottom:6px}
+.fulltabs.xs{margin-bottom:6px}
+.cmp{display:grid;grid-template-columns:16px 1fr 1fr;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="phone" id="ph">
+  <div class="head">
+    <div class="status"><span>9:10</span><span>Band connected</span></div>
+    <div class="title">Gestures and haptics</div>
+    <div class="fulltabs" style="margin:0 0 8px"></div>
+    <div class="msgrow" data-meter><span data-msg data-idle="Tap ▶ to feel a buzz on the band">Tap ▶ to feel a buzz on the band</span><span class="mt"></span><div class="meter"><i></i></div><span class="ms"></span></div>
+  </div>
+  <div class="scroll"></div>
+  <div class="dock"></div>
+  <div class="scrim"></div><div class="sheet"></div><div class="toast"></div>
+</div>
+<script>
+// ===================== data (lib/haptics/*) =====================
+const P = {
+  one:{name:'One pulse',code:'N4*'}, two:{name:'Two pulses',code:'N4* R4 N4*'},
+  three:{name:'Three pulses',code:'N4* R4 N4* R4 N4*'}, four:{name:'Four pulses',code:'N4* R4 N4* R4 N4* R4 N4*'},
+  five:{name:'Five pulses',code:'N4* R4 N4* R4 N4* R4 N4* R4 N4*'}, long1:{name:'One long pulse',code:'N8*'},
+  long2:{name:'Two long pulses',code:'N8* R4 N8*'}, long3:{name:'Three long pulses',code:'N8* R4 N8* R4 N8*'},
+  hooray:{name:'Hip hip hooray ×2',code:'N2* R2 N2* R2 N4* R6 N2* R2 N2* R2 N4*'},
+  sos:{name:'SOS',code:'N4* R4 N4* R4 N4* R8 N8* R4 N8* R4 N8* R8 N4* R4 N4* R4 N4*'},
+  // cues
+  gStart:{name:'Pair',code:'N2mf R2 N2mf'}, gFollow:{name:'Click',code:'N1mp'}, gConfirm:{name:'Strong buzz',code:'N4ff'}, gFailed:{name:'Pair ×2',code:'N2mf R2 N2mf R2 N2mf'},
+  bIn:{name:'Long strong',code:'N6ff'}, bOut:{name:'Soft buzz',code:'N3f'}, bHold:{name:'Double click',code:'N1mp R1 N1mp'}, bDone:{name:'Arc',code:'N2ff R1 N4ff R3 N3mf'},
+  aSnooze:{name:'Four soft ticks',code:'N2mf R2 N2mf R2 N2mf R2 N2mf'}, aDismiss:{name:'Rising five',code:'N1f R1 N2f R1 N3ff R1 N4ff R1 N6ff'},
+  aCancel:{name:'Long, then clicks',code:'N6ff R2 N1mf R1 N1mf R1 N1mf R1 N1mf R1 N1mf'}, aRe:{name:'Re-alarm',code:'N4mf R3 N2mf R6 N4mf'},
+  eStart:{name:'ECG started',code:'N8*'}, eDone:{name:'ECG complete',code:'N4* R6 N4*'}, eInc:{name:'ECG inconclusive',code:'N8* R4 N8* R4 N8*'},
+  eRetry:{name:'ECG try again',code:'N4* R2 N4* R2 N4* R2 N4*'}, eFail:{name:'ECG failed',code:'N6* R4 N6* R4 N6* R4 N6* R4 N6*'},
+  eAttn:{name:'ECG attention',code:'N2* R2 N2* R2 N2* R4 N6* R3 N6* R3 N6* R4 N2* R2 N2* R2 N2*'},
+};
+const BUILTIN_PICK = ['one','two','three','four','five','long1','long2','long3','hooray','sos'];
+const MINE = {}; let mineN = 0;
+// where: the screen where the section is set today (haptics_settings.dart section links)
+const SECTIONS = [
+  {id:'alerts', name:'Alerts', tab:'Alerts', set:'Settings › Notifications', where:'Today', slots:[
+    ['alert.health','Health exceptions','long3','Health'],['alert.recovery','Recovery ready','two','Today'],
+    ['alert.reminders','Weekly lookback','five','Today'],['alert.meds','Medication reminders','five','Today'],
+    ['alert.checkIn','Daily check-in','one','Today'],['alert.water','Water reminder','three','Today'],
+    ['alert.windDown','Wind-down','long1','Sleep'],['alert.device','Band battery','long2','Band and apps']]},
+  {id:'activity', name:'Activity', tab:'Activity', set:'Settings › Notifications', slots:[
+    ['alert.autoDetect','Detected workouts','long1','Activity'],['alert.napDetect','Detected naps','four','Sleep'],
+    ['alert.movement','Movement nudge','four','Activity'],['alert.stepGoal','Step goal alerts','hooray','Activity'],
+    ['alert.zone','HR zone alert','long2','Activity']]},
+  {id:'gestures', name:'Gestures', tab:'Cues', set:'Settings › Gestures', slots:[
+    ['gesture.start','Gesture start','gStart','Band and apps'],['gesture.followUp','Gesture follow-up','gFollow','Band and apps'],
+    ['gesture.confirm','Gesture confirmed','gConfirm','Band and apps'],['gesture.failed','Gesture failed','gFailed','Band and apps']]},
+  {id:'breathing', name:'Breathing', tab:'Cues', set:'Breathing', slots:[
+    ['breath.inhale','Inhale','bIn','Health'],['breath.exhale','Exhale','bOut','Health'],['breath.hold','Hold','bHold','Health'],['breath.done','Session complete','bDone','Health']]},
+  {id:'alarm', name:'Alarm snooze', tab:'Cues', set:'Sleep › Alarm', slots:[
+    ['alarm.snooze.confirm','Snooze set','aSnooze','Sleep'],['alarm.dismiss.confirm','Alarm dismissed','aDismiss','Sleep'],
+    ['alarm.snooze.cancelled','Snooze cancelled (you are up)','aCancel','Sleep'],['alarm.snooze.realarm','Snooze re-alarm','aRe','Sleep']]},
+  {id:'ecg', name:'ECG', tab:'Cues', set:'Health › ECG', slots:[
+    ['ecg.started','Started','eStart','Health'],['ecg.complete','Complete','eDone','Health'],['ecg.inconclusive','Inconclusive','eInc','Health'],
+    ['ecg.inconclusiveRetry','Try again','eRetry','Health'],['ecg.failed','Failed','eFail','Health'],['ecg.attention','Attention','eAttn','Health']]},
+  {id:'apps', name:'Apps and automation', tab:'Apps', set:'App notifications on the band', slots:[
+    ['alert.relay','App notifications','three','Band and apps'],['alert.tasker','Automation alerts','two','Band and apps']]},
+  {id:'tasker', name:'Tasker', tab:'Apps', set:'Settings › Automation', slots:[1,2,3,4,5,6].map(n => ['tasker.'+n,'Tasker slot '+n,'two','Band and apps'])},
+];
+const SLOTS = SECTIONS.flatMap(s => s.slots.map(([key,name,p,where]) => ({key,name,p,where,sec:s})));
+const SLOT = Object.fromEntries(SLOTS.map(s => [s.key, s]));
+const pat = k => P[k] || MINE[k] || {name:'Off', code:''};
+
+// ===================== notation =====================
+const UNIT = 50; // ms per sixteenth; a pulse (N4) is 200 ms
+const DYN = {pp:.35, mp:.55, mf:.72, '*':.72, f:.86, ff:1};
+const HUE = {pp:'hsl(178 65% 52%)', mp:'hsl(195 80% 62%)', mf:'hsl(205 90% 72%)', '*':'hsl(205 90% 72%)', f:'hsl(250 85% 76%)', ff:'hsl(290 80% 72%)'};
+function parse(code){
+  if (!code || !code.trim()) return [];
+  return code.trim().split(/\s+/).map(t => { const m = t.match(/^([NR])(\d+)(.*)$/); return {rest:m[1]==='R', len:+m[2], dyn:m[3]||'*'}; });
+}
+const dur = code => parse(code).reduce((a,e)=>a+e.len,0)*UNIT;
+let NT = 'pills';
+const SAT = {pp:12, mp:32, mf:58, '*':58, f:80, ff:100};
+const LIT = {pp:62, mp:64, mf:68, '*':68, f:70, ff:70};
+function pills(code, size){
+  const el = document.createElement('span'); el.className = 'pills' + (size ? ' '+size : '');
+  const k = size==='lg' ? 4 : 1.45; // one scale for every pill, so lengths compare across rows
+  for (const e of parse(code)) {
+    const i = document.createElement('i'); i.style.width = Math.max(1.5, e.len*k) + 'px';
+    if (e.rest) i.className = 'r'; else i.style.background = `hsl(200 ${SAT[e.dyn]??58}% ${LIT[e.dyn]??68}%)`;
+    el.appendChild(i);
+  }
+  return el;
+}
+const CMD = ['#7DD3FC','#F472B6','#FACC15','#4ADE80'];
+function notes(code, size){
+  const es = parse(code), ns = 'http://www.w3.org/2000/svg', step = 13, pad = 22, h = 44;
+  const w = pad + es.length*step + 8;
+  const s = document.createElementNS(ns,'svg'); s.setAttribute('viewBox',`0 0 ${w} ${h}`); s.setAttribute('class','notes'+(size==='lg'?' lg':''));
+  s.style.width = (size==='lg' ? w*1.1 : Math.min(w*0.62, 92)) + 'px';
+  const add = (p, tag, at) => { const n = document.createElementNS(ns, tag); for (const k in at) n.setAttribute(k, at[k]); p.appendChild(n); return n; };
+  for (const y of [12,20,28]) add(s,'line',{x1:0,x2:w,y1:y,y2:y,stroke:'#3a4a5e','stroke-width':1});
+  add(s,'line',{x1:2,x2:2,y1:12,y2:28,stroke:'#94A3B8','stroke-width':1.5});
+  add(s,'line',{x1:w-2,x2:w-2,y1:12,y2:28,stroke:'#94A3B8','stroke-width':2.5});
+  add(s,'text',{x:5,y:9,fill:'#7F8DA0','font-size':7}).textContent = '~'+(dur(code)/1000).toFixed(1)+'s';
+  let x = pad, cmd = 0, inCmd = 0;
+  for (const e of es) {
+    const g = add(s,'g',{}); g.dataset.i = 1;
+    if (e.rest) {
+      add(g,'path',{d:`M${x-2} 15 l4 3 l-4 3 l4 3`,fill:'none',stroke:'#94A3B8','stroke-width':1.3});
+      if (e.len >= 6) { cmd++; inCmd = 0; }
+    } else {
+      if (inCmd >= 4) { cmd++; inCmd = 0; } inCmd++;
+      const c = CMD[cmd % CMD.length], hollow = e.len >= 8;
+      add(g,'ellipse',{cx:x,cy:24,rx:4,ry:3,transform:`rotate(-20 ${x} 24)`,fill:hollow?'none':c,stroke:c,'stroke-width':1.4});
+      add(g,'line',{x1:x+3.6,x2:x+3.6,y1:23,y2:9,stroke:c,'stroke-width':1.3});
+      if (e.len <= 3) add(g,'path',{d:`M${x+3.6} 9 q5 3 3 8`,fill:'none',stroke:c,'stroke-width':1.2});
+      if (e.len <= 1) add(g,'path',{d:`M${x+3.6} 13 q5 3 3 8`,fill:'none',stroke:c,'stroke-width':1.2});
+      if (e.len === 3 || e.len === 6) add(g,'circle',{cx:x+7,cy:25,r:1.2,fill:c});
+      if (size==='lg' && e.dyn !== '*') add(g,'text',{x:x-4,y:41,fill:'#94A3B8','font-size':7,'font-style':'italic'}).textContent = e.dyn;
+    }
+    x += step;
+  }
+  return s;
+}
+const render = (code, size) => pills(code, size);
+
+// ===================== playback + meter =====================
+const sent = []; const WINDOW = 120000;
+function meters(){
+  const now = Date.now(); while (sent.length && now - sent[0] > WINDOW) sent.shift();
+  const LIMIT = BAND.limit, n = Math.min(sent.length, LIMIT), q = Math.max(0, sent.length - LIMIT);
+  document.querySelectorAll('[data-meter]').forEach(m => {
+    m.querySelector('.mt').textContent = `${n}/${LIMIT} commands`;
+    const b = m.querySelector('.meter i'); b.style.width = (n/LIMIT*100)+'%'; b.classList.toggle('hot', n >= LIMIT*.8);
+
+  });
+}
+setInterval(meters, 1000);
+function play(code, el, phone){
+  const es = parse(code); if (!es.length) return 0;
+  const marks = el ? [...el.querySelectorAll(el.tagName==='svg' ? '[data-i]' : 'i')] : [];
+  let t = 0; const seq = []; let last = null;
+  es.forEach((e,k) => {
+    const d = e.len*UNIT;
+    if (!e.rest && marks[k]) { setTimeout(()=>marks[k].classList.add('on'), t); setTimeout(()=>marks[k].classList.remove('on'), t+d); }
+    if (last === e.rest) seq[seq.length-1] += d; else { if (!seq.length && e.rest) seq.push(0); seq.push(d); last = e.rest; }
+    t += d;
+  });
+  try { navigator.vibrate && navigator.vibrate(seq); } catch(_) {}
+  sent.push(Date.now()); meters();
+  if (phone) toast(phone, 'Band buzzing · ' + (t/1000).toFixed(1) + ' s');
+  return t;
+}
+function toast(phone, text){ const m = document.querySelector('[data-msg]'); m.textContent = text; m.classList.add('live'); clearTimeout(m._h); m._h = setTimeout(()=>{ m.classList.remove('live'); m.textContent = m.dataset.idle; }, 2200); }
+function sheet(phone, html){ const sh = phone.querySelector('.sheet'), sc = phone.querySelector('.scrim'); sh.innerHTML = '<div class="grab"></div>' + html; sh.classList.add('open'); sc.classList.add('open'); sc.onclick = () => closeSheet(phone); return sh; }
+function closeSheet(phone){ phone.querySelector('.sheet').classList.remove('open'); phone.querySelector('.scrim').classList.remove('open'); }
+
+
+// ---- slot row + sheet (v5)
+
+const sharers = s => SLOTS.filter(x => x !== s && x.p === s.p && pat(s.p).code && ((x.blue && s.blue) || x.sec === s.sec));
+function slotRow(s, phone){
+  const r = document.createElement('div'); r.className = 'slot';
+  const left = document.createElement('div'); left.appendChild(render(pat(s.p).code));
+  const nm = document.createElement('div'); nm.className = 'name';
+  const sh = sharers(s);
+  // A clash never adds a line (CLS): it rings the pill, or only counts in the tab's summary row.
+  if (sh.length) left.firstChild.classList.add('clash');
+  nm.innerHTML = `${s.name}<span class="chev"> ›</span><span class="sub">${pat(s.p).name}</span>`;
+  const b = document.createElement('button'); b.className = 'btn feel'; b.textContent = '▶';
+  b.onclick = ev => { ev.stopPropagation(); play(pat(s.p).code, left.firstChild, phone); };
+  r.append(left, nm, b); r.onclick = () => openSlot(s, phone);
+  return r;
+}
+function openSlot(s, phone){
+  const sh = sheet(phone, `<b>${s.name}</b><div class="faint" style="margin:2px 0 10px">${s.sec.name} · set today in ${s.sec.set}</div><div data-cur></div><div data-opts></div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn" data-off>Off</button><button class="btn" data-reset>Back to default</button><button class="btn" data-done style="margin-left:auto">Done</button></div>`);
+  const def = s.p;
+  const draw = () => {
+    const cur = sh.querySelector('[data-cur]'); cur.innerHTML = '';
+    const big = render(pat(s.p).code, 'lg');
+    const wrap = document.createElement('div'); wrap.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap';
+    const b = document.createElement('button'); b.className = 'btn feel'; b.textContent = '▶ Feel it'; b.onclick = () => play(pat(s.p).code, big, phone);
+    wrap.append(big, b); cur.appendChild(wrap);
+    const shr = sharers(s);
+    const w = document.createElement('div'); w.className = 'warnrow'; w.textContent = shr.length ? `${shr.map(x=>x.name).join(', ')} buzz the same way. Pick one that stands apart.` : (s.blue ? 'Can arrive any time, so it should feel unlike the other alerts.' : 'Only plays after you start something, so context tells it apart.'); if (shr.length) w.classList.add('on'); cur.appendChild(w);
+    const opts = sh.querySelector('[data-opts]'); opts.innerHTML = '';
+    const list = [...Object.keys(MINE).map(k=>[k,'Yours']), ...(BUILTIN_PICK.includes(def)?[]:[[def,'This slot\'s own']]), ...BUILTIN_PICK.map(k=>[k,'Built in'])];
+    let hdr = '';
+    for (const [k, h] of list) {
+      if (h !== hdr) { hdr = h; const g = document.createElement('div'); g.className = 'grp'; g.textContent = h; opts.appendChild(g); }
+      const o = document.createElement('div'); o.className = 'opt' + (s.p === k ? ' sel' : '');
+      const l = document.createElement('div'); l.appendChild(render(pat(k).code));
+      const users = SLOTS.filter(x => x.p === k && x !== s);
+      const n = document.createElement('div'); n.innerHTML = `${pat(k).name}<span class="faint" style="display:block">${users.length ? 'also '+users.slice(0,2).map(x=>x.name).join(', ')+(users.length>2?' +'+(users.length-2):'') : 'not used elsewhere'}</span>`;
+      const b = document.createElement('button'); b.className = 'btn feel'; b.textContent = '▶'; b.onclick = ev => { ev.stopPropagation(); play(pat(k).code, l.firstChild, phone); };
+      o.append(l, n, b);
+      o.onclick = () => { s.p = k; redrawAll(); draw(); play(pat(k).code, sh.querySelector('[data-cur] .pills, [data-cur] svg'), phone); };
+      opts.appendChild(o);
+    }
+  };
+  draw();
+  sh.querySelector('[data-done]').onclick = () => closeSheet(phone);
+  sh.querySelector('[data-off]').onclick = () => { s.p = 'off'; redrawAll(); closeSheet(phone); toast(phone, s.name + ' is off'); };
+  sh.querySelector('[data-reset]').onclick = () => { s.p = s._def; redrawAll(); draw(); };
+}
+SLOTS.forEach(s => s._def = s.p);
+
+function openTap(phone){
+  const sh = sheet(phone, `<b>Tap a pattern</b><div class="faint" style="margin:2px 0 10px">Tap for a pulse, hold for a long one. It ends 1.5 s after your last tap.</div>
+    <div data-pad style="height:110px;border-radius:14px;border:1px dashed #2f4b58;display:flex;align-items:center;justify-content:center;color:var(--ink2);user-select:none;touch-action:none;cursor:pointer"><b>Tap here</b></div>
+    <div data-take style="margin-top:10px;min-height:52px"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn" data-again>Again</button><button class="btn pri" data-save disabled style="opacity:.5">Save</button></div>`);
+  const pad = sh.querySelector('[data-pad]'); let ev = [], downAt = 0, timer = null, code = '';
+  const setSave = on => { const s = sh.querySelector('[data-save]'); s.disabled = !on; s.style.opacity = on ? 1 : .5; };
+  const finish = () => { if (!ev.length) return; const toks = []; ev.forEach((e,k) => { toks.push(e.d > 280 ? 'N8mf' : 'N4mf'); if (k < ev.length-1) { const gap = ev[k+1].t - (e.t+e.d); toks.push(gap > 450 ? 'R8' : 'R4'); } }); code = toks.join(' ');
+    const take = sh.querySelector('[data-take]'); take.innerHTML = ''; const big = render(code,'lg'); const b = document.createElement('button'); b.className='btn feel'; b.textContent='▶ Play back'; b.onclick=()=>play(code,big,phone); const w=document.createElement('div'); w.style.cssText='display:flex;gap:10px;align-items:center;flex-wrap:wrap'; w.append(big,b); take.appendChild(w); setSave(true); play(code,big,phone); };
+  const down = () => { if (code) { ev = []; code = ''; sh.querySelector('[data-take]').innerHTML = ''; setSave(false); } clearTimeout(timer); downAt = performance.now(); pad.style.background = '#0f2a33'; };
+  const up = () => { if (!downAt) return; pad.style.background = ''; ev.push({t:downAt, d:performance.now()-downAt}); downAt = 0; timer = setTimeout(finish, 1500); };
+  pad.addEventListener('pointerdown', down); pad.addEventListener('pointerup', up); pad.addEventListener('pointerleave', up);
+  sh.querySelector('[data-again]').onclick = () => { ev = []; code = ''; sh.querySelector('[data-take]').innerHTML = ''; setSave(false); };
+  sh.querySelector('[data-save]').onclick = () => { if (!code) return; const k = 'mine'+(++mineN); MINE[k] = {name:'My pattern '+mineN, code}; closeSheet(phone); redrawAll(); toast(phone, 'Saved as My pattern '+mineN); };
+}
+
+// ===================== v6: one screen, shared tab strip =====================
+const TABS = ['Gestures','Today','Sleep','Activity','Health','Apps'];
+const PLACE = {'Band and apps':'Apps'};
+SLOTS.forEach(s => s.tab = PLACE[s.where] || s.where);
+SLOTS.forEach(s => s._def = s._def || s.p);
+SLOT['gesture.start'].tab = SLOT['gesture.followUp'].tab = SLOT['gesture.confirm'].tab = SLOT['gesture.failed'].tab = 'Gestures';
+const CONTEXT_SECTIONS = ['gestures','breathing','alarm','ecg'];
+SLOTS.forEach(s => { s.kind = s.sec.id === 'gestures' ? 'gesture' : (CONTEXT_SECTIONS.includes(s.sec.id) || s.key === 'alert.zone') ? 'mode' : 'any'; s.blue = s.kind === 'any'; });
+const KINDS = [['any','Can arrive any time'],['gesture','From a gesture'],['mode','During something you started']];
+let DEFAULTS = 'distinct';
+// Proposed defaults: every buzz that can arrive unprompted feels unlike every other one.
+const DISTINCT = {'alert.water':'water','alert.health':'sos','alert.reminders':'longShort','alert.windDown':'fade2','alert.zone':'quick3','alert.movement':'shortLong','alert.relay':'quick2','alert.tasker':'wide2'};
+[1,2,3,4,5,6].forEach(n => DISTINCT['tasker.'+n] = 'clicks'+n);
+Object.assign(P, {water:{name:'Short, long, short',code:'N4* R4 N8* R4 N4*'}, longShort:{name:'Long, short',code:'N8* R4 N4*'}, fade2:{name:'Two long, fading',code:'N8f R4 N8mp'}, quick3:{name:'Quick three',code:'N2* R2 N2* R2 N2*'}, shortLong:{name:'Short, long',code:'N4* R2 N8*'}, quick2:{name:'Quick two',code:'N2* R2 N2*'}, wide2:{name:'Two, far apart',code:'N4* R8 N4*'}});
+[1,2,3,4,5,6].forEach(n => P['clicks'+n] = {name: n+' click'+(n>1?'s':''), code: Array(n).fill('N1f').join(' R2 ')});
+function applyDefaults(){ SLOTS.forEach(s => { s.p = DEFAULTS === 'distinct' && DISTINCT[s.key] ? DISTINCT[s.key] : s._def; }); }
+Object.keys(DISTINCT).forEach(k => SLOT[k]._def = DISTINCT[k]); applyDefaults();
+const ph = document.getElementById('ph');
+ph._tab = 'Gestures';
+try { ph._open = JSON.parse(localStorage.getItem('v7acc') || '{}'); } catch(_) { ph._open = {}; }
+const saveAcc = () => { try { localStorage.setItem('v7acc', JSON.stringify(ph._open)); } catch(_) {} };
+function redrawAll(){ drawPhone(); }
+function acc(id, title, summary, rows, open){
+  const c = document.createElement('div'); c.className = 'acc' + ((ph._open[id] ?? true) ? ' open' : '');
+  const h = document.createElement('div'); h.className = 'acchead';
+  h.innerHTML = `<div style="flex:1"><div class="acct">${title}</div><div class="accs">${summary}</div></div><span class="chev2">⌄</span>`;
+  h.onclick = () => { c.classList.toggle('open'); ph._open[id] = c.classList.contains('open'); saveAcc(); };
+  const b = document.createElement('div'); b.className = 'accbody';
+  rows.forEach(r => b.appendChild(r));
+  c.append(h, b); return c;
+}
+function refRow(text){ const w = document.createElement('div'); w.className = 'accrow'; const a = document.createElement('button'); a.className = 'refbtn'; a.innerHTML = `<span class="ic">↗</span><span style="flex:1;text-align:left">${text}</span><span class="chev">›</span>`; a.onclick = () => toast(ph, 'Would open ' + text.replace('Open ','')); w.appendChild(a); return w; }
+function summaryRow(body, n, what, onOpen){
+  const b = document.createElement('div'); b.className = 'summary' + (n ? ' on' : '');
+  b.textContent = n ? `${n} ${what} Review ›` : (ph._tab === 'Gestures' ? 'No shared actions.' : 'Every buzz here feels distinct.');
+  if (n) b.onclick = onOpen; body.appendChild(b);
+}
+function hapticTab(body, tab){
+  const slots = SLOTS.filter(s => s.tab === tab);
+  const clashes = slots.filter(s => sharers(s).length);
+  summaryRow(body, clashes.length, clashes.length === 1 ? 'buzz here feels like another one.' : 'buzzes here feel like another one.', () => openSlot(clashes[0], ph));
+  for (const [kind, label] of KINDS) {
+    const group = slots.filter(s => s.kind === kind); if (!group.length) continue;
+    body.insertAdjacentHTML('beforeend', `<div class="grouph">${label}</div>`);
+    for (const sec of SECTIONS) {
+      const mine = group.filter(s => s.sec === sec); if (!mine.length) continue;
+      const shared = mine.filter(s => sharers(s).length).length;
+      const rows = mine.map(s => { const r = slotRow(s, ph); r.classList.add('accrow'); return r; });
+      rows.push(refRow('Open ' + sec.set));
+      body.appendChild(acc(tab+'/'+sec.id+'/'+kind, sec.name, `${mine.length} buzz${mine.length>1?'es':''}${shared ? ' · ' + shared + ' feel alike' : ''}`, rows, true));
+    }
+  }
+}
+function demoCard(){
+  const c = document.createElement('div'); c.className = 'card demo';
+  c.innerHTML = `<div class="dl">Demo</div><div class="fulltabs sm"><button data-new>A new device connects</button><button data-two>Two actions on .. ..</button></div>`;
+  c.querySelector('[data-new]').onclick = () => askProbe('Pixel Watch 3');
+  c.querySelector('[data-two]').onclick = () => { const x = GESTURES[1]; x.on = x.on.includes('moment') ? ['water'] : ['water','moment']; ph._tab = 'Gestures'; drawPhone(); };
+  return c;
+}
+// ----- band commands: the message row expands to this; it also closes every haptic tab
+function bandRows(){
+  const w = document.createElement('div');
+  w.innerHTML = `<div class="faint" data-bl>Up to ${BAND.limit} band commands per 2 minutes. More wait their turn.</div>
+    <input type="range" class="slider" min="10" max="60" step="5" value="${BAND.limit}">
+    <div class="lrow"><span>Multi-part buzzes<span class="faint" style="display:block">Long patterns are sent in parts and use more commands</span></span><button class="toggle${BAND.multi?' on':''}"></button></div>`;
+  w.querySelector('input').oninput = e => { BAND.limit = +e.target.value; w.querySelector('[data-bl]').textContent = `Up to ${BAND.limit} band commands per 2 minutes. More wait their turn.`; meters(); };
+  w.querySelector('.toggle').onclick = e => { BAND.multi = !BAND.multi; e.target.classList.toggle('on', BAND.multi); meters(); };
+  return w;
+}
+const BAND = {limit:30, multi:false};
+function footer(body){
+  const f = document.createElement('div'); f.className = 'foot';
+  f.innerHTML = `<button>Looking for something?</button><span class="faint">·</span><button data-bug>Something went wrong?</button>`;
+  f.firstChild.onclick = () => toast(ph, 'Would open the guides');
+  f.querySelector('[data-bug]').onclick = () => openReport('Gestures and haptics · ' + ph._tab);
+  body.appendChild(f);
+}
+// ----- gestures -----
+const ACTIONS = [
+  {g:'Journal', id:'water', name:'Log water', late:true, blurb:'Add one glass to today\'s total.'},
+  {g:'Journal', id:'moment', name:'Mark a moment', late:true, blurb:'Tag this moment in your journal.'},
+  {g:'Band', id:'time', name:'Tell the time', late:false, blurb:'Buzz the current time on the band.'},
+  {g:'Band', id:'breathe', name:'Breathing exercise', late:false, blurb:'Start or end a session paced by the band.'},
+  {g:'Band', id:'workout', name:'Start / stop workout', late:false, blurb:'Begin or end a workout.'},
+  {g:'Phone', id:'ring', name:'Ring my phone', late:false, blurb:'Play a loud sound to find it.'},
+  {g:'Phone', id:'torch', name:'Flashlight', late:false, blurb:'Turn the flashlight on or off.'},
+  {g:'Phone', id:'tasker', name:'Broadcast to Tasker', late:true, blurb:'A broadcast a Tasker task can listen for.', needs:'Turn on Tasker first'},
+  {g:'Media', id:'play', name:'Play / pause music', late:false, blurb:'Toggle whatever is playing.'},
+  {g:'Media', id:'next', name:'Next track', late:false, blurb:'Skip to the next track.'},
+  {g:'Media', id:'prev', name:'Previous track', late:false, blurb:'Go back a track.'},
+  {g:'Media', id:'volup', name:'Volume up', late:false, blurb:'Raise media volume a step.'},
+  {g:'Media', id:'voldown', name:'Volume down', late:false, blurb:'Lower media volume a step.'},
+];
+const A = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
+const TIME_MODES = [['count','Count','Hours as buzzes (short = AM, long = PM), then quarter-hour clicks'],['binary','Binary','Hour as 4 bits (long = 1), then AM or PM, then clicks'],['morse','Morse','Hour digits in Morse, then A or P, then clicks']];
+const BREATH = [['resonance','Resonance'],['box','Box'],['478','4-7-8']];
+const GESTURES = [
+  {g:'..', name:'Double tap', how:'Tap the band twice.', taps:1, on:['play']},
+  {g:'.. ..', name:'Double tap twice', how:'Double tap 2 times before the pause ends.', taps:2, on:['water']},
+  {g:'.. .. ..', name:'Double tap 3 times', how:'Double tap 3 times before the pause ends.', taps:3, on:['breathe']},
+  {g:'.. .. .. ..', name:'Double tap 4 times', how:'Double tap 4 times before the pause ends.', taps:4, on:[]},
+];
+const MOTION = [
+  {g:'↻ out', name:'Twist out', how:'Turn the wrist outward and back.', taps:1, on:['time']},
+  {g:'↺ in', name:'Twist in', how:'Turn the wrist inward and back.', taps:1, on:[]},
+  {g:'clap ×2', name:'Two claps', how:'Clap twice with the band hand.', taps:1, on:['moment']},
+];
+const OPT = {time:'binary', bp:'resonance', bm:3, followUp:true, late:{water:true, moment:true, tasker:false}};
+let MULTI = 'many', WIN = 600;
+const others = (id, x) => [...GESTURES, ...MOTION].filter(y => y !== x && y.on.includes(id)).map(y => y.g);
+// What the band plays for a gesture: start, one follow-up per extra double tap, then confirmed.
+function cueCode(x){ const parts = [pat(SLOT['gesture.start'].p).code]; for (let i = 1; i < x.taps; i++) parts.push(pat(SLOT['gesture.followUp'].p).code); parts.push(pat(SLOT['gesture.confirm'].p).code); return parts.filter(Boolean).join(' R4 '); }
+function actionSub(id){
+  if (id === 'time') return 'in ' + OPT.time;
+  if (id === 'breathe') return OPT.bm + ' min · ' + BREATH.find(b=>b[0]===OPT.bp)[1].toLowerCase();
+  if (id === 'moment' && OPT.followUp) return 'asks what it was later';
+  return '';
+}
+let STAMP = 0; // assignment order: when two gestures hold one action, the newest runs it
+[...GESTURES, ...MOTION].forEach(x => x.at = Object.fromEntries(x.on.map(id => [id, ++STAMP])));
+// v10: most gestures may share an action; both run it. Shared ones get a ring and a summary row, nothing else.
+const ALL = () => [...GESTURES, ...MOTION];
+const holders = id => ALL().filter(y => y.on.includes(id));
+const REPEATS = ['tasker','moment','torch']; // owner Q-11: the only actions that may sit on several gestures
+const shared = x => x.on.filter(id => holders(id).length > 1);
+function gestureRow(x){
+  const r = document.createElement('div'); r.className = 'slot accrow grow';
+  const a = document.createElement('div'); a.innerHTML = `<span class="gsym${x.on.length?'':' empty'}${shared(x).length?' clash':''}">${x.g}</span>`;
+  const b = document.createElement('div'); b.className = 'name';
+  if (!x.on.length) b.innerHTML = `<span class="faint">Nothing · choose</span><span class="chev"> ›</span><span class="sub">&nbsp;</span>`;
+  else if (x.on.length === 1) {
+    b.innerHTML = `${A[x.on[0]].name}<span class="chev"> ›</span><span class="sub">${actionSub(x.on[0]) || '&nbsp;'}</span>`;
+  } else {
+    // Several actions: one numbered line each, in the order they run.
+    b.innerHTML = `<div class="steps">${x.on.map((id, i) => `<div class="step"><span class="num">${i+1}</span><span>${A[id].name}${i === 0 ? '<span class="chev"> ›</span>' : ''}${actionSub(id) ? `<span class="sub2">${actionSub(id)}</span>` : ''}</span></div>`).join('')}</div>`;
+  }
+  const c = document.createElement('div');
+  if (x.on.length) { const cue = render(cueCode(x)); c.appendChild(cue); c.style.cursor = 'pointer'; c.onclick = ev => { ev.stopPropagation(); play(cueCode(x), cue, ph); }; }
+  r.append(a, b, c); r.onclick = () => openGesture(x);
+  return r;
+}
+function gestureTab(body){
+  const ids = [...new Set(ALL().flatMap(shared))];
+  summaryRow(body, ids.length, ids.length === 1 ? 'action is on more than one gesture.' : 'actions are on more than one gesture.', () => openGesture(ALL().find(x => shared(x).length)));
+  body.appendChild(acc('g/taps', 'Taps', `${GESTURES.filter(x => x.on.length).length} of ${GESTURES.length} set`, GESTURES.map(gestureRow), true));
+  body.appendChild(acc('g/motion', 'Experimental gestures', 'Twist and clap · uses more battery', MOTION.map(gestureRow), true));
+  const cueRows = ['gesture.start','gesture.followUp','gesture.confirm','gesture.failed'].map(k => { const r = slotRow(SLOT[k], ph); r.classList.add('accrow'); return r; });
+  body.appendChild(acc('g/cues', 'The buzzes gestures play', 'Start, follow-up, confirmed, failed', cueRows, true));
+  const win = document.createElement('div'); win.className = 'accrow';
+  win.innerHTML = `<div class="faint" data-wt>Up to ${WIN} ms between double taps counts as one gesture.</div><input type="range" class="slider" min="300" max="1200" step="50" value="${WIN}">`;
+  win.querySelector('input').oninput = e => { WIN = +e.target.value; win.querySelector('[data-wt]').textContent = `Up to ${WIN} ms between double taps counts as one gesture.`; };
+  body.appendChild(acc('g/timing', 'Pause between double taps', `${WIN} ms`, [win], true));
+  const rec = ['.. 08:58 Play / pause · ran', '.. .. 07:31 Log water · sent later', '? 07:02 not recognised · pause too long'].map(t => { const d = document.createElement('div'); d.className = 'accrow faint'; d.textContent = t; return d; });
+  rec.push(refRow('All gesture failures'));
+  const dl = refRow('Open Device lab'); dl.querySelector('button').onclick = () => openLab(); rec.push(dl);
+  body.appendChild(acc('g/recent', 'Recent', '3 today · 1 not recognised', rec, true));
+}
+function drawPhone(){
+  const strip = ph.querySelector('.fulltabs'); strip.innerHTML = '';
+  TABS.forEach(t => { const b = document.createElement('button'); b.textContent = t; b.className = ph._tab === t ? 'on' : ''; b.onclick = () => { ph._tab = t; drawPhone(); }; strip.appendChild(b); });
+  const body = ph.querySelector('.scroll'); const top = body.scrollTop; body.innerHTML = '';
+  if (ph._tab === 'Gestures') gestureTab(body); else hapticTab(body, ph._tab);
+  if (ph._tab !== 'Gestures') {
+    const mine = Object.keys(MINE);
+    const rows = mine.map(k => { const r = document.createElement('div'); r.className = 'slot accrow'; const l = document.createElement('div'); l.appendChild(render(MINE[k].code)); const used = SLOTS.filter(s => s.p === k).map(s=>s.name); const n = document.createElement('div'); n.className='name'; n.innerHTML = `${MINE[k].name}<span class="sub">${used.length?used.join(', '):'not used'}</span>`; const b = document.createElement('button'); b.className='btn feel'; b.textContent='▶'; b.onclick=()=>play(MINE[k].code,l.firstChild,ph); r.append(l,n,b); return r; });
+    const nb = document.createElement('div'); nb.className = 'accrow'; nb.style.display = 'flex'; nb.style.gap = '8px'; nb.innerHTML = `<button class="btn pri">Tap a pattern</button><button class="btn">Compose rhythm</button>`; nb.firstChild.onclick = () => openTap(ph); rows.push(nb);
+    body.appendChild(acc('mine', 'Your patterns', mine.length ? mine.length + ' saved' : 'None yet', rows, false));
+    const br = document.createElement('div'); br.className = 'accrow'; br.appendChild(bandRows());
+    body.appendChild(acc('band', 'Band commands', `${BAND.limit} per 2 min · multi-part ${BAND.multi?'on':'off'}`, [br], true));
+  }
+  if (ph._tab === 'Gestures') footer(body);
+  const dock = ph.querySelector('.dock'); dock.innerHTML = ''; dock.appendChild(demoCard());
+  body.scrollTop = top; meters();
+}
+
+
+// ----- the gesture sheet: step 1 choose, step 2 order (only with several actions) -----
+function openGesture(x){
+  let grp = (x.on[0] && A[x.on[0]].g) || 'Journal', step = 1;
+  const sh = sheet(ph, `<div style="display:flex;align-items:center;gap:8px"><span class="gsym">${x.g}</span><b>${x.name}</b><span class="faint" style="margin-left:auto" data-step></span></div>
+    <div data-p1 style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div class="fulltabs" data-groups style="margin:10px 0 6px"></div>
+      <div class="choices" data-list></div>
+      <div class="cfg" data-cfg></div>
+    </div>
+    <div data-p2 style="display:none;flex:1;min-height:0;overflow-y:auto;margin-top:10px">
+      <div class="cfgt">Runs in this order · drag ⠿ to reorder</div><div class="order" data-order></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px" data-nav></div>`);
+  sh.classList.add('fixed');
+  const several = () => MULTI === 'many' && x.on.length > 1;
+  const nav = () => {
+    const N = sh.querySelector('[data-nav]'); N.innerHTML = '';
+    sh.querySelector('[data-p1]').style.display = step === 1 ? 'flex' : 'none';
+    sh.querySelector('[data-p2]').style.display = step === 2 ? 'block' : 'none';
+    sh.querySelector('[data-step]').textContent = several() ? `Step ${step} of 2` : '';
+    const btn = (t, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = t; b.onclick = fn; N.appendChild(b); return b; };
+    if (step === 1) {
+      btn('Do nothing', '', () => { x.on = []; x.at = {}; drawPhone(); closeSheet(ph); });
+      const go = several() ? btn('Next', 'pri', () => { step = 2; order(); nav(); }) : btn('Done', 'pri', () => closeSheet(ph));
+      go.style.marginLeft = 'auto';
+    } else {
+      btn('Previous', '', () => { step = 1; nav(); });
+      btn('Done', 'pri', () => closeSheet(ph)).style.marginLeft = 'auto';
+    }
+  };
+  const groups = () => { const g = sh.querySelector('[data-groups]'); g.innerHTML = ''; ['Journal','Band','Phone','Media'].forEach(k => { const b = document.createElement('button'); const n = ACTIONS.filter(a => a.g === k && x.on.includes(a.id)).length; b.innerHTML = k + (n ? ' <span class="dot"></span>' : ''); b.className = grp === k ? 'on' : ''; b.onclick = () => { grp = k; list(); groups(); cfg(); }; g.appendChild(b); }); };
+  const list = () => {
+    const L = sh.querySelector('[data-list]'); L.innerHTML = '';
+    for (const a of ACTIONS.filter(a => a.g === grp)) {
+      const on = x.on.includes(a.id), dis = !!a.needs, o = holders(a.id).filter(y => y !== x);
+      const row = document.createElement('div'); row.className = 'choice' + (dis ? ' dis' : '');
+      const note = dis ? a.needs : !o.length ? a.blurb : REPEATS.includes(a.id) ? `Also on ${o.map(y => y.g).join(', ')}` : `On ${o[0].g} now; choosing it here moves it`;
+      row.innerHTML = `<span class="${MULTI==='one'?'radio':'check'}${on?' on':''}">${MULTI==='many'&&on?'✓':''}</span><span class="lbl">${a.name}<span class="faint">${note}</span></span>`;
+      if (!dis) row.onclick = () => {
+        if (!on && !REPEATS.includes(a.id)) o.forEach(y => { y.on = y.on.filter(i => i !== a.id); });
+        x.on = on ? x.on.filter(i => i !== a.id) : [...x.on, a.id];
+        if (!on) x.at[a.id] = ++STAMP;
+        drawPhone(); groups(); list(); cfg(); nav();
+      };
+      L.appendChild(row);
+    }
+  };
+  // Settings for ONE action: the most recently chosen action on the tab being viewed.
+  const cfg = () => {
+    const C = sh.querySelector('[data-cfg]'); C.innerHTML = '';
+    const here = x.on.filter(id => A[id].g === grp).sort((p, q) => x.at[q] - x.at[p]);
+    const a = here[0] && A[here[0]];
+    if (!a) { C.innerHTML = '<div class="faint">Settings for the chosen action show here.</div>'; return; }
+    let h = `<div class="cfgt">${a.name}${here.length > 1 ? ' · newest of ' + here.length : ''}</div>`;
+    if (a.id === 'time') h += `<div class="fulltabs xs">${TIME_MODES.map(([k,n]) => `<button data-tm="${k}" class="${OPT.time===k?'on':''}">${n}</button>`).join('')}</div>`;
+    if (a.id === 'breathe') h += `<div class="fulltabs xs">${BREATH.map(([k,n]) => `<button data-bp="${k}" class="${OPT.bp===k?'on':''}">${n}</button>`).join('')}${[1,3,5,10].map(m => `<button data-bm="${m}" class="${OPT.bm===m?'on':''}">${m}m</button>`).join('')}</div>`;
+    if (a.id === 'moment') h += `<label class="mini"><input type="checkbox" data-fu ${OPT.followUp?'checked':''}> Ask me later what it was</label>`;
+    if (a.late) h += `<label class="mini"><input type="checkbox" data-late ${OPT.late[a.id]?'checked':''}> Also run for taps sent later</label>`;
+    else h += '<div class="faint">Runs only while your phone is connected.</div>';
+    C.innerHTML = h;
+    C.querySelectorAll('[data-tm]').forEach(e => e.onclick = () => { OPT.time = e.dataset.tm; drawPhone(); cfg(); });
+    C.querySelectorAll('[data-bp]').forEach(e => e.onclick = () => { OPT.bp = e.dataset.bp; drawPhone(); cfg(); });
+    C.querySelectorAll('[data-bm]').forEach(e => e.onclick = () => { OPT.bm = +e.dataset.bm; drawPhone(); cfg(); });
+    const fu = C.querySelector('[data-fu]'); if (fu) fu.onchange = () => { OPT.followUp = fu.checked; drawPhone(); };
+    const lt = C.querySelector('[data-late]'); if (lt) lt.onchange = () => { OPT.late[a.id] = lt.checked; drawPhone(); };
+  };
+  const order = () => {
+    const ol = sh.querySelector('[data-order]'); ol.innerHTML = '';
+    x.on.forEach((id, i) => { const it = document.createElement('div'); it.className = 'ord'; it.dataset.id = id; it.innerHTML = `<span class="grip">⠿</span><b>${i+1}</b><span style="flex:1">${A[id].name}</span><span class="x">×</span>`; it.querySelector('.x').onclick = () => { x.on = x.on.filter(k => k !== id); drawPhone(); if (!several()) step = 1; order(); nav(); groups(); list(); cfg(); }; ol.appendChild(it); });
+    dragSort(ol, ids => { x.on = ids; drawPhone(); order(); });
+  };
+  groups(); list(); cfg(); nav();
+}
+// Pointer-driven reorder (works with touch): drag an item by its grip past a neighbour's middle.
+function dragSort(ol, done){
+  ol.querySelectorAll('.grip').forEach(g => g.addEventListener('pointerdown', ev => {
+    ev.preventDefault(); const item = g.parentElement; item.classList.add('drag'); g.setPointerCapture(ev.pointerId);
+    const move = e => { const sibs = [...ol.children]; for (const s of sibs) { if (s === item) continue; const r = s.getBoundingClientRect(); if (e.clientY > r.top && e.clientY < r.bottom) { const after = e.clientY > r.top + r.height/2; ol.insertBefore(item, after ? s.nextSibling : s); } } };
+    const up = () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); item.classList.remove('drag'); done([...ol.children].map(c => c.dataset.id)); };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+  }));
+}
+
+// ----- buzz test: offered once when a new device connects
+function askProbe(dev){
+  const d = DEVICES.find(x => x.name === dev) || DEVICES[2];
+  const sh = sheet(ph, `<b>Help the app learn how ${d.name} buzzes</b>
+    <div class="muted" style="margin:8px 0">Every watch, band and phone buzzes a little differently. A short buzz test plays some buzzes and asks what you felt. The app then picks patterns this device can really play, and that feel different from each other.</div>
+    <div class="lab"><span class="k">Takes</span><span>About 5 minutes, sitting still</span><span class="k">Saved</span><span>On this phone, as a file you can read</span><span class="k">Shared</span><span>Only if you choose to send it: the device model, firmware and your answers. No health data.</span></div>
+    <div class="qbtns" style="margin-top:12px"><button class="btn pri" data-go>Start the buzz test</button><button class="btn" data-later>Not now</button></div>
+    <div class="faint" style="margin-top:8px">You can run it later from Device lab.</div>`);
+  sh.querySelector('[data-later]').onclick = () => { closeSheet(ph); toast(ph, 'Later: Device lab › Probes'); };
+  sh.querySelector('[data-go]').onclick = () => { closeSheet(ph); openLab(d.id, 'Probes', true); };
+}
+// ----- Device lab: a full screen, one device at a time, any device that can buzz
+const DEVICES = [
+  {id:'w4', name:'WHOOP 4.0', kind:'Band', fw:'41.17.3.0', link:'Bluetooth', status:'Built in · tested', can:{strength:false, pattern:'one command per buzz'}},
+  {id:'mg', name:'WHOOP MG', kind:'Band', fw:'50.36.1.0', link:'Bluetooth', status:'Built in · tested', can:{strength:true, pattern:'up to 8 effects per command'}},
+  {id:'pw3', name:'Pixel Watch 3', kind:'Watch', fw:'Wear OS 5', link:'Wear OS companion', status:'Not tested yet', can:{strength:true, pattern:'waveform'}},
+  {id:'phone', name:'This phone', kind:'Phone', fw:'Android 16', link:'Built in vibrator', status:'Not tested yet', can:{strength:true, pattern:'waveform'}},
+];
+const LABTABS = ['Taps','Probes','Motion','Live','Logs'];
+const RESULTS = {w4:{comp:'8 of 8 played as written', diff:'10 of 10 pairs distinct', at:'built in'}, mg:{comp:'8 of 8', diff:'10 of 10', at:'built in'}};
+const COMP_TESTS = ['N4*','N1f R2 N1f','N4* R4 N8*','N2* R2 N2* R2 N2*','N4pp R4 N4ff','N8* R1 N4*','N1f R1 N1f R1 N1f','N6mf R3 N2ff'];
+const DIFF_PAIRS = [['N4*','N8*'],['N2* R2 N2*','N4* R4 N4*'],['N4mp','N4ff'],['N1f R2 N1f R2 N1f','N2* R2 N2* R2 N2*'],['N4* R4 N8* R4 N4*','N8* R4 N4*']];
+function openLab(devId, tab, runNow){
+  let page = ph.querySelector('.labpage'); if (page) page.remove();
+  page = document.createElement('div'); page.className = 'labpage'; ph.appendChild(page);
+  const st = {dev: devId || 'w4', tab: tab || 'Probes'};
+  const draw = () => {
+    const d = DEVICES.find(x => x.id === st.dev);
+    page.innerHTML = `<div class="status"><span>9:10</span><span>Band connected</span></div>
+      <div class="title"><span><button class="btn link" data-back style="font-size:20px">‹</button> Device lab</span></div>
+      <div class="devrow">${DEVICES.map(x => `<button class="devchip${x.id===st.dev?' on':''}" data-d="${x.id}">${x.name}<span>${x.kind}</span></button>`).join('')}</div>
+      <div class="fulltabs" style="margin:8px 0">${LABTABS.map(t => `<button data-t="${t}" class="${t===st.tab?'on':''}">${t}</button>`).join('')}</div>
+      <div class="msgrow"><span>${d.name} · ${d.link}</span><span class="mt" style="margin-left:auto">${d.fw}</span></div>
+      <div class="scroll" data-body></div>
+      <div class="dock"><button class="btn" data-save style="width:100%;justify-content:center">Save lab log file</button></div>`;
+    page.querySelector('[data-back]').onclick = () => page.remove();
+    page.querySelectorAll('[data-d]').forEach(e => e.onclick = () => { st.dev = e.dataset.d; draw(); });
+    page.querySelectorAll('[data-t]').forEach(e => e.onclick = () => { st.tab = e.dataset.t; draw(); });
+    page.querySelector('[data-save]').onclick = () => toast(ph, 'Would open the share sheet: device-lab-' + st.dev + '.jsonl');
+    const body = page.querySelector('[data-body]');
+    if (st.tab === 'Probes') probesTab(body, d);
+    else body.innerHTML = `<div class="card faint">${({Taps:'Live tap events with timing, and the pause between double taps.', Motion:'Record a gesture. Saved only when you tap Save recording.', Live:'Devices streaming right now.', Logs:'The lab log and the developer log.'})[st.tab]}</div>`;
+    const f = document.createElement('div'); f.className = 'foot'; f.innerHTML = `<button>Looking for something?</button><span class="faint">·</span><button data-bug>Something went wrong?</button>`;
+    f.querySelector('[data-bug]').onclick = () => openReport('Device lab · ' + d.name); body.appendChild(f);
+  };
+  const probesTab = (body, d) => {
+    const r = RESULTS[d.id];
+    body.innerHTML = `<div class="card"><h4>Buzz test<span class="faint">${r ? r.at : 'not run'}</span></h4>
+      <div class="faint">Two parts. Composition: the device plays short patterns and you write down what you felt, note by note. Differentiation: you hear two patterns and say whether they felt different.</div>
+      <div class="lab" style="margin-top:8px"><span class="k">Composition</span><span>${r ? r.comp : '—'}</span><span class="k">Differentiation</span><span>${r ? r.diff : '—'}</span><span class="k">Strength</span><span>${d.can.strength ? 'Can vary' : 'One level'}</span><span class="k">Sends</span><span>${d.can.pattern}</span></div>
+      <div class="qbtns"><button class="btn pri" data-run>${r ? 'Run again' : 'Start the buzz test'}</button>${r ? '<button class="btn" data-sendres>Send result</button>' : ''}<button class="btn" data-imp>Import a result</button></div></div>
+      <div class="card"><h4>Other probes</h4><div class="lrow"><span>Buzz spacing<span class="faint" style="display:block">How close two buzz commands can be</span></span><button class="btn">Run</button></div>
+      <div class="lrow"><span>ECG touch<span class="faint" style="display:block">How fast the electrode sees a finger</span></span><button class="btn">Run</button></div></div>`;
+    body.querySelector('[data-run]').onclick = () => runTest(d, body);
+    const sr = body.querySelector('[data-sendres]'); if (sr) sr.onclick = () => openSendTest(d);
+    body.querySelector('[data-imp]').onclick = () => toast(ph, 'Would open the file picker for a buzz-test file');
+  };
+  draw();
+  if (runNow) runTest(DEVICES.find(x => x.id === st.dev), page.querySelector('[data-body]'));
+}
+// Composition then differentiation. Composition is the lab's transcriber: notes and rests, lengths, dynamics, two renditions.
+function runTest(d, body){
+  const T = {phase:'comp', k:0, rend:'A', take:{A:[], B:[]}, len:4, dot:false, rest:false, dyn:'mf', diff:[], answers:[]};
+  const codeOf = arr => arr.map(e => (e.rest ? 'R' : 'N') + e.len + (e.rest ? '' : e.dyn)).join(' ');
+  const draw = () => {
+    const total = COMP_TESTS.length + DIFF_PAIRS.length, done = T.phase === 'comp' ? T.k : COMP_TESTS.length + T.k;
+    if (T.phase === 'end') return end();
+    let h = `<div class="card"><h4>${T.phase === 'comp' ? 'Part 1 · Composition' : 'Part 2 · Differentiation'}<span class="faint">${done + 1} of ${total}</span></h4><div class="progress"><i style="width:${done / total * 100}%"></i></div>`;
+    if (T.phase === 'comp') {
+      const take = T.take[T.rend];
+      h += `<div class="faint">${d.name} plays test ${T.k + 1}. Write what you felt, in order. Play it as often as you like.</div>
+        <div class="qbtns"><button class="btn feel" data-play>▶ Play test ${T.k + 1}</button><div class="fulltabs xs" style="flex:1">${['A','B'].map(x => `<button data-r="${x}" class="${T.rend===x?'on':''}">Rendition ${x}</button>`).join('')}</div></div>
+        <div class="grp">What you felt</div><div class="takebox">${take.length ? '' : '<span class="faint">Nothing yet</span>'}</div>
+        <div class="fulltabs xs">${['pp','mp','mf','f','ff'].map(x => `<button data-dy="${x}" class="${T.dyn===x?'on':''}">${x}</button>`).join('')}</div>
+        <div class="fulltabs xs">${[[1,'16th'],[2,'8th'],[4,'¼'],[8,'½']].map(([n,l]) => `<button data-len="${n}">${l}</button>`).join('')}<button data-dot class="${T.dot?'on':''}">Dot</button></div>
+        <div class="fulltabs xs"><button data-nr="0" class="${!T.rest?'on':''}">Note</button><button data-nr="1" class="${T.rest?'on':''}">Rest</button><button data-undo>Undo</button></div>
+        <div class="qbtns"><button class="btn" data-none>Felt nothing</button><button class="btn pri" data-next style="margin-left:auto">Next</button></div>`;
+    } else {
+      const [a, b] = DIFF_PAIRS[T.k];
+      h += `<div class="faint">Feel both, then answer.</div>
+        <div class="qbtns"><button class="btn feel" data-a>▶ First</button><button class="btn feel" data-b>▶ Second</button></div>
+        <div class="qbtns"><button class="btn" data-same>Felt the same</button><button class="btn" data-diff>Felt different</button><button class="btn" data-unsure>Not sure</button></div>`;
+    }
+    body.innerHTML = h + '</div>';
+    const q = s => body.querySelector(s);
+    if (T.phase === 'comp') {
+      const tb = q('.takebox'); if (T.take[T.rend].length) tb.appendChild(pills(codeOf(T.take[T.rend]), 'lg'));
+      q('[data-play]').onclick = () => play(COMP_TESTS[T.k], null, ph);
+      body.querySelectorAll('[data-r]').forEach(e => e.onclick = () => { T.rend = e.dataset.r; draw(); });
+      body.querySelectorAll('[data-dy]').forEach(e => e.onclick = () => { T.dyn = e.dataset.dy; draw(); });
+      body.querySelectorAll('[data-nr]').forEach(e => e.onclick = () => { T.rest = e.dataset.nr === '1'; draw(); });
+      q('[data-dot]').onclick = () => { T.dot = !T.dot; draw(); };
+      body.querySelectorAll('[data-len]').forEach(e => e.onclick = () => { let n = +e.dataset.len; if (T.dot && n > 1) n = n * 3 / 2; T.take[T.rend].push({rest:T.rest, len:n, dyn:T.dyn}); T.dot = false; T.rest = !T.rest; draw(); });
+      q('[data-undo]').onclick = () => { T.take[T.rend].pop(); draw(); };
+      const next = felt => { T.answers.push({played:COMP_TESTS[T.k], A:codeOf(T.take.A), B:codeOf(T.take.B), felt}); T.take = {A:[], B:[]}; T.rend = 'A'; T.rest = false; T.k++; if (T.k === COMP_TESTS.length) { T.phase = 'diff'; T.k = 0; } draw(); };
+      q('[data-none]').onclick = () => next(false); q('[data-next]').onclick = () => next(true);
+    } else {
+      const [a, b] = DIFF_PAIRS[T.k];
+      q('[data-a]').onclick = () => play(a, null, ph); q('[data-b]').onclick = () => play(b, null, ph);
+      const ans = v => { T.diff.push(v); T.k++; if (T.k === DIFF_PAIRS.length) T.phase = 'end'; draw(); };
+      q('[data-same]').onclick = () => ans('same'); q('[data-diff]').onclick = () => ans('different'); q('[data-unsure]').onclick = () => ans('unsure');
+    }
+  };
+  const end = () => {
+    const exact = T.answers.filter(x => x.A === x.played).length, distinct = T.diff.filter(x => x === 'different').length;
+    RESULTS[d.id] = {comp: `${exact} of ${COMP_TESTS.length} written as played`, diff: `${distinct} of ${DIFF_PAIRS.length} pairs distinct`, at: 'today'};
+    body.innerHTML = `<div class="card"><h4>Buzz test done<span class="faint">${d.name}</span></h4>
+      <div class="lab"><span class="k">Composition</span><span>${exact} of ${COMP_TESTS.length} written exactly as played</span><span class="k">Differentiation</span><span>${distinct} of ${DIFF_PAIRS.length} pairs felt different</span></div>
+      <div class="grp">Played and felt</div>${T.answers.map((x, i) => `<div class="cmp"><span class="faint">${i + 1}</span><span data-p="${i}"></span><span data-f="${i}"></span></div>`).join('')}
+      <div class="qbtns" style="margin-top:10px"><button class="btn pri" data-use>Use patterns that fit</button><button class="btn" data-send>Send to OpenStrap</button></div>
+      <div class="grp">What the result file holds</div>
+      <div class="faint">Format buzz-test/1 · one JSON line per event. A header line: app and format versions, device model, firmware, link type, how the app sends a pattern. One line per composition test: the pattern sent, the bytes written, write and reply times, renditions A and B as you wrote them, felt or not. One line per pair: both patterns and your answer. No health data, no account.</div></div>`;
+    T.answers.forEach((x, i) => { body.querySelector(`[data-p="${i}"]`).appendChild(pills(x.played)); const f = body.querySelector(`[data-f="${i}"]`); if (x.A) f.appendChild(pills(x.A)); else f.innerHTML = '<span class="faint">nothing felt</span>'; });
+    body.querySelector('[data-use]').onclick = () => toast(ph, d.name + ': buzz profile saved');
+    body.querySelector('[data-send]').onclick = () => openSendTest(d);
+  };
+  draw();
+}
+function openSendTest(d){
+  const sh = sheet(ph, `<b>Send this buzz test</b><div class="faint" style="margin:2px 0 10px">${d.name} · ${d.fw}</div>
+    <div class="muted">It helps OpenStrap support ${d.name} for everyone who has one. You get a ticket you can delete later.</div>
+    <div class="choice"><span class="check on">✓</span><span class="lbl">Buzz-test file<span class="faint">buzz-test/1 · about 12 KB</span></span></div>
+    <textarea style="width:100%;height:60px;margin-top:6px;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:8px;font:13px system-ui" placeholder="Anything to add (optional)"></textarea>
+    <div class="qbtns" style="margin-top:10px"><button class="btn pri" data-send>Send</button><button class="btn" data-x>Share as a file</button></div>`);
+  sh.querySelector('[data-send]').onclick = () => { closeSheet(ph); toast(ph, 'Sent · ticket 7Q4K'); };
+  sh.querySelector('[data-x]').onclick = () => { closeSheet(ph); toast(ph, 'Would open the share sheet: buzz-test-' + d.id + '.jsonl'); };
+}
+// ----- one bug-report screen, reached from every "Something went wrong?"
+function openReport(where){
+  const sh = sheet(ph, `<b>Something went wrong?</b><div class="faint" style="margin:2px 0 10px">From ${where}</div>
+    <textarea style="width:100%;height:84px;background:var(--card2);color:var(--ink);border:0;border-radius:10px;padding:8px;font:13px system-ui" placeholder="What happened, and what did you expect?"></textarea>
+    <div class="choice"><span class="check on">✓</span><span class="lbl">Attach the app log<span class="faint">Band events and errors from the last 24 hours. No health values.</span></span></div>
+    <div class="choice"><span class="check on">✓</span><span class="lbl">Attach the last buzz test<span class="faint">if you ran one</span></span></div>
+    <div class="qbtns" style="margin-top:10px"><button class="btn pri" data-send>Send report</button><button class="btn" data-x>Share as a file</button></div>
+    <div class="faint" style="margin-top:8px">Sent encrypted to OpenStrap. You get a ticket you can delete later.</div>`);
+  sh.querySelector('[data-x]').onclick = () => { closeSheet(ph); toast(ph, 'Would open the share sheet with the report file'); };
+  sh.querySelector('[data-send]').onclick = () => { closeSheet(ph); toast(ph, 'Sent · ticket 7Q4K'); };
+}
+drawPhone();
+</script>
+</body>
+</html>
