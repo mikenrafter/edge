@@ -1,0 +1,323 @@
+{
+  "source_head": "54289a2ccaaf025f2b063f6b3310bc41c64b37e7",
+  "reviewed_before_trim": "5ce6be009179806cb1789eebe3e3e7b86cae072b",
+  "method": "Flutter3.41.6 production-widget capture;synthetic data;bundled fonts;no phone capture",
+  "trim_pixel_parity": "All56candidate screenshots byte-identical to reviewed baseline",
+  "files": [
+    {
+      "file": "approved-report.png",
+      "sha256": "875e167d168f34d094c76836087f2849b99441a18bd6531457ecfda84a3578ac",
+      "bytes": 61555
+    },
+    {
+      "file": "approved-usage.png",
+      "sha256": "1d4d25e4e9b4a536e1d5662103778e62c27dcbd337820a1978a5fd93b5373a04",
+      "bytes": 59202
+    },
+    {
+      "file": "band-query-pending.png",
+      "sha256": "e20c503ed4c6064d70e1bc1710f0503c5b2f91058fdd5bc6f9e6199d1232f683",
+      "bytes": 120575
+    },
+    {
+      "file": "battery-context-v2.html",
+      "sha256": "3e91fa0545df251bf2326be0e8a7399128d6d65a357fd741e28410af4b6c95e3",
+      "bytes": 215449
+    },
+    {
+      "file": "battery-report-v1.html",
+      "sha256": "9e3fc99b369ea1c1fcf472c03d92870b08401dde9201feadb7b5bb78a48e8ca4",
+      "bytes": 14844
+    },
+    {
+      "file": "battery-usage-v1.html",
+      "sha256": "1bc593bfc324404545c39719baaaeb8feee9dd9fd8e0c4b482d759f330ff9c16",
+      "bytes": 14843
+    },
+    {
+      "file": "built-band-detail.png",
+      "sha256": "29c55ef2b59e1705e21a9a24d9c4828bf5f85c4450d68e9cf0e758ef6afae530",
+      "bytes": 71612
+    },
+    {
+      "file": "charging-report-actions.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "charging-report-review.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "charging-report.png",
+      "sha256": "8297b488d1cab51971219c716834b26d68c98387c333ac973e282e6d1a9798d4",
+      "bytes": 62045
+    },
+    {
+      "file": "charging-usage-details.png",
+      "sha256": "b95d3bc2df4242dc20f8e8ec4de04af685e87c5c6e367c59b68db3e0f97bc15b",
+      "bytes": 97874
+    },
+    {
+      "file": "charging.png",
+      "sha256": "1ad765e1b22764ff6c3b17a4921b3c66bbf6a8e523b699169dd5dce6bd51bf24",
+      "bytes": 76797
+    },
+    {
+      "file": "detail-charging-after.png",
+      "sha256": "af86214be96b9532fb899b83c4c306b875855dba04370ddc52d9f6756a6e8541",
+      "bytes": 60385
+    },
+    {
+      "file": "detail-charging-before.png",
+      "sha256": "27be2f6f4b67f331ae1f752b10ad828fd8e0357707a0020473c0ea48dc86c57d",
+      "bytes": 60859
+    },
+    {
+      "file": "detail-dispose-before.png",
+      "sha256": "27be2f6f4b67f331ae1f752b10ad828fd8e0357707a0020473c0ea48dc86c57d",
+      "bytes": 60859
+    },
+    {
+      "file": "detail-expiry-after.png",
+      "sha256": "33887aa475a3066415478e4c7436f1f50a2f42bdf68be4c9700e82d3ea8f9501",
+      "bytes": 59581
+    },
+    {
+      "file": "detail-expiry-before.png",
+      "sha256": "27be2f6f4b67f331ae1f752b10ad828fd8e0357707a0020473c0ea48dc86c57d",
+      "bytes": 60859
+    },
+    {
+      "file": "detail-unknown-after.png",
+      "sha256": "7c68662e2737e8c14d0803b9d13685da66c1035f10632df24b39fe95c4d12f00",
+      "bytes": 59599
+    },
+    {
+      "file": "detail-unknown-before.png",
+      "sha256": "27be2f6f4b67f331ae1f752b10ad828fd8e0357707a0020473c0ea48dc86c57d",
+      "bytes": 60859
+    },
+    {
+      "file": "empty-report-actions.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "empty-report-review.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "empty-report.png",
+      "sha256": "8297b488d1cab51971219c716834b26d68c98387c333ac973e282e6d1a9798d4",
+      "bytes": 62045
+    },
+    {
+      "file": "empty-usage-details.png",
+      "sha256": "2a1b08b0e93f53b23b89b8ca6f399358af2494f7069d050c5aa9c1b2a2507c46",
+      "bytes": 91790
+    },
+    {
+      "file": "empty.png",
+      "sha256": "e7672b09bc2d95f735c822fef567e5fae469c862c0433dc4b251e135ccd6200b",
+      "bytes": 88403
+    },
+    {
+      "file": "main-band-detail.png",
+      "sha256": "87ad0ebf2eec178da4ad9065a17fbbd1ad37ead030bde8de49b9686489efb17f",
+      "bytes": 59844
+    },
+    {
+      "file": "main-devices.png",
+      "sha256": "40dfdcbd75b499344dc7af1902705a769aae2d19db285333bb03d390b4e1029e",
+      "bytes": 89375
+    },
+    {
+      "file": "range-query-pending.png",
+      "sha256": "2b00f320fa7baa921471f5658e3a326c15d9d6aca85b1d9341f2c29fce560ed0",
+      "bytes": 120323
+    },
+    {
+      "file": "ready-dark-report-actions.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "ready-dark-report-review.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "ready-dark-report.png",
+      "sha256": "8297b488d1cab51971219c716834b26d68c98387c333ac973e282e6d1a9798d4",
+      "bytes": 62045
+    },
+    {
+      "file": "ready-dark-usage-details.png",
+      "sha256": "fab79dd3f3d0286aa5f3b51fe9f52644683c061c4069f74aa2b1a0aff96625af",
+      "bytes": 89556
+    },
+    {
+      "file": "ready-dark.png",
+      "sha256": "b6dd2c135b415afd7adaaa18387e476cd337142677727658d70667706c183e63",
+      "bytes": 80300
+    },
+    {
+      "file": "ready-large-report-actions.png",
+      "sha256": "c141d939d1be1ee3f9b8c68dfc531e023cc3576c0dd8e762bdd993605cd34389",
+      "bytes": 93906
+    },
+    {
+      "file": "ready-large-report-review.png",
+      "sha256": "181538a7e83f7e099c1400dfe89d22f407b161f206643e25f43073f03b5a2287",
+      "bytes": 99702
+    },
+    {
+      "file": "ready-large-report.png",
+      "sha256": "3c4918efcd9adda6d844339227bde5506251281ef40b57455e4aeeeaf2466abe",
+      "bytes": 64593
+    },
+    {
+      "file": "ready-large-usage-details.png",
+      "sha256": "cb83bc9b4b78fdf142fa49d43a245954e8c485f0dbf7ad971bbf4e96753f02fe",
+      "bytes": 109923
+    },
+    {
+      "file": "ready-large.png",
+      "sha256": "d626dae0ae5fdcbdb7713225fc601adb5909e58b309dc0d7099f570680bd4dbc",
+      "bytes": 91063
+    },
+    {
+      "file": "ready-light-report-actions.png",
+      "sha256": "015efe7c5c3fa17e29ed13ef676a9cdfe741e80683c7eedc5bd26052fdb2fb68",
+      "bytes": 77203
+    },
+    {
+      "file": "ready-light-report-review.png",
+      "sha256": "015efe7c5c3fa17e29ed13ef676a9cdfe741e80683c7eedc5bd26052fdb2fb68",
+      "bytes": 77203
+    },
+    {
+      "file": "ready-light-report.png",
+      "sha256": "9e7a086216e7850f196cf6ccd3ac34e3add0a0549098972a0d693d7ab5c663c3",
+      "bytes": 62216
+    },
+    {
+      "file": "ready-light-usage-details.png",
+      "sha256": "a4b2f84ebd2c35ec772020a6090e58017ff8fa90f3516465f02b6f373f6ec486",
+      "bytes": 89876
+    },
+    {
+      "file": "ready-light.png",
+      "sha256": "b3676fc8d06a2931792bcf5620ff50113adc39bd4ac8734adbaaa34db6fe0fa7",
+      "bytes": 81073
+    },
+    {
+      "file": "refresh-pending.png",
+      "sha256": "7c27c00d5a5f85b4f13e9d3f5e97aacc8ee84959dde7f693bb934d5cbbbe14c1",
+      "bytes": 116958
+    },
+    {
+      "file": "refresh-settled.png",
+      "sha256": "24cc8a5305daf4cea727716d9d95b8a76d9fed418ff03eea8044cc33428c499e",
+      "bytes": 148988
+    },
+    {
+      "file": "refresh-updated.png",
+      "sha256": "adda6c08ee50d8ea49c52fc577f39107bf95f0cbe02ec447636d99d1442a88a0",
+      "bytes": 148442
+    },
+    {
+      "file": "report-logs-off.png",
+      "sha256": "ea91ffa14f85e9999093ae0dd372b9241e3cf8ad10c7235ce8c8a9390da1367e",
+      "bytes": 107437
+    },
+    {
+      "file": "report-logs-on.png",
+      "sha256": "ba19104645b77568aa4821d13920ad488c72c2142e7e4bd509abb4006fefbd31",
+      "bytes": 114092
+    },
+    {
+      "file": "report-outcome-.png",
+      "sha256": "086b006081d973f8afa8e4ec63025e149315da2beec6dd6435a136ba48780a0f",
+      "bytes": 80499
+    },
+    {
+      "file": "report-outcome-fail.png",
+      "sha256": "5a6575ae2af155ef85bdd975f779c7c8007238f58a623a54d83e000b53774c68",
+      "bytes": 80893
+    },
+    {
+      "file": "report-outcome-target.png",
+      "sha256": "69717c6769b3c435df64c494b9ce7216113884c3bc843d534681d7dcaf77f4d6",
+      "bytes": 78062
+    },
+    {
+      "file": "report-preparing-.png",
+      "sha256": "7d66c7b1912785dc7b71c79737da6539a3c61d24ad9721b07fc35f9485324a29",
+      "bytes": 76993
+    },
+    {
+      "file": "report-preparing-fail.png",
+      "sha256": "7d66c7b1912785dc7b71c79737da6539a3c61d24ad9721b07fc35f9485324a29",
+      "bytes": 76993
+    },
+    {
+      "file": "report-preparing-target.png",
+      "sha256": "56ff2e1f1bf7e7075749c3a6075020c7ec3cabb5992ed72a66755ad820bff944",
+      "bytes": 77200
+    },
+    {
+      "file": "stale-report-actions.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "stale-report-review.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "stale-report.png",
+      "sha256": "8297b488d1cab51971219c716834b26d68c98387c333ac973e282e6d1a9798d4",
+      "bytes": 62045
+    },
+    {
+      "file": "stale-usage-details.png",
+      "sha256": "4b4f577b634817b43b57e287eb157b780ecb3f5797889fe9937391bbf07d9d04",
+      "bytes": 93721
+    },
+    {
+      "file": "stale.png",
+      "sha256": "55ccdd2c8548fe1415e6b7f16d3cc6d5c02dd239522db7ac2f1db118a3715dfd",
+      "bytes": 79226
+    },
+    {
+      "file": "unknown-firmware-report-actions.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "unknown-firmware-report-review.png",
+      "sha256": "9fbc930b420b4bd1021672a32ea4fe0c36bf80bd4a29d5c2f9f4326d160db2dc",
+      "bytes": 75998
+    },
+    {
+      "file": "unknown-firmware-report.png",
+      "sha256": "8297b488d1cab51971219c716834b26d68c98387c333ac973e282e6d1a9798d4",
+      "bytes": 62045
+    },
+    {
+      "file": "unknown-firmware-usage-details.png",
+      "sha256": "28f0d203f0041092020fb93af49173fbfa7bda752b30e949ed0dfe6d50f3bdea",
+      "bytes": 93509
+    },
+    {
+      "file": "unknown-firmware.png",
+      "sha256": "909a22cb9e351608f75622447674408b68dbf04c2ee0450904015f449a8f79e2",
+      "bytes": 83551
+    }
+  ]
+}
