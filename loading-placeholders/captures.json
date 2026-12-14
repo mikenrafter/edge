@@ -1,0 +1,103 @@
+{
+  "approved_reference": "capture-v2",
+  "owner_approval": "the GIF look for placeholders is approved",
+  "animation_timing": "Initial unsupported queries use immediate ink with a200ms minimum. Warm refresh fades old content for250ms, then chooses available new data or ink. Operation STOP is separate from visual settling.",
+  "files": {
+    "refresh-80.gif": {
+      "sha256": "2f001b9db89760575874c11a698a48829815c34c2241ab88e30186017d197e6e",
+      "bytes": 292193,
+      "controlled_read_ms": 80,
+      "capture_source": "3bfe14fd030c4316cf4a5608634edfdd82c43d78",
+      "viewport": [
+        411,
+        891
+      ],
+      "method": "Production loaded HomeScreen, actual RefreshIndicator.onRefresh and LocalRepository future gate, Flutter controlled frame clock, bundled fonts",
+      "actual_refresh_callback_completed": true,
+      "same_query": true,
+      "initial_literal": "73",
+      "loaded_literal": "41",
+      "distinct_post_completion_frames": 23,
+      "before_hold_ms": 2000,
+      "after_hold_ms": 2000
+    },
+    "refresh-180.gif": {
+      "sha256": "ea85ab24a55cc96119735fd72451df0e67b3c5ea14094e2ad7b309a81f51ce93",
+      "bytes": 294279,
+      "controlled_read_ms": 180,
+      "capture_source": "3bfe14fd030c4316cf4a5608634edfdd82c43d78",
+      "viewport": [
+        411,
+        891
+      ],
+      "method": "Production loaded HomeScreen, actual RefreshIndicator.onRefresh and LocalRepository future gate, Flutter controlled frame clock, bundled fonts",
+      "actual_refresh_callback_completed": true,
+      "same_query": true,
+      "initial_literal": "73",
+      "loaded_literal": "41",
+      "distinct_post_completion_frames": 18,
+      "before_hold_ms": 2000,
+      "after_hold_ms": 2000
+    },
+    "refresh-220.gif": {
+      "sha256": "ef58a81110ebb7da3d2a218bd2fe30b375e55930c56e67782cb3877ea020bead",
+      "bytes": 294570,
+      "controlled_read_ms": 220,
+      "capture_source": "3bfe14fd030c4316cf4a5608634edfdd82c43d78",
+      "viewport": [
+        411,
+        891
+      ],
+      "method": "Production loaded HomeScreen, actual RefreshIndicator.onRefresh and LocalRepository future gate, Flutter controlled frame clock, bundled fonts",
+      "actual_refresh_callback_completed": true,
+      "same_query": true,
+      "initial_literal": "73",
+      "loaded_literal": "41",
+      "distinct_post_completion_frames": 16,
+      "before_hold_ms": 2000,
+      "after_hold_ms": 2000
+    },
+    "refresh-1200.gif": {
+      "sha256": "6c759c0f98f771402592d7e35cf4937f42fcf14d25e7f8d7c81ecde183e7f67e",
+      "bytes": 547428,
+      "controlled_read_ms": 1200,
+      "capture_source": "3bfe14fd030c4316cf4a5608634edfdd82c43d78",
+      "viewport": [
+        411,
+        891
+      ],
+      "method": "Production loaded HomeScreen, actual RefreshIndicator.onRefresh and LocalRepository future gate, Flutter controlled frame clock, bundled fonts",
+      "actual_refresh_callback_completed": true,
+      "same_query": true,
+      "initial_literal": "73",
+      "loaded_literal": "41",
+      "distinct_post_completion_frames": 27,
+      "before_hold_ms": 2000,
+      "after_hold_ms": 2000
+    },
+    "refresh-4000.gif": {
+      "sha256": "109846c0090d1c284d0ab0a47f0d4268f23be2a10324800b9f971aec652ee804",
+      "bytes": 1103023,
+      "controlled_read_ms": 4000,
+      "capture_source": "3bfe14fd030c4316cf4a5608634edfdd82c43d78",
+      "viewport": [
+        411,
+        891
+      ],
+      "method": "Production loaded HomeScreen, actual RefreshIndicator.onRefresh and LocalRepository future gate, Flutter controlled frame clock, bundled fonts",
+      "actual_refresh_callback_completed": true,
+      "same_query": true,
+      "initial_literal": "73",
+      "loaded_literal": "41",
+      "distinct_post_completion_frames": 27,
+      "before_hold_ms": 2000,
+      "after_hold_ms": 2000
+    }
+  },
+  "viewer": {
+    "path": "actual-refresh-captures-v2.html",
+    "bytes": 3378063,
+    "sha256": "55e7a93371cff4a52565c4422cc461861eb17781bb3ec36b3fafff0bce1555da"
+  },
+  "source_equality": "Home/Sleep and shared renderer files in loading-screens-v2 match the captured implementation; layer split changes no rendered production code."
+}
