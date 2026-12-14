@@ -1,0 +1,154 @@
+{
+  "head": "24273ca9c3a32cefd59572cd9e63e4dd2feeb7f4",
+  "method": "Flutter test production widgets, bundled fonts, RepaintBoundary outside MaterialApp and Navigator; actual HelpReportFooter taps; no phone or native OS capture",
+  "version": "0.14.0+86",
+  "theme": "buildTheme(Brightness.dark)",
+  "locale": "en",
+  "textScale": 1,
+  "fixtures": {
+    "sharedPreferences": {},
+    "settings": "section:null, healthStore:Health Connect, pubspec version, remaining constructor defaults; listed callbacks are noops",
+    "help": "HelpScreen() default complete kGuideCatalogue, unknown band, no topic filter",
+    "doubleTap": {
+      "chosen": "none",
+      "supported": [
+        "none",
+        "mediaPlayPause",
+        "mediaNext",
+        "mediaPrev",
+        "volumeUp",
+        "volumeDown",
+        "ringPhone",
+        "torch",
+        "markMoment",
+        "workoutToggle",
+        "logWater",
+        "broadcastToTasker"
+      ],
+      "onPick": "noop"
+    },
+    "reports": "unchanged main ReportIssueScreen defaults; blank fields, database switches off, no screenshot, no submission"
+  },
+  "captures": [
+    {
+      "file": "band-context-settings-top.png",
+      "sha256": "938fad4330236856e45a35a277b9df2e677ef4d529c2230dee61bf0d6a5abb0b",
+      "screen": "Settings",
+      "state": "initial production entry",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-settings-footer.png",
+      "sha256": "fff368fa49d413dfdb57293de3a953745591ac30e0f38d17b5bb6dce6b11fd46",
+      "screen": "Settings",
+      "state": "bottom of actual full entry with surrounding context",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-settings-report-top.png",
+      "sha256": "9cd0ab8a9da291ec9546fe7d69e8430fee235fc7f7cae661eac1e548c2928ac8",
+      "screen": "Settings",
+      "state": "existing full form reached through actual footer",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-settings-report-bottom.png",
+      "sha256": "f313df46a066ce5c80ee10ef3cee863b438b65b1ad9481305f35d136e8aa4058",
+      "screen": "Settings",
+      "state": "existing attachments and actions, no submission",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-help-top.png",
+      "sha256": "b2dc5c033ee288c52b46c8cfa7d62fc4c2aff66cc1198eae8f1a7625f69a2273",
+      "screen": "Help",
+      "state": "initial production entry",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-help-footer.png",
+      "sha256": "ce87ebc9f1a084c0fcb07f33609e551e04c4f8470ebf9ffe8ca42b13d4b24f1c",
+      "screen": "Help",
+      "state": "bottom of actual full entry with surrounding context",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-help-report-top.png",
+      "sha256": "9cd0ab8a9da291ec9546fe7d69e8430fee235fc7f7cae661eac1e548c2928ac8",
+      "screen": "Help",
+      "state": "existing full form reached through actual footer",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-help-report-bottom.png",
+      "sha256": "f313df46a066ce5c80ee10ef3cee863b438b65b1ad9481305f35d136e8aa4058",
+      "screen": "Help",
+      "state": "existing attachments and actions, no submission",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-double-tap-top.png",
+      "sha256": "c8694896b64b81d181e6fa2e517312add6cd6e21c78be17bb0f8fc105713ca25",
+      "screen": "Double-tap",
+      "state": "initial production entry",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-double-tap-footer.png",
+      "sha256": "078ae62ea75b4c97130243ffb41bef2bff3acd509f88806cb96240b6b3823e77",
+      "screen": "Double-tap",
+      "state": "bottom of actual full entry with surrounding context",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-double-tap-report-top.png",
+      "sha256": "9cd0ab8a9da291ec9546fe7d69e8430fee235fc7f7cae661eac1e548c2928ac8",
+      "screen": "Double-tap",
+      "state": "existing full form reached through actual footer",
+      "pixelSize": [
+        411,
+        891
+      ]
+    },
+    {
+      "file": "band-context-double-tap-report-bottom.png",
+      "sha256": "f313df46a066ce5c80ee10ef3cee863b438b65b1ad9481305f35d136e8aa4058",
+      "screen": "Double-tap",
+      "state": "existing attachments and actions, no submission",
+      "pixelSize": [
+        411,
+        891
+      ]
+    }
+  ]
+}
