@@ -1,0 +1,71 @@
+{
+  "head": "b9fc71ce38015f0f98536faa2c62d7c8f86e7bc0",
+  "baseline": "07d3f92381551cf4428919e50ca6655f35f66447",
+  "method": "Flutter3.41.6 production widget renderer; synthetic held repository reads;400x1400; bundled fonts",
+  "images": [
+    {
+      "file": "before-home-initial.png",
+      "sha256": "1558abd6c56e5a34520e5806c4b0a2fd736c114bbb09a1a657068613d9e0668f"
+    },
+    {
+      "file": "after-home-initial.png",
+      "sha256": "1a94f663637ff360050861ecbe624b4fa42bc9fc8df9efdf08d547f2a9a03ccd"
+    },
+    {
+      "file": "before-home-settled.png",
+      "sha256": "3c7416371afb956debbd7d8f1f558240eb85a11f1f439d5224ec7e7fc6e3fed6"
+    },
+    {
+      "file": "after-home-settled.png",
+      "sha256": "3c7416371afb956debbd7d8f1f558240eb85a11f1f439d5224ec7e7fc6e3fed6"
+    },
+    {
+      "file": "before-home-refresh.png",
+      "sha256": "3c7416371afb956debbd7d8f1f558240eb85a11f1f439d5224ec7e7fc6e3fed6"
+    },
+    {
+      "file": "after-home-refresh.png",
+      "sha256": "e90d12939f52b0b72b34be437821744692f7b01b2952b88ab49ed55320d70346"
+    },
+    {
+      "file": "before-home-day.png",
+      "sha256": "db181027040b1608b689d71b53bb6821a9463164d2a8660329867857d31d15f1"
+    },
+    {
+      "file": "after-home-day.png",
+      "sha256": "9cdb1db554461feac7b67185c0e538e8ccd9466ea2cd4882e124cda69fd4f965"
+    },
+    {
+      "file": "before-sleep-initial.png",
+      "sha256": "5d2624325881eefd5508e2d33494b3771bf4bde30f475846325135a7f0e2b8f9"
+    },
+    {
+      "file": "after-sleep-initial.png",
+      "sha256": "91728166909df24086e383b0cb77efe05e0b27adbb7bb6ee181706e04594df5e"
+    },
+    {
+      "file": "before-sleep-settled.png",
+      "sha256": "138680ab6d89b224c3cc160b9a64edf889b8848082dff06cb8744b0bc914d003"
+    },
+    {
+      "file": "after-sleep-settled.png",
+      "sha256": "138680ab6d89b224c3cc160b9a64edf889b8848082dff06cb8744b0bc914d003"
+    },
+    {
+      "file": "before-sleep-refresh.png",
+      "sha256": "138680ab6d89b224c3cc160b9a64edf889b8848082dff06cb8744b0bc914d003"
+    },
+    {
+      "file": "after-sleep-refresh.png",
+      "sha256": "19fe1450999b48945de52d6124f575c01ea2ebfc5f1afce88a792c49dc51b56c"
+    },
+    {
+      "file": "before-sleep-day.png",
+      "sha256": "e6b8f3a3a0676e8c706f80a2fe6b790c355b6cd8b058268c8e8b64a78d456147"
+    },
+    {
+      "file": "after-sleep-day.png",
+      "sha256": "589e5b4143a148f4c2062770c45e540aeee11ef8b1e05312fdfd9f1814b94fd2"
+    }
+  ]
+}
