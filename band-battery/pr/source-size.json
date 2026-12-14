@@ -1,0 +1,248 @@
+{
+  "base": "e579b80e15cb2c2d07356526ad3899ab93d67606",
+  "head": "54289a2ccaaf025f2b063f6b3310bc41c64b37e7",
+  "files": [
+    {
+      "path": "lib/ble/ble_engine.dart",
+      "area": "BLE acceptance",
+      "added": 103,
+      "deleted": 0,
+      "changed": 103,
+      "net": 103,
+      "catalog_excluded": false,
+      "behavior": "Capture immutable battery evidence only for the accepted paired connection; clear identity and firmware witnesses across sessions."
+    },
+    {
+      "path": "lib/data/db.dart",
+      "area": "Storage",
+      "added": 70,
+      "deleted": 6,
+      "changed": 76,
+      "net": 64,
+      "catalog_excluded": false,
+      "behavior": "Schema 65 to 66, nullable evidence fields, collision-preserving normal/import merge, identity/range filtering before limits."
+    },
+    {
+      "path": "lib/l10n/app_de.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_en.arb",
+      "area": "Translation catalogs",
+      "added": 111,
+      "deleted": 1,
+      "changed": 112,
+      "net": 110,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_es.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_fr.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_hi.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_pt.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_ru.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_th.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/l10n/app_zh.arb",
+      "area": "Translation catalogs",
+      "added": 70,
+      "deleted": 1,
+      "changed": 71,
+      "net": 69,
+      "catalog_excluded": true,
+      "behavior": "Battery labels, disclosure and existing Battery-row wording in nine catalogs."
+    },
+    {
+      "path": "lib/notify/battery_forecast.dart",
+      "area": "Forecast integration",
+      "added": 1,
+      "deleted": 1,
+      "changed": 2,
+      "net": 0,
+      "catalog_excluded": false,
+      "behavior": "Preserve the caller UTC/local representation when constructing sampledAt; estimator and thresholds remain unchanged."
+    },
+    {
+      "path": "lib/notify/battery_usage.dart",
+      "area": "Evidence policy",
+      "added": 162,
+      "deleted": 0,
+      "changed": 162,
+      "net": 162,
+      "catalog_excluded": false,
+      "behavior": "Reject stale, gapped, conflicting, charging/unknown and mixed-context runs; reuse BatteryForecaster for rates and firmware windows."
+    },
+    {
+      "path": "lib/state/app_state.dart",
+      "area": "App orchestration",
+      "added": 44,
+      "deleted": 46,
+      "changed": 90,
+      "net": -2,
+      "catalog_excluded": false,
+      "behavior": "Wire both engine constructors to accepted-observation persistence, remove mutable snapshot writes, refresh readers and filter overnight warning by band."
+    },
+    {
+      "path": "lib/support/issue_report.dart",
+      "area": "Focused report archive",
+      "added": 69,
+      "deleted": 9,
+      "changed": 78,
+      "net": 60,
+      "catalog_excluded": false,
+      "behavior": "Choose focused collection before general health reads, enforce inventory and log consent, cap log bytes, normalize receiver category/flags."
+    },
+    {
+      "path": "lib/ui2/profile/battery_usage.dart",
+      "area": "Battery UI",
+      "added": 761,
+      "deleted": 0,
+      "changed": 761,
+      "net": 761,
+      "catalog_excluded": false,
+      "behavior": "Usage, chart, attributed/unattributed ranges, firmware comparisons, retry/loading races and focused reviewed report/share flow."
+    },
+    {
+      "path": "lib/ui2/profile/devices.dart",
+      "area": "Existing device UI",
+      "added": 49,
+      "deleted": 24,
+      "changed": 73,
+      "net": 25,
+      "catalog_excluded": false,
+      "behavior": "Battery-row route and band-scoped forecast refresh, expiry, disposal and stale request rejection."
+    },
+    {
+      "path": "test/battery_acceptance_hardening_test.dart",
+      "area": "Tests",
+      "added": 391,
+      "deleted": 0,
+      "changed": 391,
+      "net": 391,
+      "catalog_excluded": false,
+      "behavior": "Actual BLE acceptance, immutable queued persistence, context boundaries, notification and real focused-collection proofs."
+    },
+    {
+      "path": "test/battery_durability_hardening_test.dart",
+      "area": "Tests",
+      "added": 300,
+      "deleted": 0,
+      "changed": 300,
+      "net": 300,
+      "catalog_excluded": false,
+      "behavior": "Literal v65 migration/repair, close/reopen, same-key multi-band collisions, export/import and selected SQL limit witnesses."
+    },
+    {
+      "path": "test/battery_report_hardening_test.dart",
+      "area": "Tests",
+      "added": 180,
+      "deleted": 0,
+      "changed": 180,
+      "net": 180,
+      "catalog_excluded": false,
+      "behavior": "Exact focused archive, opt-in log cap, effective server flags and existing receiver category validation."
+    },
+    {
+      "path": "test/battery_ui_hardening_test.dart",
+      "area": "Tests",
+      "added": 846,
+      "deleted": 0,
+      "changed": 846,
+      "net": 846,
+      "catalog_excluded": false,
+      "behavior": "Shipped route, actual report/share handler, query races, masking, failures, expiry/disposal, consent, accessibility and screenshot fixtures."
+    },
+    {
+      "path": "test/battery_usage_hardening_test.dart",
+      "area": "Tests",
+      "added": 231,
+      "deleted": 0,
+      "changed": 231,
+      "net": 231,
+      "catalog_excluded": false,
+      "behavior": "Rate equivalence, freshness/gap limits, duplicates, physical identity and witnessed firmware contexts."
+    },
+    {
+      "path": "test/issue_report_test.dart",
+      "area": "Tests",
+      "added": 7,
+      "deleted": 1,
+      "changed": 8,
+      "net": 6,
+      "catalog_excluded": false,
+      "behavior": "Existing general-report control inventory updated for additive report payload support."
+    }
+  ],
+  "totals": {
+    "files": 23,
+    "added": 3885,
+    "deleted": 96,
+    "changed": 3981,
+    "net": 3789,
+    "catalog_changed": 680,
+    "counted_changed": 3301
+  },
+  "reviewed_baseline": "5ce6be009179806cb1789eebe3e3e7b86cae072b",
+  "reviewed_baseline_changed": 4400,
+  "reduction_from_reviewed_baseline": 419
+}

@@ -1,0 +1,16 @@
+{
+  "head": "54289a2ccaaf025f2b063f6b3310bc41c64b37e7",
+  "reviewed_baseline": "5ce6be009179806cb1789eebe3e3e7b86cae072b",
+  "main_base": "e579b80e15cb2c2d07356526ad3899ab93d67606",
+  "tests_passed": 112,
+  "tests_failed": 0,
+  "analyzer_items": 14,
+  "analyzer": "No issues found",
+  "baseline_changed": 4400,
+  "changed": 3981,
+  "reduction": 419,
+  "catalog_lines": 680,
+  "counted": 3301,
+  "identical_screenshots": 56,
+  "tested_hashes_match": true
+}
