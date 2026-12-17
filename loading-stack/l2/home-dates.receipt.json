@@ -1,0 +1,19 @@
+{
+  "head": "7d2aacd84fb5bfe2762066b576c7a8c50e431c87",
+  "scene": "home-dates",
+  "controlled_delay_ms": 700,
+  "observed_completion_ms": 700,
+  "motion_settled_ms": 1220,
+  "before_hold_ms": 2000,
+  "after_hold_ms": 2000,
+  "manifest_sha256": "500ebf7c7019472919d813f911b9d6839896ed07c73bed320c515469ce342320",
+  "gif_sha256": "99c6ba78a55b84a4c6f97e3a7dc26bbcc0d29ad6bb914e1873cebfdf3970ff0d",
+  "bytes": 316295,
+  "captured_motion_frames": 91,
+  "encoded_frames": 291,
+  "frame_ms": 20,
+  "loop_duration_ms": 5820,
+  "loop": "infinite",
+  "transforms": "Real annotated still holds and GIF palette only; no scaling or interpolation",
+  "timing_claim": "Controlled repository delay, not physical-device timing"
+}
