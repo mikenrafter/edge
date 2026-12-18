@@ -1,0 +1,19 @@
+{
+  "head": "8398a1444898bf4bbb92c2e0e7146c8b3d7bec7b",
+  "scene": "empty-journal-history-reduced",
+  "controlled_delay_ms": 600,
+  "observed_completion_ms": 600,
+  "motion_settled_ms": 600,
+  "before_hold_ms": 2000,
+  "after_hold_ms": 2000,
+  "manifest_sha256": "bb78cf5ff0e5ce7377d9c8d9a6fce77bbc7996728f9ba6ebd5a91a5b959220f5",
+  "gif_sha256": "ace72d6a6528c4816c04e1d18b3fc2ed9835ec908ce0d6ffd656961a38534af2",
+  "bytes": 57034,
+  "captured_motion_frames": 91,
+  "encoded_frames": 291,
+  "frame_ms": 20,
+  "loop_duration_ms": 5820,
+  "loop": "infinite",
+  "transforms": "Real annotated still holds and GIF palette only; no scaling or interpolation",
+  "timing_claim": "Controlled repository delay, not physical-device timing"
+}

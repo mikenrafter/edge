@@ -1,0 +1,19 @@
+{
+  "head": "7657a0f79837197a850f1738f8335df2215aa6c4",
+  "scene": "same-brand-watch",
+  "controlled_delay_ms": 600,
+  "observed_completion_ms": 600,
+  "motion_settled_ms": 1120,
+  "before_hold_ms": 2000,
+  "after_hold_ms": 2000,
+  "manifest_sha256": "bcf36093af0f21233c4946d0d4ebf46c6b3e0be85a1eb1f26681872d41482d31",
+  "gif_sha256": "d2b96ef79ecac009586d6412bafe25de76988db0a18fa6f20c8125c01a95ccfe",
+  "bytes": 286687,
+  "captured_motion_frames": 91,
+  "encoded_frames": 291,
+  "frame_ms": 20,
+  "loop_duration_ms": 5820,
+  "loop": "infinite",
+  "transforms": "Real annotated still holds and GIF palette only; no scaling or interpolation",
+  "timing_claim": "Controlled repository delay, not physical-device timing"
+}

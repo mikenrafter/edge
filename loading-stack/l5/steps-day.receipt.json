@@ -1,0 +1,19 @@
+{
+  "head": "69aecc33a5fe4f3a932736ed889c7753e8a10d85",
+  "scene": "steps-day",
+  "controlled_delay_ms": 600,
+  "observed_completion_ms": 600,
+  "motion_settled_ms": 1120,
+  "before_hold_ms": 2000,
+  "after_hold_ms": 2000,
+  "manifest_sha256": "3b1a9e82d7f1c90b6730daa6c0b7cd8909636e22c629b55d70e3eace659a7c57",
+  "gif_sha256": "a238f8043791eef6db2ee3cd6a59ddc6c1552f9b9964bb87c18ad5b079ab84b6",
+  "bytes": 307540,
+  "captured_motion_frames": 91,
+  "encoded_frames": 291,
+  "frame_ms": 20,
+  "loop_duration_ms": 5820,
+  "loop": "infinite",
+  "transforms": "Real annotated still holds and GIF palette only; no scaling or interpolation",
+  "timing_claim": "Controlled repository delay, not physical-device timing"
+}

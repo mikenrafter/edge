@@ -1,0 +1,19 @@
+{
+  "head": "8398a1444898bf4bbb92c2e0e7146c8b3d7bec7b",
+  "scene": "chat-restore-reduced",
+  "controlled_delay_ms": 600,
+  "observed_completion_ms": 600,
+  "motion_settled_ms": 600,
+  "before_hold_ms": 2000,
+  "after_hold_ms": 2000,
+  "manifest_sha256": "a5dc01d448e1b868f3a0849d33c9790380e7da828233a8fc3add6225aac0dd90",
+  "gif_sha256": "7740bc5c7adcdeb405e0772a9b5e59e52b86c5159a2b45f5953994fab7821ec8",
+  "bytes": 46484,
+  "captured_motion_frames": 91,
+  "encoded_frames": 291,
+  "frame_ms": 20,
+  "loop_duration_ms": 5820,
+  "loop": "infinite",
+  "transforms": "Real annotated still holds and GIF palette only; no scaling or interpolation",
+  "timing_claim": "Controlled repository delay, not physical-device timing"
+}

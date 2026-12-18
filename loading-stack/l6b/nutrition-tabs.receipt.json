@@ -1,0 +1,19 @@
+{
+  "head": "8398a1444898bf4bbb92c2e0e7146c8b3d7bec7b",
+  "scene": "nutrition-tabs",
+  "controlled_delay_ms": 600,
+  "observed_completion_ms": 600,
+  "motion_settled_ms": 1120,
+  "before_hold_ms": 2000,
+  "after_hold_ms": 2000,
+  "manifest_sha256": "dcc541994ed68596da841001775e04921a9c35664a100c555e1a1aada9233bc4",
+  "gif_sha256": "3aa054592848898bcdc1391062c7487892db95be62e9c1f37d0601184214774d",
+  "bytes": 362296,
+  "captured_motion_frames": 91,
+  "encoded_frames": 291,
+  "frame_ms": 20,
+  "loop_duration_ms": 5820,
+  "loop": "infinite",
+  "transforms": "Real annotated still holds and GIF palette only; no scaling or interpolation",
+  "timing_claim": "Controlled repository delay, not physical-device timing"
+}
