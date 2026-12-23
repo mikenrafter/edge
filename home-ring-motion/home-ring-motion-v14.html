@@ -1,0 +1,788 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home ring motion v14</title>
+<style>
+:root{
+  --bg:#0B1017;--card:#151C26;--card2:#1D2632;--track:#222A37;--ph:#2A3443;
+  --ink:#F1F5F9;--ink2:#94A3B8;--ink3:#7F8DA0;
+  --green:#22C55E;--yellow:#EAB308;--purple:#A78BFA;--blue:#60A5FA;
+  --deep:#7DA6F7;--rem:#2DD4BF;--light:#7DD3FC;--awake:#FB923C;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.app{max-width:430px;margin:0 auto;padding:12px 16px 40px;min-height:100vh}
+.top{display:flex;align-items:center;justify-content:space-between;padding:8px 0 4px}
+.top h1{font-size:28px;margin:0;font-weight:700;letter-spacing:-.01em}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--card2);display:grid;place-items:center;color:var(--ink2);font-weight:600;font-size:14px}
+.day{display:flex;align-items:center;gap:6px;margin:6px 0 2px}
+.day button{background:var(--card);border:0;color:var(--ink);width:34px;height:34px;border-radius:10px;font-size:18px;cursor:pointer}
+.day .lbl{flex:1;text-align:center;font-weight:600}
+.sync{color:var(--ink3);font-size:13px;text-align:center;margin-bottom:12px;cursor:pointer}
+.sync b{color:var(--ink2);font-weight:500}
+.card{background:var(--card);border-radius:20px;padding:18px 14px}
+.rings{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.rc{display:flex;flex-direction:column;align-items:center}
+.dial{position:relative;width:96px;height:96px;max-width:100%}
+.dial canvas{width:100%;height:100%;display:block}
+.dial svg{position:absolute;left:50%;top:50%;width:20px;height:20px;transform:translate(-50%,-50%)}
+.txt{position:relative;margin-top:12px;height:44px;width:100%;text-align:center}
+.txt .v,.txt .s{position:absolute;left:0;right:0}
+.txt .v{top:0;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.txt .s{top:26px;font-size:12px;color:var(--ink3)}
+.bar{position:absolute;left:50%;transform:translateX(-50%);background:var(--ph);border-radius:6px}
+.lbl3{font-size:12px;color:var(--ink2);margin-bottom:2px;text-align:center}
+.sec{margin-top:12px}
+.sec h3{margin:0 0 10px;font-size:15px;font-weight:600}
+.strip{position:relative;height:34px}
+.strip .real,.strip .phl{position:absolute;inset:0;border-radius:8px}
+.strip .real{display:flex;gap:2px;align-items:flex-end}
+.strip .real i{flex:1;background:var(--blue);border-radius:2px;opacity:.85}
+.strip .phl{background:var(--ph)}
+.sig{display:flex;align-items:center;gap:12px}
+.sig .ic{width:36px;height:36px;border-radius:10px;background:#12301F;display:grid;place-items:center;color:var(--green)}
+.sig .mid{flex:1}
+.sig .mid .k{font-size:13px;color:var(--ink2)}
+.sig .txt{margin:0;height:40px;text-align:left}
+.sig .txt .bar{left:0;transform:none}
+.mini{width:20px;height:20px}
+.mini canvas{width:20px;height:20px;display:block}
+.detail{display:flex;flex-direction:column;align-items:center;padding:20px 14px}
+.big{position:relative;width:150px;height:150px}
+.big canvas{width:150px;height:150px;display:block}
+.big .txt{position:absolute;inset:0;margin:0;height:auto}
+.big .txt .v{top:46px;font-size:40px}
+.big .txt .s{top:98px}
+.big .txt .bar:first-child{top:50px!important;width:60px!important;height:32px!important}
+.big .txt .bar+.bar{top:96px!important}
+.screenlbl{color:var(--ink3);font-size:12px;margin:22px 0 6px}
+.row2{display:flex;justify-content:space-between;color:var(--ink3);font-size:12px;margin-top:6px;position:relative}
+/* demo cards */
+.demo{margin-top:28px}
+.demo .card{margin-top:12px}
+.demo h4{margin:0 0 4px;font-size:15px}
+.demo p.hint{margin:0 0 10px;color:var(--ink3);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--card2);color:var(--ink);border:1px solid transparent;border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer}
+.chip.on{border-color:var(--blue);background:#1C2A40}
+.chip .rec{color:var(--green);font-size:11px;margin-left:4px}
+.desc{color:var(--ink2);font-size:13px;margin-top:8px;min-height:36px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--ink2);margin-top:8px}
+.legend span::before{content:"";display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;background:var(--c)}
+#tl{width:100%;height:150px;display:block}
+.scene{font-size:13px;color:var(--ink2);margin-top:6px}
+.trig{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.trig button{background:var(--card2);color:var(--ink);border:1px solid transparent;border-radius:12px;padding:10px 6px;font-size:13px;cursor:pointer;line-height:1.2}
+.trig button kbd{display:block;color:var(--ink3);font:11px ui-monospace,monospace;margin-top:2px}
+.trig button.go{border-color:var(--green);background:#12301F}
+.trig button:disabled{opacity:.35;cursor:default}
+.mirror{display:flex;justify-content:space-around;align-items:center;background:var(--bg);border-radius:14px;padding:10px 6px}
+.mirror canvas{width:72px;height:72px}
+.mirror .mstep{width:24px;height:24px}
+.state{font-size:13px;color:var(--ink2);margin-top:8px;min-height:18px}
+.state b{color:var(--ink);font-weight:600}
+.sl{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;margin-top:10px}
+.sl label{font-size:13px}
+.sl label code{color:var(--ink3);font-size:11px;margin-left:4px}
+.sl output{font:13px ui-monospace,monospace;color:var(--ink2);text-align:right;min-width:56px}
+.sl input{grid-column:1/3;width:100%;accent-color:#60A5FA}
+.reset{margin-top:12px}
+.app{padding-bottom:230px}
+.dock{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:100%;max-width:430px;z-index:10;
+  background:rgba(21,28,38,.96);backdrop-filter:blur(8px);border-top:1px solid #2A3443;border-radius:16px 16px 0 0;padding:8px 10px 10px;box-shadow:0 -8px 24px rgba(0,0,0,.4)}
+.dtop{display:flex;align-items:center;gap:4px;margin-bottom:6px}
+.tab{background:none;border:0;color:var(--ink3);font-size:12px;padding:4px 8px;border-radius:8px;cursor:pointer}
+.tab.on{color:var(--ink);background:var(--card2)}
+.dstate{margin-left:auto;font:11px ui-monospace,monospace;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52%}
+.page{display:none}.page.on{display:block}
+.tb{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.tb button{background:var(--card2);color:var(--ink);border:1px solid transparent;border-radius:10px;padding:7px 2px;font-size:11.5px;cursor:pointer;line-height:1.15}
+.tb button.go{border-color:var(--green);background:#12301F}
+.tb button:disabled{opacity:.3;cursor:default}
+.row{display:flex;align-items:center;gap:4px;margin-top:6px;flex-wrap:wrap}
+.row .k{font-size:11.5px;color:var(--ink3);width:62px;flex:none}
+.seg{display:inline-flex;background:var(--card2);border-radius:8px;padding:2px}
+.seg button{background:none;border:0;color:var(--ink2);font-size:11.5px;padding:4px 8px;border-radius:6px;cursor:pointer}
+.seg button.on{background:#1C2A40;color:var(--ink)}
+.seg button.rec::after{content:"•";color:var(--green);margin-left:3px}
+.ms{display:grid;grid-template-columns:62px 1fr 48px;gap:6px;align-items:center;margin-top:4px}
+.ms .k{font-size:11.5px;color:var(--ink3)}
+.ms input{width:100%;accent-color:#60A5FA}
+.ms output{font:11px ui-monospace,monospace;color:var(--ink2);text-align:right}
+.cap{font-size:11.5px;color:var(--ink2);margin-top:6px;min-height:30px;line-height:1.3}
+.vg{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 10px}
+.vr{display:flex;align-items:center;gap:4px}
+.vr .k{font-size:11.5px;color:var(--ink3);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vr .k b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.vr button{background:var(--card2);color:var(--ink);border:0;border-radius:8px;width:30px;height:26px;font-size:14px;cursor:pointer}
+.vr button:disabled{opacity:.3}
+.pager{display:flex;gap:4px;justify-content:center;margin-top:4px}
+.pager i{width:5px;height:5px;border-radius:50%;background:#3A4556}.pager i.on{background:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><h1>Today</h1><div class="avatar">A</div></div>
+  <div class="day"><button id="prev" aria-label="Previous day">‹</button><div class="lbl" id="dayLbl">Mon, Dec 21</div><button id="next" aria-label="Next day">›</button></div>
+  <div class="sync" id="syncLine">Synced <b>2 min ago</b> · tap to refresh</div>
+
+  <div class="card">
+    <div class="rings">
+      <div class="rc"><div class="lbl3">Recovery</div><div class="dial"><canvas id="r0"></canvas>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="i0"><rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2M11 9l-2 3h3l-2 3"/></svg></div>
+        <div class="txt" id="t0"></div></div>
+      <div class="rc"><div class="lbl3">Strain</div><div class="dial"><canvas id="r1"></canvas>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="i1"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
+        <div class="txt" id="t1"></div></div>
+      <div class="rc"><div class="lbl3">Sleep</div><div class="dial"><canvas id="r2"></canvas>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="i2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg></div>
+        <div class="txt" id="t2"></div></div>
+    </div>
+  </div>
+
+  <div class="card sec">
+    <h3>Breakdown of your day</h3>
+    <div class="strip"><div class="real" id="stripReal"></div><div class="phl" id="stripPh"></div></div>
+    <div class="row2"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span></div>
+  </div>
+
+  <div class="card sec sig">
+    <div class="ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v-2.4C4 11.5 3 10.5 3 8c0-2.7 1.5-6 4.5-6C9.4 2 10 3.8 10 5.5c0 3.1-2 5.7-2 8.7V16a2 2 0 1 1-4 0zM20 20v-2.4c0-2.1 1-3.1 1-5.6 0-2.7-1.5-6-4.5-6C14.6 6 14 7.8 14 9.5c0 3.1 2 5.7 2 8.7V20a2 2 0 1 0 4 0z"/></svg></div>
+    <div class="mid"><div class="k">Steps</div><div class="txt" id="t3"></div></div>
+    <div class="mini"><canvas id="r3"></canvas></div>
+  </div>
+
+  <div class="screenlbl">Recovery detail screen (same data, opened from the Recovery ring)</div>
+  <div class="card detail">
+    <div class="big"><canvas id="r4"></canvas><div class="txt" id="t4"></div></div>
+  </div>
+
+  <!-- Mock-up-only: the timing chart, at the end of the page -->
+  <div class="demo">
+    <div class="card"><h4>Timing chart</h4><p class="hint">The last triggered phase, from its first frame.</p>
+      <canvas id="tl"></canvas><div class="legend" id="legend"></div></div>
+  </div>
+</div>
+<div class="dock" id="dock">
+  <div class="dtop">
+    <button class="tab on" data-p="play">Play</button><button class="tab" data-p="time">Timing</button><button class="tab" data-p="look">Look</button><button class="tab" data-p="vals">Values</button>
+    <div class="dstate" id="stateLbl"></div>
+  </div>
+  <div class="page on" id="p-play">
+    <div class="tb">
+      <button id="b-first">First<br>load</button><button id="b-land">Value<br>lands</button><button id="b-sync">Sync<br>update</button>
+      <button id="b-day">Day<br>step</button><button id="b-ref">Refresh</button><button id="b-replay">Replay</button>
+    </div>
+    <div class="row"><span class="k">Speed</span><span class="seg" id="g-speed"></span><span class="seg" id="g-rm"></span></div>
+  </div>
+  <div class="page" id="p-time">
+    <div id="sliders"></div>
+    <div class="row"><span class="k">Read takes</span><span class="seg" id="g-read"></span><span class="seg"><button id="b-reset">Reset</button></span></div>
+  </div>
+  <div class="page" id="p-vals">
+    <div class="vg" id="vals"></div>
+    <div class="row"><span class="k">Presets</span><span class="seg" id="g-pre"></span></div>
+  </div>
+  <div class="page" id="p-look">
+    <div class="row"><span class="k">Load-in</span><span class="seg" id="g-in"></span></div>
+    <div class="row"><span class="k">Update</span><span class="seg" id="g-up"></span></div>
+    <div class="row"><span class="k">Sleep</span><span class="seg" id="g-sl"></span></div>
+    <div class="row"><span class="k">Target</span><span class="seg" id="g-tg"></span></div>
+    <div class="cap" id="cap"></div>
+  </div>
+</div>
+
+<script>
+(()=>{
+// ---- timing tokens (sliders)
+const DEF={fade:250,mini:200,reveal:800,stag:110,unwind:250,offset:0,zone:350,tick:120};
+const TM={...DEF};
+const SLIDERS=[
+ ['fade','Fade',50,600,10],
+ ['reveal','Ring draw',200,1600,20],
+ ['stag','Stagger',0,300,10],
+];
+let readMs=0; // 0 = manual
+let EASE='eoc';
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COL={track:css('--track'),ph:css('--ph'),card:css('--card'),ink:css('--ink'),ink3:css('--ink3'),
+  green:css('--green'),yellow:css('--yellow'),purple:css('--purple'),deep:css('--deep'),rem:css('--rem'),light:css('--light'),awake:css('--awake')};
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const seg=(t,s,d)=>d<=0?(t>=s?1:0):clamp((t-s)/d);
+const EASES={eoc:['Ease out cubic (PR)',x=>1-Math.pow(1-x,3)],eoq:['Ease out quart',x=>1-Math.pow(1-x,4)],eio:['Ease in-out cubic',x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2]};
+const ease=x=>EASES[EASE][1](x);
+const eic=x=>x*x*x, eoq2=x=>1-(1-x)*(1-x), eoc=x=>1-Math.pow(1-x,3);
+const lerp=(a,b,k)=>a+(b-a)*k;
+function hex(c){if(c.startsWith('rgb'))return c.match(/[\d.]+/g).slice(0,3).map(Number);c=c.replace('#','');return [0,2,4].map(i=>parseInt(c.substr(i,2),16))}
+function mix(a,b,k){const A=hex(a),B=hex(b);return 'rgb('+A.map((v,i)=>Math.round(lerp(v,B[i],k))).join(',')+')'}
+
+// ---- data: two days, mutable by syncs
+const base={
+ mon:{label:'Mon, Dec 21',rec:72,strain:9.4,tod:[0.6,3.1,4.2,1.5],tgt:{at:12,lo:10,hi:14},sleepMin:432,need:480,steps:8412,stages:[['deep',.14],['rem',.20],['light',.50],['awake',.06]]},
+ sun:{label:'Sun, Dec 20',rec:58,strain:14.8,tod:[0.8,5.5,6.0,2.5],tgt:{at:11,lo:9,hi:13},sleepMin:396,need:480,steps:11240,stages:[['deep',.12],['rem',.17],['light',.48],['awake',.055]]},
+};
+const live={mon:structuredClone(base.mon),sun:structuredClone(base.sun)};
+const SYNCS=[{strain:+2.7,steps:+1218},{strain:-3.1,rec:+4,steps:+402},{strain:+1.4,sleepMin:+18,steps:+655}];
+let syncIx=0;
+function bump(d,delta){const n=structuredClone(d);
+  for(const k in delta){if(k==='tgt'||k==='set')continue;n[k]=Math.round((n[k]+delta[k])*10)/10;}
+  if(delta.set){Object.assign(n,structuredClone(delta.set));}
+  n.strain=clamp(n.strain,0,21);
+  if(n.tod){const ds=n.strain-d.strain; n.tod=d.tod.slice(); if(ds>0) n.tod[2]+=ds; // a sync adds to the current period
+    const sum=n.tod.reduce((a,b)=>a+b,0); if(sum>0) n.tod=n.tod.map(x=>x*n.strain/sum);} n.rec=clamp(Math.round(n.rec),0,100); n.steps=Math.max(0,Math.round(n.steps)); n.sleepMin=Math.max(30,n.sleepMin);
+  if(n.tgt){n.tgt={...n.tgt};} if(delta.sleepMin){const k=n.sleepMin/d.sleepMin;n.stages=n.stages.map(([s,f])=>[s,f*k]);}
+  if(delta.tgt){const t=clamp(d.tgt.at+delta.tgt,3,19);n.tgt={at:t,lo:t-2,hi:t+2};}
+  return n;}
+const hm=m=>Math.floor(m/60)+'h '+String(Math.round(m%60)).padStart(2,'0')+'m';
+function texts(d){return [
+  [String(d.rec), d.rec>=67?'Recovered':'Moderate'],
+  [d.strain.toFixed(1), 'of 21 · aim '+d.tgt.lo+'–'+d.tgt.hi],
+  [hm(d.sleepMin), Math.round(d.sleepMin/d.need*100)+'% of 8h'],
+  [d.steps.toLocaleString('en-US'), Math.round(d.steps/100)+'% of goal'],
+  [String(d.rec), d.rec>=67?'Recovered':'Moderate'],
+];}
+const recCol=d=>d.rec>=67?COL.green:COL.yellow;
+// Strain against its target: lighter under, the usual purple inside, deeper over.
+let STRAINMODE='sections'; // solid | shade | sections | tod
+const STRAIN_UNDER='#C9B5FD', STRAIN_OVER='#8B5CF6';
+const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
+// Shade by value: the hue follows the value as it is drawn, fading across each
+// zone edge over 1.2 strain instead of stepping.
+function strainShade(d,f){const v=f*21,t=d.tgt; if(!t) return COL.purple;
+  const u=smooth((v-(t.lo-.6))/1.2), w=smooth((v-(t.hi-.6))/1.2);
+  return mix(mix(STRAIN_UNDER,COL.purple,u),STRAIN_OVER,w);}
+const TOD_COL=['#6D5BD0','#D8CCFE','#A78BFA','#8B5CF6']; // night, morning, afternoon, evening
+// Sections: under the zone light, the zone the usual purple, past it deeper. Time of day: one band per period.
+function strainSegs(d,f){
+  if(STRAINMODE==='sections'){const t=d.tgt; if(!t) return [{from:0,to:f,col:COL.purple}];
+    const lo=t.lo/21,hi=t.hi/21, v=f*21;
+    // inside the target range the sections sit close together; past it the deeper one stands out
+    const inRange=smooth((v-(t.lo-.6))/1.2)*(1-smooth((v-(t.hi-.6))/1.2));
+    const under=mix(STRAIN_UNDER,COL.purple,.6*inRange);
+    return [{from:0,to:Math.min(f,lo),col:under},{from:lo,to:Math.min(f,hi),col:COL.purple},{from:hi,to:f,col:STRAIN_OVER}].filter(x=>x.to>x.from);}
+  const tod=d.tod||[d.strain]; let a=0; const out=[];
+  tod.forEach((v,k)=>{const b=a+v/21; if(Math.min(b,f)>a) out.push({from:a,to:Math.min(b,f),col:TOD_COL[k%4]}); a=b;});
+  return out;}
+const segMode=()=>STRAINMODE==='sections'||STRAINMODE==='tod';
+const clipSegs=(segs,a,b)=>segs.map(x=>({...x,from:Math.max(x.from,a),to:Math.min(x.to,b)})).filter(x=>x.to>x.from);
+const fracOfI=(i,dd)=>(i===0||i===4)?dd.rec/100:i===1?dd.strain/21:i===3?dd.steps/10000:dd.sleepMin/dd.need;
+
+// ---- variants (unchanged from v2)
+const SHORT={in:{A:'PR',B:'Cross',C:'Hand-off',D:'Track'},up:{A:'Tween',B:'Trace',C:'Snap'},out:{A:'Fade',B:'Unwind',C:'Hold'},sl:{A:'Scale',B:'Slide',C:'Relay'},tg:{A:'Square',B:'Draw',C:'Last'}};
+const V={
+ in:{sel:'D',opts:{
+  A:['PR today','The arc starts on the frame the value lands, under the placeholder fade-out and the ring fade-in.'],
+  B:['Crossfade + draw','Placeholder ring and real ring crossfade over the fade while the arc draws from the same frame.'],
+  C:['Hand-off','Placeholder fades out, then the ring fades in and the arc starts drawing as it appears.'],
+  D:['Placeholder becomes track','The placeholder ring stops pulsing and turns into the track; the arc draws on top from the frame the value lands. Text keeps the default fade.','rec'],
+ }},
+ up:{sel:'B',opts:{
+  A:['Tween','Arc moves old → new over the ring draw, easing out. The number swaps with the default fade.'],
+  B:['Tween + trace','As A, and the part that changed is drawn a step lighter, then settles once the arc lands.','rec'],
+  C:['Snap + ghost','The arc is at the new value on the first frame. The added part fades in; a removed part lingers as a ghost and fades out.'],
+ }},
+ out:{sel:'C',opts:{
+  A:['Fade to placeholder','System default: the ring fades out, then the placeholder fades in.'],
+  B:['Unwind','The arc retracts to zero (easing in) while the text fades; the track becomes the placeholder.'],
+  C:['Unwind on day step, hold on refresh','A day step unwinds. A refresh keeps the arc dimmed and pulsing, then moves straight to the new value.','rec'],
+ }},
+ sl:{sel:'B',opts:{
+  A:['Scale','All four stage arcs grow together (PR today).'],
+  B:['Slide out','Each stage slides out from under the one before it, one stagger later, and settles at its place. No gaps; done on the same beat as Scale.','rec'],
+  C:['Relay','One tip draws the stages in order, on exactly the Scale timing curve; each join gets a small accent as the tip passes it.'],
+ }},
+ tg:{sel:'B',opts:{
+  A:['Today (square, static)','Square-ended zone and tick, there from the first frame.'],
+  B:['Rounded, draws in','Round ends. The zone draws low → high over the zone time; the tick grows in after the tick delay.','rec'],
+  C:['Rounded, lands last','Round ends. Tick and zone grow in once the arc has landed.'],
+ }},
+};
+
+// ---- phase machine. kinds: ph (first read), in, up, out (day step), refresh, resolve, rest
+let day='mon';
+let phase={kind:'ph',from:null,to:live.mon,t:0,readT:0};
+let shown=null; // the values on screen when settled
+let lastTrigger=null, queuedLand=false;
+let speed=1, reduced=false, last=null, samples=[];
+let drawnFracs=[0,0,0,0,0];
+
+const outLen=()=>{const v=V.out.sel; if(reduced) return 0;
+  if(phase.kind==='refresh'&&v==='C') return TM.fade;
+  return TM.fade*2;};
+function canLand(){ if(!['ph','out','refresh'].includes(phase.kind)) return false; return true; }
+function landReadyAt(){ // the system shows a placeholder at least loadingMinimum once it is up
+  if(phase.kind==='ph') return TM.mini;
+  return outLen()+TM.mini; }
+let lastSpec=null;
+function setPhase(p){if(!p.replay&&p.kind!=='rest')lastSpec={...p};phase={t:0,...p};samples=[];}
+function trig(kind,{record=true}={}){
+  if(record) lastTrigger=kind;
+  queuedLand=false;
+  const cur=phase.kind==='rest'||['in','up','resolve'].includes(phase.kind)?phase.to:null;
+  if(kind==='first'){ setPhase({kind:'ph',from:null,to:live[day]}); return; } // keeps today's values; Values > Back to base resets
+  if(kind==='land'){ if(!canLand()) return;
+    if(phase.t<landReadyAt()&&!reduced){queuedLand=true;return;}
+    doLand(); return; }
+  if(kind==='sync'){ if(!cur) return; const n=bump(cur,SYNCS[syncIx++%SYNCS.length]); live[day]=n;
+    setPhase({kind:'up',from:cur,to:n,fromFracs:drawnFracs.slice()}); return; }
+  if(kind==='day'){ if(!cur) return; day=day==='mon'?'sun':'mon';
+    setPhase({kind:'out',from:cur,to:live[day]}); return; }
+  if(kind==='ref'){ if(!cur) return; const n=bump(cur,{strain:+0.8,steps:+865}); live[day]=n;
+    setPhase({kind:'refresh',from:cur,to:n}); return; }
+}
+function doLand(){
+  queuedLand=false;
+  if(phase.kind==='ph'||phase.kind==='out') setPhase({kind:'in',from:null,to:phase.to,prevTgt:phase.kind==='out'?phase.from.tgt:null});
+  else if(phase.kind==='refresh') setPhase({kind:'resolve',from:phase.from,to:phase.to});
+}
+function replay(){
+  // the last phase again, with the same values it had
+  if(!lastSpec) return; queuedLand=false;
+  setPhase({...structuredClone(lastSpec),fromFracs:null,replay:true});
+}
+
+// ---- per ring state
+function pulse(t){const p=(t/1100)%2;return .78+.22*(p<=1?p:2-p)}
+function stageFracs(d,drawT,k){
+  // Stages as {n,start,len,accent}: drawn as butt bands, then a round cap disc at
+  // every stage's end laid over its clockwise neighbour (as paintSpiral does).
+  const st=d.stages, out=[], v=V.sl.sel, R=TM.reveal;
+  const E=[];let acc=0;for(const [,f] of st){acc+=f;E.push(acc);}
+  if(v==='A'){let a=0;for(const [n,f] of st){out.push({n,start:a,len:f*k});a+=f*k;}return out;}
+  if(v==='B'){ // each stage's tip leaves the previous stage's tip and travels to its own end
+    const stg=Math.min(TM.stag,R/st.length), dur=R-stg*(st.length-1); let prev=0;
+    st.forEach(([n],i)=>{const p=ease(seg(drawT,i*stg,dur)); const tip=lerp(prev,E[i],p);
+      out.push({n,start:prev,len:Math.max(0,tip-prev)}); prev=tip;});
+    return out;}
+  // C relay: one tip on the Scale curve; a stage shows once the tip reaches it
+  const tip=acc*k; let a=0;
+  st.forEach(([n,f],i)=>{const len=clamp(tip-a,0,f);
+    const accent=i<st.length-1?(tip>=E[i]?clamp(1-(tip-E[i])/.05):0):(drawT>=R?1-seg(drawT,R,160):0);
+    out.push({n,start:a,len,accent});a+=f;});
+  return out;
+}
+const atRest=d=>stageFracs(d,1e9,1);
+function ringState(i,ph,t){
+  const s={ph:0,trackInk:0,ringA:1,frac:0,stages:null,tgtZone:1,tickS:1,tickA:1,trace:null,dim:0};
+  const d=ph.to, from=ph.from, R=reduced, FADE=TM.fade, REV=TM.reveal;
+  const fracOf=dd=>fracOfI(i,dd);
+  if(ph.kind==='ph'){s.ph=1;s.trackInk=1;s.ringA=0;return s;}
+  if(ph.kind==='rest'){s.frac=fracOf(d); if(i===2) s.stages=atRest(d); return s;}
+  const tgtIn=drawT=>{const v=V.tg.sel;
+    if(v==='A'||R){s.tgtZone=1;s.tickS=1;s.tickA=1;return;}
+    if(v==='B'){s.tgtZone=eoc(seg(drawT,0,TM.zone));s.tickS=eoc(seg(drawT,TM.tick,300));s.tickA=seg(drawT,TM.tick,150);return;}
+    s.tgtZone=eoc(seg(drawT,REV+TM.tick*0,TM.zone));s.tickS=eoc(seg(drawT,REV-60+TM.tick,260));s.tickA=seg(drawT,REV-60+TM.tick,120);};
+  const drawIn=(drawT,fromFrac)=>{
+    const k=R?1:ease(seg(drawT,0,REV)), to=fracOf(d);
+    s.frac=fromFrac!=null?lerp(fromFrac,to,k):to*k;
+    if(i===2){
+      if(fromFrac!=null){s.stages=atRest(d);const sc=to>0?s.frac/to:0;let st=0;s.stages.forEach(x=>{x.len*=sc;x.start=st;st+=x.len;});}
+      else s.stages=R?atRest(d):stageFracs(d,drawT,k);
+    }
+    if(i===1&&fromFrac==null) tgtIn(R?1e9:drawT);
+  };
+  if(ph.kind==='in'||ph.kind==='resolve'){
+    const v=V.in.sel, hold=ph.kind==='resolve'&&V.out.sel==='C', fromFrac=ph.kind==='resolve'?fracOf(from):null;
+    if(R){drawIn(1e9,null);return s;}
+    if(hold){if(i===0||i===1||i===4){s.colFrom=from;s.colK=ease(seg(t,0,REV));}s.dim=1-seg(t,0,FADE);drawIn(t,fromFrac);traceFor(s,fracOf(from),fracOf(d),t);return s;}
+    let st=0;
+    if(v==='A'){s.ph=1-seg(t,0,FADE);s.trackInk=1;s.ringA=seg(t,FADE,FADE);}
+    if(v==='B'){s.ph=1-seg(t,0,FADE);s.trackInk=1;s.ringA=seg(t,0,FADE);}
+    if(v==='C'){s.ph=1-seg(t,0,FADE);s.trackInk=1;s.ringA=seg(t,FADE,FADE);st=FADE;}
+    if(v==='D'){s.trackInk=1-seg(t,0,FADE);}
+    drawIn(t-st,fromFrac); return s;
+  }
+  if(ph.kind==='up'){
+    const a=ph.fromFracs?ph.fromFracs[i]:fracOf(from), b=fracOf(d), v=V.up.sel;
+    if(i===2){s.stages=atRest(d);s.fromStages=atRest(from);}
+    if(R||Math.abs(a-b)<1e-6){s.frac=b;if(i===2&&Math.abs(a-b)>=1e-6){}return s;}
+    if(i===0||i===1||i===4){s.colFrom=from;s.colK=ease(seg(t,0,v==='C'?400:REV));}
+    if(v==='C'){s.frac=b;s.trace={from:a,to:b,a:b>a?seg(t,0,400):1-seg(t,0,400),mode:b>a?'in':'ghost'};}
+    else {s.frac=lerp(a,b,ease(seg(t,0,REV))); traceFor(s,a,b,t);}
+    if(i===2){const sc=b>0?s.frac/b:0;let st=0;s.stages.forEach(x=>{x.len*=sc;x.start=st;st+=x.len;});}
+    return s;
+  }
+  if(ph.kind==='out'||ph.kind==='refresh'){
+    const a=fracOf(from), v=V.out.sel, hold=ph.kind==='refresh'&&v==='C';
+    if(R){s.ph=1;s.trackInk=1;s.ringA=0;return s;}
+    if(hold){s.frac=a;s.dim=seg(t,0,FADE);if(i===2)s.stages=atRest(from);return s;}
+    if(v==='A'||v==='C'){s.frac=a;s.ringA=1-seg(t,0,FADE);s.ph=seg(t,FADE,FADE);s.trackInk=1;if(i===2)s.stages=atRest(from);}
+    else {const k=1-eic(seg(t,0,TM.unwind));s.frac=a*k;s.trackInk=seg(t,TM.unwind*.6,FADE);
+      if(i===2){s.stages=atRest(from);let st=0;s.stages.forEach(x=>{x.len*=k;x.start=st;st+=x.len;});}}
+    return s;
+  }
+  return s;
+}
+function traceFor(s,a,b,t){if(Math.abs(a-b)<1e-6||V.up.sel!=='B')return;s.trace={from:a,to:b,a:1-seg(t,TM.reveal*.6,600),mode:'trace'};}
+
+function textState(i,ph,t){
+  const T=texts(ph.to), F=ph.from?texts(ph.from):null, FADE=TM.fade;
+  if(ph.kind==='rest') return {cur:T[i],a:1,ph:0};
+  if(reduced){ if(['ph','out','refresh'].includes(ph.kind)) return {cur:null,ph:1}; return {cur:T[i],a:1,ph:0}; }
+  if(ph.kind==='ph') return {cur:null,ph:1};
+  if(ph.kind==='in'||ph.kind==='resolve') return {cur:T[i],a:seg(t,FADE,FADE),ph:1-seg(t,0,FADE)};
+  if(ph.kind==='up'){ if(F[i][0]===T[i][0]&&F[i][1]===T[i][1]) return {cur:T[i],a:1,ph:0};
+    return t<FADE?{cur:F[i],a:1-seg(t,0,FADE),ph:0}:{cur:T[i],a:seg(t,FADE,FADE),ph:0};}
+  return t<FADE?{cur:F[i],a:1-seg(t,0,FADE),ph:0}:{cur:null,ph:seg(t,FADE,FADE)};
+}
+
+// ---- painting
+const cvs=[0,1,2,3,4].map(i=>document.getElementById('r'+i));
+const STROKE=[7,7,7,3,14];
+let sizeEpoch=0; addEventListener('resize',()=>{sizeEpoch++;dirty=true;});
+function setup(c){const dp=devicePixelRatio||1;
+  if(c.__ep!==sizeEpoch){const r=c.getBoundingClientRect();c.__w=r.width;c.__h=r.height;c.__ep=sizeEpoch;
+    const W=Math.round(r.width*dp),H=Math.round(r.height*dp); if(c.width!==W||c.height!==H){c.width=W;c.height=H;}}
+  const g=c.__g||(c.__g=c.getContext('2d'));g.setTransform(dp,0,0,dp,0,0);return [g,c.__w,c.__h];}
+const ang=f=>-Math.PI/2+2*Math.PI*f;
+function arc(g,cx,cy,r,f0,f1,col,w,cap){if(f1-f0<=0.0005)return;g.beginPath();g.arc(cx,cy,r,ang(f0),ang(f1));g.strokeStyle=col;g.lineWidth=w;g.lineCap=cap;g.stroke();}
+function capDot(g,cx,cy,r,f,col,w){g.beginPath();g.arc(cx+Math.cos(ang(f))*r,cy+Math.sin(ang(f))*r,w/2,0,Math.PI*2);g.fillStyle=col;g.fill();}
+// ---- the real spiral geometry (lib/ui2/spiral_ring.dart): past one lap the
+// radius eases inward by 0.75 stroke over the first 30% of the next lap; a
+// separator line (1.5 px at stroke 20, scaled, none under 0.5 px) runs along the
+// upper lap's outer edge; caps are discs at each segment's true end.
+let OVER='plus'; // owner: plus always (owner: the spiral second lap is the old look)
+const inset=(s,st)=>{if(s<=1)return 0;const lap=Math.floor(s),x=clamp((s-lap)/.3);return .75*st*((lap-1)+(1-Math.cos(Math.PI*x))/2);};
+const radAt=(s,r0,st)=>OVER==='border'?r0:Math.max(r0-inset(s,st),Math.min(r0,1.5*st));
+const sepW=st=>{const w=1.5*Math.min(1,st/20);return w<.5?0:w;};
+const sepFrom=(lap,st)=>lap>1?lap:1+.3*Math.acos(1-2*clamp(.5/(.75*st)))/Math.PI;
+function sat(r0,st){const fl=Math.min(r0,1.5*st),step=.75*st;if(r0<=fl)return 1;return Math.floor((r0-fl)/step)+(((r0-fl)%step)>1e-9?1:0)+1;}
+function spt(cx,cy,s,rad){const a=ang(s);return [cx+Math.cos(a)*rad,cy+Math.sin(a)*rad];}
+function sband(g,cx,cy,r0,st,a,b,col,grow){if(b-a<=1e-5)return;const n=Math.max(2,Math.ceil((b-a)*360)),h=st/2+grow;g.beginPath();
+  for(let i=0;i<=n;i++){const s=a+(b-a)*i/n,[x,y]=spt(cx,cy,s,radAt(s,r0,st)+h);i?g.lineTo(x,y):g.moveTo(x,y);}
+  for(let i=n;i>=0;i--){const s=a+(b-a)*i/n,[x,y]=spt(cx,cy,s,radAt(s,r0,st)-h);g.lineTo(x,y);}
+  g.closePath();g.fillStyle=col;g.fill();}
+function sdisc(g,cx,cy,r0,st,s,col,grow){const [x,y]=spt(cx,cy,s,radAt(s,r0,st));g.beginPath();g.arc(x,y,st/2+grow,0,Math.PI*2);g.fillStyle=col;g.fill();}
+// segs: [{from,to,col,acc}] in laps. gradient: 55% -> 100% colour along the bar, pre-blended on the card.
+function overflowOutline(g,cx,cy,r0,st,o){
+  // a capsule around the overflow: round at both ends, drawn in the card colour
+  const h=st/2, w=Math.max(2,st*.46), n=Math.max(2,Math.ceil(o*360));
+  const [sx,sy]=spt(cx,cy,0,r0), a0=ang(0), [tx,ty]=spt(cx,cy,o,r0), a1=ang(o);
+  g.beginPath();
+  for(let i=0;i<=n;i++){const [x,y]=spt(cx,cy,o*i/n,r0+h);i?g.lineTo(x,y):g.moveTo(x,y);}
+  g.arc(tx,ty,h,a1,a1+Math.PI,false);
+  for(let i=n;i>=0;i--){const [x,y]=spt(cx,cy,o*i/n,r0-h);g.lineTo(x,y);}
+  g.arc(sx,sy,h,a0+Math.PI,a0+2*Math.PI,false);
+  g.closePath(); g.strokeStyle=COL.card; g.lineWidth=w; g.lineJoin='round'; g.stroke();
+}
+// Plus: past 100% both ends pull back from 12 o'clock and a "+" sits in the gap:
+// the ring is drawn to that point and says it goes beyond it.
+function plusMark(g,cx,cy,r0,st,k,col){
+  if(k<=0) return; const [x,y]=spt(cx,cy,0,r0), arm=st*.5*k, w=Math.max(1.2,st*.28);
+  g.save(); g.lineCap='round'; g.strokeStyle=col; g.lineWidth=w; g.globalAlpha*=clamp(k*1.4);
+  g.beginPath(); g.moveTo(x-arm,y); g.lineTo(x+arm,y); g.moveTo(x,y-arm); g.lineTo(x,y+arm); g.stroke(); g.restore();
+}
+// A final section shorter than 0.5 strain (0.5/21 of a lap, about 8.6 degrees)
+// is drawn in the colour before it, so a sliver never sits on the previous
+// section's cap. Between 1x and 1.5x that length its own colour fades in, so a
+// growing arc never steps.
+const TAIL_MIN=.5/21;
+function tinyTail(segs){
+  if(segs.length<2) return segs;
+  const last=segs[segs.length-1], prev=segs[segs.length-2], len=last.to-last.from;
+  if(len>=TAIL_MIN*1.5||Math.abs(prev.to-last.from)>1e-4) return segs;
+  if(len<TAIL_MIN) return [...segs.slice(0,-2),{...prev,to:last.to}];
+  const k=smooth((len-TAIL_MIN)/(TAIL_MIN*.5));
+  return [...segs.slice(0,-1),{...last,col:mix(prev.col,last.col,k)}];
+}
+function spiral(g,cx,cy,r0,st,segs,{gradient=false,capStart=null,over=null,pk=null}={}){
+  segs=segs.filter(x=>x.to-x.from>1e-5); if(!segs.length) return;
+  segs=tinyTail(segs);
+  const room=sat(r0,st), total=Math.min(Math.max(...segs.map(x=>x.to)),room);
+  const colAt=(x,s)=>gradient?mix(COL.card,x.col,.55+.45*clamp(s/total)):x.col;
+  const startCap=capStart??(total<1);
+  const paint=(x,a,b)=>{const grow=(x.acc||0);
+    if(!gradient){sband(g,cx,cy,r0,st,a,b,x.col,grow);return;}
+    const n=Math.max(1,Math.ceil((b-a)*90));for(let k=0;k<n;k++){const u=a+(b-a)*k/n,v=a+(b-a)*(k+1)/n;sband(g,cx,cy,r0,st,u,Math.min(b,v+.002),colAt(x,(u+v)/2),grow);}};
+  const mode=OVER==='auto'?(r0>=24?'plus':'border'):OVER;
+  const L0=over!=null?1+over:Math.max(...segs.map(x=>x.to));
+  if(mode==='plus'&&L0<=1+1e-6&&pk) pk.__plusAt=null;
+  if(mode==='plus'&&L0>1+1e-6){
+    // each end pulls back far enough for its round cap, a clear pad, then half the plus
+    const g0=(.5*st+.55*st+.5*st+.15*st)/(2*Math.PI*r0);
+    let on=1; if(pk&&!reduced){ if(pk.__plusAt==null) pk.__plusAt=performance.now(); on=eoc(clamp((performance.now()-pk.__plusAt)/(TM.fade*.6)/Math.max(speed,.05))); }
+    const sh=g0*on;
+    const map=v=>sh+Math.min(v,1)*(1-2*sh);
+    const clipped=segs.map(x=>({...x,from:map(x.from),to:map(x.to)})).filter(x=>x.to>x.from);
+    for(const x of clipped.slice().reverse()) paint(x,x.from,x.to+.002);
+    sdisc(g,cx,cy,r0,st,clipped[0].from,colAt(clipped[0],0),clipped[0].acc||0);
+    for(const x of clipped) sdisc(g,cx,cy,r0,st,x.to,colAt(x,x.to),x.acc||0);
+    plusMark(g,cx,cy,r0,st,on,COL.ink);
+    return;
+  }
+  if(mode==='border'||mode==='plus'){
+    // Past 100%: one full lap underneath, never covered; the overflow is only a
+    // hollow card-coloured outline over it, as long as the overflow.
+    const clipped=segs.map(x=>({...x,to:Math.min(x.to,1)})).filter(x=>x.to>x.from);
+    for(const x of clipped.slice().reverse()) paint(x,x.from,x.to+(x.to<1?.002:0));
+    if(startCap) sdisc(g,cx,cy,r0,st,clipped[0].from,colAt(clipped[0],0),clipped[0].acc||0);
+    for(const x of clipped) if(x.to<1||Math.max(...segs.map(y=>y.to))<=1) sdisc(g,cx,cy,r0,st,x.to,colAt(x,x.to),x.acc||0);
+    const tip=Math.max(...clipped.map(x=>x.to)), capF=(st/2)/(2*Math.PI*r0);
+    if(tip<1&&1-tip<3*capF){ // 99% must not read as 100%: mask the overlap with the card
+      const last=clipped[clipped.length-1], bw=Math.max(1.2,st*.24), back=(st/2+bw)/(2*Math.PI*r0)*1.1;
+      sdisc(g,cx,cy,r0,st,tip,COL.card,bw);
+      paint(last,Math.max(last.from,tip-back),tip);
+      sdisc(g,cx,cy,r0,st,tip,colAt(last,tip),last.acc||0);
+    }
+    const ov=Math.min(over??Math.max(0,Math.max(...segs.map(x=>x.to))-1),.999);
+    if(ov>1e-4) overflowOutline(g,cx,cy,r0,st,ov);
+    return;
+  }
+  for(let lap=0;lap<Math.ceil(total);lap++){
+    const ps=segs.map(x=>({x,a:Math.max(x.from,lap),b:Math.min(x.to,lap+1,total)})).filter(p=>p.b>p.a);
+    if(!ps.length)continue;
+    for(const p of ps.slice().reverse()) paint(p.x,p.a,p.b===p.x.to?p.b:p.b+.003);
+    const w=sepW(st); if(lap>=1&&w>0){const from=Math.max(Math.min(...ps.map(p=>p.a)),sepFrom(lap,st)),to=Math.max(...ps.map(p=>p.b));
+      if(to>from){const n=Math.max(2,Math.ceil((to-from)*360));g.beginPath();for(let i=0;i<=n;i++){const s=from+(to-from)*i/n,[x,y]=spt(cx,cy,s,radAt(s,r0,st)+st/2);i?g.lineTo(x,y):g.moveTo(x,y);}
+        g.strokeStyle=COL.card;g.lineWidth=w;g.stroke();}}
+    for(const p of ps){ if(p.b===p.x.to) sdisc(g,cx,cy,r0,st,p.b,colAt(p.x,p.b),p.x.acc||0);
+      if(startCap&&p.a===0&&p.x===segs[0]) sdisc(g,cx,cy,r0,st,0,colAt(p.x,0),p.x.acc||0);}
+  }
+}
+const layers=new Map();
+function layerFor(c,W,H){let o=layers.get(c);const dp=devicePixelRatio||1;
+  if(!o){o=document.createElement('canvas');layers.set(c,o);}
+  if(o.width!==c.width||o.height!==c.height){o.width=c.width;o.height=c.height;}
+  const g=o.getContext('2d');g.setTransform(dp,0,0,dp,0,0);g.clearRect(0,0,W,H);return [o,g];}
+function blit(g,o,alpha,W,H){if(alpha<=0)return;g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=alpha;g.drawImage(o,0,0);g.restore();}
+function stageBands(g,cx,cy,r,stroke,stages,colOf,scale){
+  const vis=stages.filter(x=>x.len>0.0005); if(!vis.length) return;
+  for(const x of vis) arc(g,cx,cy,r,x.start,x.start+x.len+.002,colOf(x),stroke+(x.accent?1.6*scale*x.accent:0),'butt');
+  capDot(g,cx,cy,r,vis[0].start,colOf(vis[0]),stroke);
+  for(const x of vis) capDot(g,cx,cy,r,x.start+x.len,colOf(x),stroke+(x.accent?1.6*scale*x.accent:0));
+}
+function clipStages(stages,lo,hi){const out=[];for(const x of stages){const a=Math.max(lo,x.start),b=Math.min(hi,x.start+x.len);if(b>a)out.push({n:x.n,start:a,len:b-a});}return out;}
+const light=c=>mix(c,'#FFFFFF',.45);
+function paintRing(c,i,s,ph,now,tg){
+  const [g,W,H]=setup(c); g.clearRect(0,0,W,H);
+  const scale=W/(i===3?20:i===4?150:96);
+  const stroke=STROKE[i]*scale, cx=W/2, cy=H/2, r=Math.min(W,H)/2-stroke/2-(i===3?0:1);
+  const d=(ph.kind==='out'||ph.kind==='refresh')?ph.from:ph.to;
+  const pl=reduced?1:pulse(now);
+  // placeholder ink: one shape, its own alpha
+  if(s.ph>0){g.globalAlpha=s.ph*pl;arc(g,cx,cy,r,0,1,COL.ph,stroke,'butt');g.globalAlpha=1;}
+  if(s.ringA>0){
+    const [o,q]=layerFor(c,W,H);
+    // the track carries the placeholder pulse while it is still ink; it is
+    // pre-blended against the card so the opaque arcs over it composite once
+    const trackCol=mix(COL.card,mix(COL.track,COL.ph,s.trackInk),s.trackInk>0?lerp(1,pl,s.trackInk):1);
+    arc(q,cx,cy,r,0,1,trackCol,stroke,'butt');
+    const col=i===1?(STRAINMODE==='shade'?strainShade(d,s.frac):COL.purple):(i===0||i===4)?(s.colFrom?mix(recCol(s.colFrom),recCol(d),s.colK):recCol(d)):i===3?COL.green:COL.light;
+    const acc=x=>x.accent?.8*scale*x.accent:0;
+    if(i===2&&s.stages){
+      const L=s.stages.reduce((a2,x)=>Math.max(a2,x.start+x.len),0), k=L>1?1/L:1;
+      spiral(q,cx,cy,r,stroke,s.stages.map(x=>({from:x.start*k,to:(x.start+x.len)*k,col:COL[x.n],acc:acc(x)})),{over:Math.max(0,L-1),pk:c});
+    } else if(i===1&&segMode()&&s.frac>0){
+      const end=s.trace&&s.trace.mode==='in'?Math.min(s.trace.from,s.trace.to):s.frac;
+      spiral(q,cx,cy,r,stroke,strainSegs(d,end));
+    } else if(s.frac>0){
+      const end=s.trace&&s.trace.mode==='in'?Math.min(s.trace.from,s.trace.to):s.frac;
+      // single-colour rings past 100% take the 55% -> 100% fade along the bar
+      spiral(q,cx,cy,r,stroke,[{from:0,to:end,col}],{gradient:s.frac>1,pk:c});
+    }
+    // update trace / ghost, in the hue of whatever lies under it
+    if(s.trace&&s.trace.a>0){const tr=s.trace,lo=Math.min(tr.from,tr.to),hi=Math.max(tr.from,tr.to);
+      const grow=tr.to>tr.from;
+      let parts;
+      if(i===2&&s.stages){
+        const src=grow?s.stages:(s.fromStages||s.stages);
+        const L=Math.max(1,s.stages.reduce((a2,x)=>Math.max(a2,x.start+x.len),0));
+        parts=L>1?[]:clipStages(src,grow?lo:s.frac,grow?Math.min(hi,s.frac):hi).map(x=>({from:x.start,to:x.start+x.len,col:tr.mode==='trace'&&grow?light(COL[x.n]):COL[x.n]}));
+      } else {
+        parts=i===1&&segMode()?(grow?clipSegs(strainSegs(d,s.frac),lo,tr.mode==='trace'?Math.min(hi,s.frac):hi).map(x=>({...x,col:tr.mode==='trace'?light(x.col):x.col})):clipSegs(strainSegs(s.fromDay||d,hi),s.frac,hi)):
+        (grow?[{from:lo,to:tr.mode==='trace'?Math.min(hi,s.frac):hi,col:tr.mode==='trace'?light(col):col}]:[{from:s.frac,to:hi,col}]).map(x=>({...x,to:Math.min(x.to,1)})).filter(x=>x.to>x.from);
+      }
+      q.globalAlpha=tr.mode==='trace'?(grow?tr.a:tr.a*.5):tr.mode==='in'?tr.a:tr.a*.6;
+      spiral(q,cx,cy,r,stroke,parts,{capStart:true}); q.globalAlpha=1;
+    }
+    blit(g,o,s.ringA*(1-.55*s.dim*(reduced?1:(2-pl)/1.22)),W,H);
+  }
+  if(i===1&&tg&&tg.a>0) paintTarget(c,g,W,H,cx,cy,r,stroke,tg,s.ringA>0?s.frac:0);
+}
+function paintTarget(c,g,W,H,cx,cy,r,stroke,tg,fill){
+  const key=c.__t||(c.__t={}); key.width=c.width; key.height=c.height;
+  const [o,q]=layerFor(key,W,H); // the target's own layer
+  const round=V.tg.sel!=='A';
+  const gap=fill<=0?0:1.1*stroke/(2*Math.PI*r);
+  const from=Math.max(tg.lo,fill+gap), to=Math.min(tg.lo+(tg.hi-tg.lo)*tg.zone,1-gap);
+  if(to>from) arc(q,cx,cy,r,from,to,COL.ink3,.4*stroke,round?'round':'butt');
+  if(tg.tickS>0){const a=ang(tg.at),dx=Math.cos(a),dy=Math.sin(a),half=stroke/2*tg.tickS;
+    const ax=cx+dx*(r-half),ay=cy+dy*(r-half),bx=cx+dx*(r+half),by=cy+dy*(r+half);
+    q.lineCap=round?'round':'butt';
+    q.beginPath();q.moveTo(ax,ay);q.lineTo(bx,by);q.strokeStyle=COL.card;q.lineWidth=1.0*stroke;q.stroke();
+    q.beginPath();q.moveTo(ax,ay);q.lineTo(bx,by);q.strokeStyle=COL.ink;q.lineWidth=.3*stroke;q.stroke();}
+  blit(g,o,tg.a,W,H);
+}
+// The strain target: its own layer. It never fades out and back in. Unchanged,
+// it does not move or fade at all; on a day step it dims a little, holds its
+// place through the read, then moves to the new day's target as it lands.
+const TDIM=.55;
+const tgtFr=t=>({at:t.at/21,lo:t.lo/21,hi:t.hi/21});
+const sameT=(a,b)=>a&&b&&a.at===b.at&&a.lo===b.lo&&a.hi===b.hi;
+function targetState(ph,t){
+  const F=TM.fade, Rv=TM.reveal, full={zone:1,tickS:1};
+  if(ph.kind==='ph') return null;
+  if(ph.kind==='rest') return {...tgtFr(ph.to.tgt),a:1,...full};
+  if(ph.kind==='out') return {...tgtFr(ph.from.tgt),a:reduced?TDIM:lerp(1,TDIM,seg(t,0,F)),...full};
+  if(ph.kind==='refresh') return {...tgtFr(ph.from.tgt),a:1,...full};
+  const to=tgtFr(ph.to.tgt);
+  const prev=ph.kind==='in'?ph.prevTgt:(ph.from&&ph.from.tgt);
+  if(ph.kind==='in'&&!prev){ // first appearance: the grow-in variants
+    const v=V.tg.sel; if(v==='A'||reduced) return {...to,a:1,...full};
+    const dt=t-(V.in.sel==='C'?F:0);
+    if(v==='B') return {...to,a:seg(dt,TM.tick,150),zone:eoc(seg(dt,0,TM.zone)),tickS:eoc(seg(dt,TM.tick,300))};
+    return {...to,a:seg(dt,Rv-60+TM.tick,120),zone:eoc(seg(dt,Rv,TM.zone)),tickS:eoc(seg(dt,Rv-60+TM.tick,260))};
+  }
+  const pf=tgtFr(prev), startA=ph.kind==='in'?TDIM:1;
+  if(sameT(prev,ph.to.tgt)||reduced) return {...to,a:reduced?1:lerp(startA,1,seg(t,0,F)),...full};
+  const k=ease(seg(t,0,Rv));
+  return {at:lerp(pf.at,to.at,k),lo:lerp(pf.lo,to.lo,k),hi:lerp(pf.hi,to.hi,k),a:lerp(startA,1,seg(t,0,F)),...full};
+}
+function textNodes(i){const el=document.getElementById('t'+i); if(el.__n) return el.__n;
+  const mk=(cls,css)=>{const d=document.createElement('div');d.className=cls;d.style.cssText=css;el.appendChild(d);return d;};
+  const small=i===3;
+  el.__n={b1:mk('bar',`top:4px;width:${small?70:44}px;height:16px`),b2:mk('bar',`top:${small?26:28}px;width:${small?90:64}px;height:10px`),
+    v:mk('v',small?'font-size:18px':''),s:mk('s',small?'top:24px':''),ic:document.getElementById('i'+i)};
+  return el.__n;}
+const setO=(e,v)=>{const t=v.toFixed(3);if(e.__o!==t){e.__o=t;e.style.opacity=t;e.style.visibility=v>0?'visible':'hidden';}};
+const setT=(e,v)=>{if(e.__t!==v){e.__t=v;e.textContent=v;}};
+function paintText(i,ts,now){
+  const n=textNodes(i), pl=reduced?1:pulse(now), ph=ts.ph>0?ts.ph*pl:0, a=ts.cur?ts.a:0;
+  setO(n.b1,ph); setO(n.b2,ph); setO(n.v,a); setO(n.s,a);
+  if(ts.cur){setT(n.v,ts.cur[0]); setT(n.s,ts.cur[1]);}
+  if(n.ic){const c=(ts.cur&&ts.a>0)||!ts.ph?(i===0?'#22C55E':i===1?'#A78BFA':'#7DD3FC'):COL.ink3; if(n.ic.__c!==c){n.ic.__c=c;n.ic.style.color=c;}}
+}
+const stripReal=document.getElementById('stripReal'), stripPh=document.getElementById('stripPh');
+for(let k=0;k<48;k++){const e=document.createElement('i');e.style.height=(15+Math.abs(Math.sin(k*.37)*70+Math.cos(k*.9)*12))%100+'%';stripReal.appendChild(e);}
+function paintStrip(ph,t,now){const ts=textState(0,ph,t);let a=ts.cur?ts.a:0,p=ts.ph;if(ph.kind==='up'){a=1;p=0;}
+  stripReal.style.opacity=a; stripPh.style.opacity=p*(reduced?1:pulse(now));}
+
+// ---- timing chart
+const tl=document.getElementById('tl'); let tlVisible=false;
+new IntersectionObserver(es=>{tlVisible=es[0].isIntersecting;dirty=true;}).observe(tl);
+const SERIES=[['Placeholder ink','#64748B',s=>s.ph],['Text visible','#94A3B8',s=>s.txt],
+  ['Recovery arc','#22C55E',s=>s.r0],['Strain arc','#A78BFA',s=>s.r1],['Sleep arc','#7DD3FC',s=>s.r2],['Target','#F1F5F9',s=>s.tg]];
+document.getElementById('legend').innerHTML=SERIES.map(([n,c])=>`<span style="--c:${c}">${n}</span>`).join('');
+function natural(){const k=phase.kind,F=TM.fade,R=TM.reveal,o=TM.offset*2;
+  if(k==='in'||k==='resolve') return Math.max(F*2,(V.in.sel==='C'?F:0)+R+o+(V.tg.sel==='C'?TM.zone+TM.tick:0));
+  if(k==='up') return Math.max(F*2,R+o+600);
+  if(k==='out'||k==='refresh') return outLen()+TM.mini+200;
+  return 1000;}
+function paintTL(){
+  const [g,W,H]=setup(tl); g.clearRect(0,0,W,H);
+  const span=Math.max(800,natural()+150), padB=18, h=H-padB-6, X=t=>4+(W-8)*t/span, Y=v=>6+h*(1-clamp(v));
+  const step=span>2000?500:250;
+  g.strokeStyle='#222A37';g.lineWidth=1;g.fillStyle='#7F8DA0';g.font='11px system-ui';
+  for(let t=0;t<=span;t+=step){g.beginPath();g.moveTo(X(t),6);g.lineTo(X(t),6+h);g.stroke();g.fillText(t+'',X(t)+2,H-4);}
+  for(const [,c,f] of SERIES){g.beginPath();g.strokeStyle=c;g.lineWidth=1.6;let first=true;
+    for(const s of samples){const v=f(s);if(v==null||s.t>span)continue;if(first){g.moveTo(X(s.t),Y(v));first=false;}else g.lineTo(X(s.t),Y(v));}
+    g.stroke();}
+  g.strokeStyle='#3B82F6';g.beginPath();g.moveTo(X(Math.min(phase.t,span)),6);g.lineTo(X(Math.min(phase.t,span)),6+h);g.stroke();
+}
+
+// ---- frame
+const NAMES={ph:'Reading',in:'Landed',up:'Sync',out:'Day step',refresh:'Refreshing',resolve:'Refresh landed',rest:'Settled'};
+let dirty=true;
+for(const ev of ['pointerdown','click','input','keydown']) addEventListener(ev,()=>{dirty=true;},true);
+function frame(ts){
+  if(last==null) last=ts; const dt=(ts-last)*speed; last=ts;
+  phase.t+=dt;
+  if(phase.kind==='rest'&&phase.t>400&&!dirty){ requestAnimationFrame(frame); return; }
+  dirty=false;
+  if(['ph','out','refresh'].includes(phase.kind)){
+    if(readMs>0&&phase.t>=Math.max(readMs,landReadyAt())) doLand();
+    else if(queuedLand&&(reduced||phase.t>=landReadyAt())) doLand();
+  }
+  const t=phase.t, ord=[0,1,2,0,0];
+  const rs=[0,1,2,3,4].map(i=>ringState(i,phase,['in','up','resolve'].includes(phase.kind)?t-TM.offset*ord[i]:t));
+  const tg=targetState(phase,['in','up','resolve'].includes(phase.kind)?t-TM.offset:t);
+  rs.forEach((s,i)=>{paintRing(cvs[i],i,s,phase,ts,i===1?tg:null); drawnFracs[i]=s.frac;});
+  const tsx=[0,1,2,3,4].map(i=>textState(i,phase,t)); tsx.forEach((s,i)=>paintText(i,s,ts));
+  paintStrip(phase,t,ts);
+  setT(document.getElementById('dayLbl'),phase.to.label);
+  const dd=(phase.kind==='out'||phase.kind==='refresh')?phase.from:phase.to;
+  const norm=(i,s)=>{const tg=fracOfI(i,dd);if(!tg)return 0;if(i===2&&s.stages)return s.stages.reduce((a,x)=>a+x.len,0)/tg;return s.frac/tg;};
+  if(phase.kind!=='rest') samples.push({t,ph:Math.max(rs[0].ph,rs[0].ringA*rs[0].trackInk*(phase.kind==='rest'?0:1)),txt:tsx[0].cur?tsx[0].a:0,r0:norm(0,rs[0]),r1:norm(1,rs[1]),r2:norm(2,rs[2]),tg:tg?tg.a*tg.tickS:0});
+  if(samples.length>3000) samples.shift();
+  if(tlVisible) paintTL();
+  const waiting=['ph','out','refresh'].includes(phase.kind);
+  setT(document.getElementById('stateLbl'),`${NAMES[phase.kind]} · ${Math.round(t/10)*10} ms`+(waiting&&queuedLand?' · min':''));
+  // settle finished animations into rest so the next trigger starts from the true state
+  if(['in','up','resolve'].includes(phase.kind)&&t>natural()+400){phase={kind:'rest',from:null,to:phase.to,t:phase.t};}
+  enable();
+  requestAnimationFrame(frame);
+}
+function enable(){
+  const k=phase.kind, settledish=['rest','in','up','resolve'].includes(k), waiting=['ph','out','refresh'].includes(k);
+  document.getElementById('b-land').disabled=!waiting;
+  document.getElementById('b-land').classList.toggle('go',waiting);
+  for(const id of ['b-sync','b-day','b-ref']) document.getElementById(id).disabled=!settledish;
+  document.getElementById('b-replay').disabled=!lastSpec;
+}
+
+// ---- controls (docked)
+function segs(id,items,get,set){const el=document.getElementById(id);el.innerHTML='';
+  for(const [k,label,rec] of items){const b=document.createElement('button');b.className=(get()===k?'on':'')+(rec?' rec':'');
+    b.textContent=label;b.onclick=()=>{set(k);segs(id,items,get,set);};el.appendChild(b);}}
+const cap=document.getElementById('cap');
+function group(key){const g=V[key];
+  segs('g-'+key,Object.entries(g.opts).map(([k,[,,r]])=>[k,SHORT[key][k],r]),()=>g.sel,k=>{g.sel=k;cap.textContent=g.opts[k][0]+': '+g.opts[k][1];});}
+['in','up','sl','tg'].forEach(group);
+cap.textContent='Dot = recommended. Tap an option for what it does.';
+function sliders(){const el=document.getElementById('sliders');el.innerHTML='';
+  for(const [k,label,min,max,stp] of SLIDERS){const w=document.createElement('div');w.className='ms';
+    w.innerHTML=`<span class="k">${label}</span><input type="range" min="${min}" max="${max}" step="${stp}" value="${TM[k]}"><output>${TM[k]} ms</output>`;
+    el.appendChild(w);const inp=w.querySelector('input'),out=w.querySelector('output');
+    inp.oninput=()=>{TM[k]=+inp.value;out.textContent=TM[k]+' ms';};}}
+sliders();
+segs('g-read',[[0,'Manual'],[400,'0.4 s'],[1000,'1 s'],[2500,'2.5 s']],()=>readMs,k=>readMs=k);
+segs('g-speed',[[1,'1×'],[.5,'½×'],[.25,'¼×'],[.1,'⅒×']],()=>speed,k=>speed=k);
+segs('g-rm',[[false,'Motion'],[true,'Reduced']],()=>reduced,k=>reduced=k);
+document.getElementById('b-reset').onclick=()=>{Object.assign(TM,DEF);sliders();};
+// ---- values: each press is a sync that lands in place (refresh still adds +0.8 strain, +865 steps)
+const VALS=[['rec','Recovery',5,v=>v],['strain','Strain',1,v=>v.toFixed(1)],['sleepMin','Sleep',30,v=>hm(v)],['steps','Steps',1500,v=>v.toLocaleString('en-US')],['tgt','Target',1,null]];
+function curDay(){return ['rest','in','up','resolve'].includes(phase.kind)?phase.to:null;}
+function nudge(delta){const cur=curDay(); if(!cur) return; lastTrigger='sync'; queuedLand=false;
+  const n=bump(cur,delta); live[day]=n; setPhase({kind:'up',from:cur,to:n,fromFracs:drawnFracs.slice()});}
+const valsEl=document.getElementById('vals');
+for(const [k,label,step,fmt] of VALS){const r=document.createElement('div');r.className='vr';
+  r.innerHTML=`<span class="k">${label} <b id="v-${k}"></b></span><button aria-label="Less">−</button><button aria-label="More">+</button>`;
+  const [m,pl]=r.querySelectorAll('button'); m.onclick=()=>nudge({[k]:-step}); pl.onclick=()=>nudge({[k]:step}); valsEl.appendChild(r);}
+function showVals(){const d=curDay()||phase.to; if(!d) return;
+  for(const [k,,,fmt] of VALS){const el=document.getElementById('v-'+k); if(el) el.textContent=k==='tgt'?d.tgt.lo+'–'+d.tgt.hi:fmt(d[k]);}
+  for(const b of valsEl.querySelectorAll('button')) b.disabled=!curDay();}
+setInterval(showVals,120);
+const PRESETS=[['over','Over 100%',d=>({set:{sleepMin:585,steps:14800,stages:d.stages.map(([n,f])=>[n,f*585/d.sleepMin])}})],
+  ['thin','Short night',d=>({set:{sleepMin:250,steps:3100,stages:d.stages.map(([n,f])=>[n,f*250/d.sleepMin])}})],
+  ['base','Back to base',()=>({set:structuredClone(base[day])})]];
+const preEl=document.getElementById('g-pre');
+for(const [k,label,f] of PRESETS){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{const c=curDay();if(c)nudge(f(c));};preEl.appendChild(b);}
+for(const t of document.querySelectorAll('.tab')) t.onclick=()=>{
+  for(const x of document.querySelectorAll('.tab')) x.classList.toggle('on',x===t);
+  for(const p of document.querySelectorAll('.page')) p.classList.toggle('on',p.id==='p-'+t.dataset.p);};
+const B={first:'b-first',land:'b-land',sync:'b-sync',day:'b-day',ref:'b-ref'};
+for(const k in B) document.getElementById(B[k]).onclick=()=>trig(k);
+document.getElementById('b-replay').onclick=replay;
+document.getElementById('prev').onclick=document.getElementById('next').onclick=()=>trig('day');
+document.getElementById('syncLine').onclick=()=>trig('ref');
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  const m={f:'first',l:'land',u:'sync',d:'day',r:'ref'}[e.key.toLowerCase()];
+  if(m){trig(m);e.preventDefault();} else if(e.key===' '){replay();e.preventDefault();}});
+// Freeze hook for stills: #seq=first,land@400 (each trigger, then jump to @ms; the last one stays frozen)
+(()=>{const h=new URLSearchParams(location.hash.slice(1));if(h.get('tab'))document.querySelector(`.tab[data-p="${h.get('tab')}"]`)?.click();if(!h.has('seq'))return;
+  for(const k of ['in','up','out','sl','tg']) if(h.get(k)) V[k].sel=h.get(k);
+  if(h.get('ov')) OVER=h.get('ov'); if(h.get('sm')) STRAINMODE=h.get('sm');
+  const items=h.get('seq').split(',');
+  items.forEach((it,ix)=>{const [k,ms]=it.split('@');
+    if(k==='land') doLand(); else if(k==='over') nudge(PRESETS[0][2](curDay())); else if(k==='recdown') nudge({rec:-10}); else if(k==='strainup') nudge({strain:+6}); else if(k==='strainin') nudge({strain:+2.6}); else if(k==='strain142') nudge({set:{strain:14.2}}); else if(k==='sleep99') nudge({set:{sleepMin:476,stages:curDay().stages.map(([n,f])=>[n,f*476/curDay().sleepMin])}}); else trig(k);
+    phase.t=ms?+ms:3000;
+    if(ix<items.length-1&&['in','up','resolve'].includes(phase.kind)) phase={kind:'rest',from:null,to:phase.to,t:0};
+    if(ix<items.length-1) drawnFracs=[0,1,2,3,4].map(i=>fracOfI(i,phase.to));});
+  speed=0;})();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
