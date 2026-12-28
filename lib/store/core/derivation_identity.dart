@@ -2024,4 +2024,7 @@ library;
 // leaves out saved workouts and moving minutes. `hr_dip` / `dip_pct` move and
 // are fixed from the moment the night is scored; with no HR from the day before
 // (first day of wear, pruned raw) the dip is absent. Nothing else moves.
-const int kAlgoVersion = 158;
+// 158 → 159 (2026-12-28) — Start rebuild's calculation-number lineage.
+// Shared main history through 158 stays unchanged; later legacy-main versions
+// need an explicit kMainNumbers mapping before they can be read as ours.
+const int kAlgoVersion = 159;

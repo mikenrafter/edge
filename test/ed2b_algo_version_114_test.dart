@@ -2,11 +2,13 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
+import 'package:openstrap_edge/store/core/numbers.dart' show kFoldedMainAlgo;
 
 void main() {
   // WHY: finalized days need a new version when the analytics pin changes outputs.
   test('ED-2b adoption and workout rest repin name their output changes', () {
-    expect(kAlgoVersion, 158);
+    expect(kFoldedMainAlgo, 158);
+    expect(kAlgoVersion, greaterThan(kFoldedMainAlgo));
     // #116 steadyRestingHr moves strain, so 142.
     expect(kAnalyticsPin, '4011a04b7d94e563f3143d8c5adf99896443f4e9');
     final src = File('lib/store/core/derivation_identity.dart').readAsStringSync();
