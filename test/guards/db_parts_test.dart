@@ -17,9 +17,14 @@ class _ExecuteCalls extends RecursiveAstVisitor<void> {
   }
 }
 
-List<File> _dbParts(Directory root) => root.listSync().whereType<File>()
-    .where((f) => f.path.endsWith('.dart') &&
-        f.readAsStringSync().contains("part of 'db.dart';")).toList();
+List<File> _dbParts(Directory root) {
+  final library = File('${root.path}/db.dart');
+  final unit = parseString(content: library.readAsStringSync()).unit;
+  return [
+    for (final part in unit.directives.whereType<PartDirective>())
+      File.fromUri(library.uri.resolve(part.uri.stringValue!)),
+  ];
+}
 
 void main() {
   final parts = _dbParts(Directory('lib/data'));
