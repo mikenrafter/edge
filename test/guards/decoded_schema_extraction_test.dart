@@ -4,7 +4,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _base = 'a0db2026f76ce3d6cd6afb667b0d594df9927087';
+const _base = '3d976fcdd999b4e49354218f2a56dfcb8da2c977';
 const _helpers = [
   '_ensureDecodedOneHzBandFields', '_ensureDeviceFamilyColumns',
   '_ensureSourceColumns', '_ensureBeatTimeColumn', '_createSamples',
