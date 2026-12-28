@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'package:openstrap_edge/sync/background_sync.dart' show syncPairedSensors;
+import 'package:openstrap_edge/state/app_state.dart';
 import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,6 +79,8 @@ void main() {
           if(step=='staged') {
             await expectRestoring();
             await syncPairedSensors(); // shared by headless completion and Home.
+            final app=AppState.forTesting();
+            try {await app.refreshSensors();} finally {app.dispose();}
             if(outcome=='timeout') throw TimeoutException('test deadline');
           }
           if(outcome=='throw' && step=='move-main') throw StateError('test interruption');

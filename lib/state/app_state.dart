@@ -621,6 +621,7 @@ class AppState extends ChangeNotifier {
   Future<void> refreshSensors() async {
     // dispose() nulls the subscription; a late call must not re-create it.
     if (_disposed) return;
+    try {
     // A read failing after a committed priority write would leave the cache
     // stale, so retry once.
     _deviceRowSub ??= LocalDb.deviceRowChanged.stream.listen((_) {
@@ -629,13 +630,7 @@ class AppState extends ChangeNotifier {
         if (!_disposed) await refreshSensors().catchError((_) {});
       }));
     });
-    final List<Map<String, Object?>> rows;
-    try {
-      rows = await LocalDb.deviceRows();
-    } on StoreRefused catch (error) {
-      if (error.state is StoreRestoring) return; // Retain Home's sensor cache.
-      rethrow;
-    }
+    final rows = await LocalDb.deviceRows();
     _sensors = [
       for (final r in rows)
         if (r['id'] != LocalDb.kPrimaryDeviceId) r,
@@ -649,6 +644,10 @@ class AppState extends ChangeNotifier {
         (await LocalDb.signalPriorities())[InputSignal.hr1Hz.name] ?? const [];
     await refreshWearableSource();
     notifyListeners();
+    } on StoreRefused catch (error) {
+      if (error.state is! StoreRestoring) rethrow;
+      // Retain the current sensor state; a later wake/refresh reads the copy.
+    }
   }
 
   // ── local profile (was server-side; now device-local) ───────────────────────
