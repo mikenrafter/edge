@@ -84,6 +84,10 @@ void main() {
         expect(rows, hasLength(1));
         expect(rows.single['singleton'], 1);
         expect(rows.single['id'], matches(RegExp(r'^[0-9a-f]{32}$')));
+      } else if (table == 'build_line') {
+        // S1 keeps the build identity on wipe so the empty store can reopen.
+        expect(await db.query(table), hasLength(1));
+        expect((await db.query(table)).single['line'], 'rebuild');
       } else {
         expect(await db.query(table, limit: 1), isEmpty, reason: table);
       }
