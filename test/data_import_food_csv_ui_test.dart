@@ -100,17 +100,19 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('Import a food log (CSV)'), findsOneWidget);
-    final imported = Completer<void>();
-    void afterImport() {
-      if (!imported.isCompleted) imported.complete();
-    }
-    app.insightsRevision.addListener(afterImport);
-    addTearDown(() => app.insightsRevision.removeListener(afterImport));
-    await t.tap(find.text('Import a food log (CSV)'));
-    // The notifier follows the committed import; fake frames cannot time it.
-    await t.runAsync(() => imported.future.timeout(const Duration(seconds: 30),
-        onTimeout: () => throw TimeoutException(
-            'Food CSV import did not publish its post-commit revision')));
+    await t.runAsync(() async {
+      final imported = Completer<void>();
+      void afterImport() {
+        if (!imported.isCompleted) imported.complete();
+      }
+      app.insightsRevision.addListener(afterImport);
+      addTearDown(() => app.insightsRevision.removeListener(afterImport));
+      await t.tap(find.text('Import a food log (CSV)'));
+      // Trigger and completion share real async; only rendering uses fake time.
+      await imported.future.timeout(const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException(
+              'Food CSV import did not publish its post-commit revision'));
+    });
     await t.pump();
     await t.pumpAndSettle();
 
