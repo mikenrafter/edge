@@ -1,0 +1,80 @@
+import 'package:sqflite/sqflite.dart';
+export 'copy_availability.dart';
+import '../data/db.dart';
+import '../data/transaction_hooks.dart';
+import 'core/store_state.dart';
+import 'core/transaction_scope.dart';
+
+sealed class StoreWrite<T> {
+  const StoreWrite();
+}
+
+final class StoreWriteDone<T> extends StoreWrite<T> {
+  const StoreWriteDone(this.value);
+  final T value;
+}
+
+final class StoreWriteRefused<T> extends StoreWrite<T> {
+  const StoreWriteRefused(this.state);
+  final StoreState state;
+}
+
+final class StoreWriteFailed<T> extends StoreWrite<T> {
+  const StoreWriteFailed(this.error, this.stack);
+  final Object error;
+  final StackTrace stack;
+}
+
+final class StoreWriteMissingHook<T> extends StoreWrite<T> {
+  const StoreWriteMissingHook(this.name);
+  final String name;
+}
+
+/// One owner over main's existing lifecycle and commit gate. Opens nothing
+/// at construction; no independent queue or connection is introduced.
+final class StoreGate {
+  Future<StoreState> open() async {
+    try {
+      await LocalDb.instance;
+      return const StoreOpen();
+    } on StoreRefused catch (e) {
+      return e.state;
+    }
+  }
+
+  /// Internal signed helper: exceptions escape and roll back the transaction.
+  Future<T> write<T>(
+    Future<T> Function(Transaction) body, {
+    required int generation,
+  }) {
+    if (insideStoreTransaction)
+      throw StateError('StoreGate.write inside transaction');
+    return LocalDb.storeWrite(body, generation: generation);
+  }
+
+  /// Public AB-18 adapter. Main retains its existing exception contract.
+  Future<StoreWrite<T>> run<T>(
+    Future<T> Function(Transaction) body, {
+    required int generation,
+  }) async {
+    try {
+      return StoreWriteDone(await write(body, generation: generation));
+    } on StoreRefused catch (e) {
+      return StoreWriteRefused(e.state);
+    } on MissingTransactionHook catch (e) {
+      return StoreWriteMissingHook(e.name);
+    } catch (e, s) {
+      return StoreWriteFailed(e, s);
+    }
+  }
+
+  Future<void> restoreCopy(
+    String source, {
+    required Future<int> Function() freeBytes,
+    Future<void> Function(String)? afterStep,
+  }) => LocalDb.restoreStoreCopy(
+    source,
+    freeBytes: freeBytes,
+    afterStep: afterStep,
+  );
+}

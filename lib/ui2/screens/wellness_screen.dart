@@ -1,3 +1,4 @@
+import '../../store/core/transaction_scope.dart';
 import '../../l10n/display_text.dart';
 // Wellness — softer than Health, same system.
 //
@@ -1443,7 +1444,7 @@ class _WellnessScreenState extends State<WellnessScreen> with RevisionReload {
     final db = await LocalDb.instance;
     // One transaction: committed apart, a kill between the schedule write and
     // the dose move left past doses at the old minute, read as missed.
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await MedDb.putDef(
         txn,
         MedDef(

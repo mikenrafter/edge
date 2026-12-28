@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // The compressed, durable copy of the decoded substrate that the retention
 // prune deletes from `decoded_onehz` / `decoded_rr`.
 //
@@ -234,7 +235,7 @@ abstract final class SubstrateArchive {
     final done = await db.query('compute_freshness',
         columns: ['key'], where: 'key = ?', whereArgs: [marker], limit: 1);
     if (done.isNotEmpty) return;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final legacy = await legacyWindow(txn);
       final now = DateTime.now().millisecondsSinceEpoch;
       if (legacy != null) {
@@ -277,7 +278,7 @@ abstract final class SubstrateArchive {
   /// Store [policy]; switching to Off purges the archive IN THE SAME
   /// TRANSACTION, so no reader ever sees "off" next to a table still full.
   static Future<void> writePolicy(Database db, SubstrateArchivePolicy policy) =>
-      db.transaction((txn) async {
+      db.scopedTransaction((txn) async {
         await txn.insert('compute_freshness', {
           'key': policyKey,
           'payload_json': policy.toJson(),
@@ -329,7 +330,7 @@ abstract final class SubstrateArchive {
       if (legacy == null) return;
       adopted = legacy;
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final ours = await txn.query(
         'compute_freshness',
         columns: ['key'],
@@ -459,7 +460,7 @@ abstract final class SubstrateArchive {
           break;
         }
         try {
-          deleted += await db.transaction((txn) async {
+          deleted += await db.scopedTransaction((txn) async {
             final n = await _archiveBucket(txn, deviceId, day, lo, hi);
             await onDeleted?.call(txn, hi);
             return n;
@@ -482,7 +483,7 @@ abstract final class SubstrateArchive {
       // Checked in the write's own transaction: archiving switched off
       // mid-pass cleared the counts, and this pass must not bring them back.
       if (failuresChanged) {
-        await db.transaction((txn) async {
+        await db.scopedTransaction((txn) async {
           if (!(await readPolicy(txn)).enabled) return;
           await txn.insert('compute_freshness', {
             'key': failuresKey,
@@ -912,7 +913,7 @@ abstract final class SubstrateArchive {
     }
     var written = 0;
     for (final (deviceId, day) in keys) {
-      final (meta, blob) = await src.transaction((txn) async {
+      final (meta, blob) = await src.scopedTransaction((txn) async {
         final m = await txn.query(
           table,
           columns: ['codec', 'tz_offset_min', 'created_at'],

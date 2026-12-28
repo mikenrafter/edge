@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // Triathlon / multisport storage — schema, row models and the CRUD seam.
 //
 // Parent/child on purpose. `triathlon_session` owns the frozen plan and the
@@ -397,7 +398,7 @@ class TriathlonDb {
         session.segments.length != session.plan!.segments.length) {
       throw TriathlonWriteError('segment rows do not match the plan');
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final clash = await txn.query(
         'triathlon_session',
         columns: ['id'],
@@ -567,7 +568,7 @@ class TriathlonDb {
   /// [adjustBoundary]'s job, because both sides have to move together.
   static Future<void> saveSegment(Database db, TriSegment segment) async {
     _checkSegmentShape(segment);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, segment.sessionId);
       final existing = await _segmentsStrict(txn, segment.sessionId);
       final matching = existing.where((s) => s.idx == segment.idx).toList();
@@ -612,7 +613,7 @@ class TriathlonDb {
   }) async {
     if (ts <= 0) throw TriathlonWriteError('a start needs a real timestamp');
     _checkBoundarySource(boundarySource);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await _segmentsStrict(txn, sessionId);
       if (segs.isEmpty) throw TriathlonWriteError('the plan has no segments');
@@ -645,7 +646,7 @@ class TriathlonDb {
     required String boundarySource,
   }) async {
     _checkBoundarySource(boundarySource);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _transitionInTx(
         txn,
         sessionId: sessionId,
@@ -669,7 +670,7 @@ class TriathlonDb {
     required String boundarySource,
   }) async {
     _checkBoundarySource(boundarySource);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await _segmentsStrict(txn, sessionId);
       final open = segs.where((s) => s.isOpen).toList();
@@ -713,7 +714,7 @@ class TriathlonDb {
     if (newTs <= 0) {
       throw TriathlonWriteError('a start needs a real timestamp');
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await _segmentsStrict(txn, sessionId);
       if (segs.isEmpty) throw TriathlonWriteError('the plan has no segments');
@@ -763,7 +764,7 @@ class TriathlonDb {
     required int idx,
     required int newTs,
   }) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await _segmentsStrict(txn, sessionId);
       if (idx < 0 || idx + 1 >= segs.length) {
@@ -815,7 +816,7 @@ class TriathlonDb {
     required String sessionId,
     required int idx,
   }) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await _segmentsStrict(txn, sessionId);
       if (idx < 0 || idx + 1 >= segs.length) {
@@ -969,7 +970,7 @@ class TriathlonDb {
     if (workoutId.trim().isEmpty) {
       throw TriathlonWriteError('a workout link needs a workout id');
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final rows = await txn.query(
         'triathlon_segment',
@@ -1018,7 +1019,7 @@ class TriathlonDb {
   /// by [_recomputeSessionBounds], and letting a screen set them would give the
   /// same fact two sources. `finished`/`finalized` are set by their own calls.
   static Future<void> updateSession(Database db, TriSession session) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, session.id);
       if (session.isFinalized || session.status == 'finalized') {
         throw TriathlonWriteError('use finalize to finalize a session');
@@ -1049,7 +1050,7 @@ class TriathlonDb {
   /// record would contain a split with no end — an open segment is a live
   /// session, and finalizing it would freeze a lie.
   static Future<void> finalize(Database db, String id) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, id);
       final rows = await txn.query(
         'triathlon_session',
@@ -1117,7 +1118,7 @@ class TriathlonDb {
   /// rows are deleted by the caller, which owns that table's cascade (route,
   /// splits, sets). Returns the workout ids so the caller can do exactly that.
   static Future<List<String>> delete(Database db, String id) async {
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final segs = await txn.query(
         'triathlon_segment',
         columns: ['workout_id'],

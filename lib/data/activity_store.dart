@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -65,7 +66,7 @@ class ActivityStore {
   Future<void> migrateLegacy() async {
     await _ensureMeta(db);
     while (true) {
-      final finished = await db.transaction((tx) async {
+      final finished = await db.scopedTransaction((tx) async {
         final meta = (await tx.query('activity_review_meta')).single;
         if (meta['legacy_migrated'] == 1) return true;
         final rows = await tx.rawQuery('''SELECT w.* FROM workout_suggestions w
@@ -171,7 +172,7 @@ class ActivityStore {
     List<Map<String, dynamic>> candidates,
   ) async {
     await migrateLegacy();
-    return db.transaction((tx) async {
+    return db.scopedTransaction((tx) async {
       final cutoff =
           (await tx.query('activity_review_meta')).single['activated_at']
               as int;
@@ -564,7 +565,7 @@ class ActivityStore {
   }
 
   Future<void> discard(ActivitySuggestion expected) =>
-      db.transaction((tx) async {
+      db.scopedTransaction((tx) async {
         final row = await _check(tx, expected, 'discarded');
         if (row == null) return;
         await tx.update(
@@ -662,7 +663,7 @@ class ActivityStore {
     // must still be pending at the revision the user saw, or the window they
     // saved could retire a detection that has since grown past it.
     List<ActivitySuggestion> mergeWith = const [],
-  }) => db.transaction((tx) async {
+  }) => db.scopedTransaction((tx) async {
     final row = await _check(tx, expected, 'confirmed');
     if (row == null) {
       // A repeated tap on a single confirm is a no-op. A merge may only repeat

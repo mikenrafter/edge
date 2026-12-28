@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // HYROX storage — schema, row models and the CRUD seam.
 //
 // Parent/child on purpose. `hyrox_session` owns the frozen plan and the
@@ -433,7 +434,7 @@ class HyroxDb {
         session.segments.length != session.plan!.segments.length) {
       throw HyroxWriteError('segment rows do not match the plan');
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final clash = await txn.query(
         'hyrox_session',
         columns: ['id'],
@@ -614,7 +615,7 @@ class HyroxDb {
   /// [adjustBoundary]'s job, because both sides have to move together.
   static Future<void> saveSegment(Database db, HyroxSegment segment) async {
     _checkSegmentShape(segment);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, segment.sessionId);
       final existing = await segmentsStrict(txn, segment.sessionId);
       final matching = existing.where((s) => s.idx == segment.idx).toList();
@@ -664,7 +665,7 @@ class HyroxDb {
   }) async {
     if (ts <= 0) throw HyroxWriteError('a start needs a real timestamp');
     _checkBoundarySource(boundarySource);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await segmentsStrict(txn, sessionId);
       if (segs.isEmpty) throw HyroxWriteError('the plan has no segments');
@@ -697,7 +698,7 @@ class HyroxDb {
     required String boundarySource,
   }) async {
     _checkBoundarySource(boundarySource);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _transitionInTx(
         txn,
         sessionId: sessionId,
@@ -722,7 +723,7 @@ class HyroxDb {
     required String boundarySource,
   }) async {
     _checkBoundarySource(boundarySource);
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await segmentsStrict(txn, sessionId);
       final open = segs.where((s) => s.isOpen).toList();
@@ -766,7 +767,7 @@ class HyroxDb {
     if (newTs <= 0) {
       throw HyroxWriteError('a start needs a real timestamp');
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await segmentsStrict(txn, sessionId);
       if (segs.isEmpty) throw HyroxWriteError('the plan has no segments');
@@ -816,7 +817,7 @@ class HyroxDb {
     required int idx,
     required int newTs,
   }) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await segmentsStrict(txn, sessionId);
       if (idx < 0 || idx + 1 >= segs.length) {
@@ -868,7 +869,7 @@ class HyroxDb {
     required String sessionId,
     required int idx,
   }) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final segs = await segmentsStrict(txn, sessionId);
       if (idx < 0 || idx + 1 >= segs.length) {
@@ -1039,7 +1040,7 @@ class HyroxDb {
     if (workoutId.trim().isEmpty) {
       throw HyroxWriteError('a workout link needs a workout id');
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final rows = await txn.query(
         'hyrox_segment',
@@ -1115,7 +1116,7 @@ class HyroxDb {
     String sessionId,
     int idx,
   ) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, sessionId);
       final rows = await txn.query(
         'hyrox_segment',
@@ -1161,7 +1162,7 @@ class HyroxDb {
   /// by [_recomputeSessionBounds], and letting a screen set them would give the
   /// same fact two sources. `finished`/`finalized` are set by their own calls.
   static Future<void> updateSession(Database db, HyroxSession session) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, session.id);
       if (session.isFinalized || session.status == 'finalized') {
         throw HyroxWriteError('use finalize to finalize a session');
@@ -1192,7 +1193,7 @@ class HyroxDb {
   /// otherwise the saved record would contain a split with no end — an open
   /// segment is a live session, and finalizing it would freeze a lie.
   static Future<void> finalize(Database db, String id) async {
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await _requireWritable(txn, id);
       final rows = await txn.query(
         'hyrox_session',
@@ -1260,7 +1261,7 @@ class HyroxDb {
   /// rows are deleted by the caller, which owns that table's cascade (route,
   /// splits, sets). Returns the workout ids so the caller can do exactly that.
   static Future<List<String>> delete(Database db, String id) async {
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final segs = await txn.query(
         'hyrox_segment',
         columns: ['workout_id'],

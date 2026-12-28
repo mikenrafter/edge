@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // CSV export — your data in a shape a spreadsheet can open.
 //
 // The whole-database export already exists and is the complete, lossless
@@ -513,7 +514,7 @@ Future<CsvExportResult> exportCsvFiles(
       failed.add(set.name);
     }
   }
-  await db.transaction((tx) async {
+  await db.scopedTransaction((tx) async {
     for (final set in sets) {
       if (read.containsKey(set.name) || failed.contains(set.name)) continue;
       try {

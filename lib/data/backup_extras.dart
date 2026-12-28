@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // Settings carried by full exports. These tables exist only in the copy;
 // the live schema and database restore table list never include them.
 import 'dart:collection';
@@ -324,7 +325,7 @@ Future<void> writeBackupPrefs(String path) async {
   await prefs.reload();
   final copy = await openDatabase(path, singleInstance: false);
   try {
-    await copy.transaction((tx) async {
+    await copy.scopedTransaction((tx) async {
       await tx.execute('CREATE TABLE backup_prefs '
           '(key TEXT PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL)');
       for (final key in prefs.getKeys()) {

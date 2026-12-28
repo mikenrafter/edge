@@ -5,6 +5,10 @@ sealed class StoreState {
   const StoreState();
 }
 
+final class StoreOpen extends StoreState {
+  const StoreOpen();
+}
+
 final class StoreNewerThanApp extends StoreState {
   const StoreNewerThanApp();
 }

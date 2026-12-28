@@ -25,8 +25,10 @@ Future<void> reserveBeforeFirstAwait(
     active--;
   });
   await entered.future;
-  await expectLater(first.timeout(const Duration(milliseconds: 5)),
-      throwsA(isA<TimeoutException>()));
+  await expectLater(
+    first.timeout(const Duration(milliseconds: 5)),
+    throwsA(isA<TimeoutException>()),
+  );
   expect(nextRan, isFalse);
   expect(active, 1);
   release.complete();

@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // PairedDevice — the LOCAL record of the band the user paired.
 //
 // LOCAL ONLY — there is no server. This survived the cloud excision (it used to
@@ -216,7 +217,7 @@ class PairedDevice {
     // write succeeds, including plugins that report failure by returning false.
     final db = await LocalDb.instance;
     try {
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         // A forget in another isolate can land between the read above and
         // this write; recheck under the transaction lock so a heal never
         // re-pairs it.

@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // Import a food log exported from another tracker (MyNetDiary, MyFitnessPal, …)
 // as a CSV the user exports themselves.
 //
@@ -192,7 +193,7 @@ Future<FoodCsvImport> importFoodCsv(String csv) async {
   final db = await LocalDb.instance;
   // One transaction: a failure part-way leaves the log as it was, not half
   // imported.
-  await db.transaction((txn) async {
+  await db.scopedTransaction((txn) async {
     for (final e in parsed.entries) {
       // A reset that started while this ran: throw, so the transaction rolls
       // back and nothing is written after the wipe.

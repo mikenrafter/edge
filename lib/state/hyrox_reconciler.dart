@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // hyrox_reconciler.dart — rebuilds a race from the band's own record.
 //
 // The band IS the source of truth for the taps. When the phone was away from
@@ -93,7 +94,7 @@ class HyroxReconciler {
     // Read the session, the taps and apply the boundaries in ONE transaction,
     // so the decision is made against the same snapshot it is applied to.
     late final List<ReconcileBoundary> applied;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final session = await HyroxDb.byId(txn, sessionId);
       if (session == null) {
         applied = const [];

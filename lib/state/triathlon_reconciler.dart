@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // triathlon_reconciler.dart — rebuilds a race from the band's own record.
 //
 // The band IS the source of truth for the taps. When the phone was in the
@@ -122,7 +123,7 @@ class TriathlonReconciler {
     );
     if (boundaries.isEmpty) return const [];
 
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await TriathlonDb.applyOfflineBoundariesInTx(
         txn,
         sessionId: sessionId,

@@ -1,5 +1,11 @@
 import 'transaction_hooks.dart';
 import 'open_schema.dart';
+import 'store_open.dart';
+import '../store/core/numbers.dart';
+import '../store/core/open_file.dart';
+import '../store/core/restore_copy.dart';
+import '../store/core/store_state.dart';
+import '../store/core/transaction_scope.dart';
 // Local raw-first storage (SQLite via sqflite).
 //
 // Durable storage layers:
@@ -446,7 +452,7 @@ class LocalDb {
       // nothing about the file. Quarantining on one renames the database out
       // from under whoever still has it open, and on low disk the salvage
       // fails too. Let the caller retry; the file is fine.
-      if (isTransientOpenError(e)) rethrow;
+      if (e is StoreRefused || isTransientOpenError(e)) rethrow;
       final dir = await getDatabasesPath();
       final path = p.join(dir, dbName);
       // A UNIQUE quarantine name every time. A fixed one would let a SECOND
@@ -745,7 +751,7 @@ class LocalDb {
   /// pass it: sqflite throws `ArgumentError('onCreate must be null if no
   /// version is specified')` BEFORE opening anything when `onCreate` is given
   /// without `version` (sqflite_common database_mixin.dart).
-  static const int schemaVersion = 66;
+  static const int schemaVersion = kStoreSchemaVersion;
 
   /// In-memory cache identity, advanced after open, wipe or committed import.
   /// It is local to this isolate; no cache survives a process restart.
@@ -893,6 +899,9 @@ class LocalDb {
   static Future<Database> _open() async {
     final dir = await getDatabasesPath();
     final path = p.join(dir, dbName);
+    await recoverStoreCopy(path);
+    final refusal = await inspectStoreFile(path);
+    if (refusal != null) throw StoreRefused(refusal);
     final opened = await openDatabase(
       path,
       onConfigure: (db) => configureDatabase(
@@ -931,6 +940,7 @@ class LocalDb {
         _createAlarmSchedule,
         _createAlarms,
         _ensureCoachViews,
+        markBuildLine,
       ]),
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) await _createEvents(db);
@@ -1612,9 +1622,11 @@ class LocalDb {
           await _addColumnIfMissing(
               db, 'journal_field_def', 'weekdays', 'INTEGER NOT NULL DEFAULT 0');
         }
+        await markBuildLine(db);
       },
       onOpen: (db) async {
         await _repairOpenSchema(db);
+        await db.scopedTransaction(markBuildLineIn);
         // This phone's own database only: [_repairOpenSchema] also opens
         // export copies, where it would write a setting the user never chose.
         // Best effort — a failure must not get the database quarantined; the
@@ -2225,7 +2237,7 @@ class LocalDb {
     String symptom,
   ) async {
     final db = await instance;
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final rows = await txn.query(
         'cycle_symptom',
         columns: ['symptoms_json', 'note'],
@@ -2352,7 +2364,7 @@ class LocalDb {
   static Future<bool> claimNotifFired(String key, {int? firedAtMs}) async {
     final now = firedAtMs ?? DateTime.now().millisecondsSinceEpoch;
     final won = await _guardedWrite<bool>((db) async {
-      return db.transaction<bool>((txn) async {
+      return db.scopedTransaction<bool>((txn) async {
         await txn.rawInsert(
           'INSERT OR IGNORE INTO notif_fired(key, fired_at) VALUES(?, ?)',
           [key, now],
@@ -2416,7 +2428,7 @@ class LocalDb {
     final probes = maxProbes < bandSize ? maxProbes : bandSize;
     final start = startAt % bandSize;
     final slot = await _guardedWrite<int>((db) async {
-      return db.transaction<int>((txn) async {
+      return db.scopedTransaction<int>((txn) async {
         final existing = await txn.query(
           'notif_slots',
           columns: ['slot'],
@@ -2491,7 +2503,7 @@ class LocalDb {
         "AND substr($c, 20, 10) GLOB $date AND substr($c, 20, 10) < ?)";
     final args = [cutoffDate, cutoffDate, cutoffDate];
     await _guardedWrite<int>(
-      (db) => db.transaction<int>((txn) async {
+      (db) => db.scopedTransaction<int>((txn) async {
         await txn.rawDelete(
             'DELETE FROM notif_slots WHERE (${expired('dedupe_key')}) '
             'AND dedupe_key IS NOT ?',
@@ -2608,7 +2620,7 @@ class LocalDb {
   ) => _withCommitGate(() async {
     _refuseAfterReset(generation);
     final db = await instance;
-    return db.transaction(action);
+    return db.scopedTransaction(action);
   });
 
   static Future<void> _updateDeletedWeekdays(
@@ -2671,7 +2683,7 @@ class LocalDb {
   }) async {
     Future<void> write() async {
       final db = await instance;
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         final ids = {
           if (row['id'] is String && (row['id'] as String).isNotEmpty)
             row['id'] as String,
@@ -2751,7 +2763,7 @@ class LocalDb {
     required bool recordTombstone,
   }) async {
     final db = await instance;
-    await db.transaction((txn) => deleteAlarmInTransaction(
+    await db.scopedTransaction((txn) => deleteAlarmInTransaction(
           txn,
           id,
           deletedAtMs: deletedAtMs,
@@ -2810,7 +2822,7 @@ class LocalDb {
 
   static Future<void> clearAlarms() async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete('alarms');
       await txn.delete('alarm_schedule');
       await txn.delete('sync_cursor', where: 'name = ?', whereArgs: [alarmSnapshot]);
@@ -2830,7 +2842,7 @@ class LocalDb {
   }) async {
     final db = await instance;
     final stamp = now.millisecondsSinceEpoch;
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final rows = await txn.query(
         'alarms',
         columns: ['id', 'once_date', 'hour', 'minute', 'updated_at'],
@@ -2894,7 +2906,7 @@ class LocalDb {
     required List<Map<String, Object?>> alarmRows,
   }) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       for (final row in scheduleRows) {
         await txn.insert(
           'alarm_schedule',
@@ -2923,7 +2935,7 @@ class LocalDb {
     required List<Map<String, Object?>> upsertAlarmRows,
   }) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.insert(
         'alarm_schedule',
         scheduleRow,
@@ -2996,7 +3008,7 @@ class LocalDb {
     Database db,
     List<Map<String, Object?>> legacy,
   ) async {
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final existing = await txn.query('alarms', columns: ['weekdays_mask']);
       var coveredMask = 0;
       for (final r in existing) {
@@ -3067,7 +3079,7 @@ class LocalDb {
   static Future<void> _commitMigratedAlarmsImpl(
       List<Map<String, Object?>> rows) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final done = await txn.query(
         'sync_cursor',
         columns: ['value'],
@@ -3525,7 +3537,7 @@ class LocalDb {
     // reported to the wearer as a failed save while later fits quietly used it.
     final chained = _liveStepGainLock.then((_) async {
       final db = await instance;
-      return db.transaction((txn) async {
+      return db.scopedTransaction((txn) async {
         await putLiveStepCalibrationRun(run, runTs: runTs, exec: txn);
         return refitLiveStepGain(run.category, now: now, exec: txn);
       });
@@ -3567,7 +3579,7 @@ class LocalDb {
   static Future<void> refitAllLiveStepGains({DateTime? now}) {
     final chained = _liveStepGainLock.then((_) async {
       final db = await instance;
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         final runs = await liveStepCalibrationRuns(exec: txn);
         final categories = {for (final r in runs) r.category};
         for (final c in categories) {
@@ -3642,7 +3654,7 @@ class LocalDb {
     List<Map<String, Object?>> packets,
   ) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.insert(
         'ecg_reading',
         reading,
@@ -3700,7 +3712,7 @@ class LocalDb {
   /// and are not deleted with a reading; their association is cleared.
   static Future<void> deleteEcgReading(String id) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete(
         'ecg_reading_packet',
         where: 'reading_id = ?',
@@ -3892,7 +3904,7 @@ class LocalDb {
         spans.add((e.startSec, e.endSec));
       }
     }
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       // `+start_ts` keeps these on idx_vendor_sleep_epoch_end (bounded by
       // the span) instead of the PK, whose start_ts range is open below.
       final deletes = txn.batch();
@@ -4134,7 +4146,7 @@ class LocalDb {
   ) async {
     if (rows.isEmpty) return 0;
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final batch = txn.batch();
       for (final r in rows) {
         batch.insert(
@@ -4161,7 +4173,7 @@ class LocalDb {
   ) async {
     if (kinds.isEmpty) return 0;
     final db = await instance;
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final rows = await txn.query(
         'imported_measurement',
         columns: ['uuid'],
@@ -4312,7 +4324,7 @@ class LocalDb {
     if (executor == null) {
       final db = await instance;
       // A failed UPDATE must not leave the initial INSERT behind.
-      await db.transaction((txn) => upsertDevice(id: id, adapterId: adapterId,
+      await db.scopedTransaction((txn) => upsertDevice(id: id, adapterId: adapterId,
           remoteId: remoteId, label: label, tier: tier,
           clearAdapterId: clearAdapterId, executor: txn));
       return;
@@ -4390,7 +4402,7 @@ class LocalDb {
   /// pairs next and is always a candidate anyway.
   static Future<void> deleteDevice([String id = kPrimaryDeviceId]) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete('device', where: 'id = ?', whereArgs: [id]);
       if (id != kPrimaryDeviceId) {
         await txn.delete(
@@ -4505,7 +4517,7 @@ class LocalDb {
   }) async {
     if (rows.isEmpty && cursors.isEmpty) return 0;
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       for (final c in cursors.entries) {
         await setCursor(c.key, c.value, txn: txn);
       }
@@ -4645,7 +4657,7 @@ class LocalDb {
   ) async {
     if (rows.isEmpty) return 0;
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final batch = txn.batch();
       for (final r in rows) {
         batch.insert(
@@ -4678,7 +4690,7 @@ class LocalDb {
     final db = await instance;
     // One transaction: a kill between the two deletes left the route behind
     // with nothing pointing at it.
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete('imported_workout',
           where: 'uuid = ?', whereArgs: [uuid]);
       await txn.delete('workout_route',
@@ -4694,7 +4706,7 @@ class LocalDb {
     String sessionId,
   ) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       // A session that already has its own route keeps it whole: moving only
       // the non-colliding points would splice two routes into one.
       await txn.rawUpdate(
@@ -4714,7 +4726,7 @@ class LocalDb {
     if (sources.isEmpty) return;
     final db = await instance;
     final marks = List.filled(sources.length, '?').join(',');
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete(
         'workout_route',
         where: 'session_id IN (SELECT uuid FROM imported_workout '
@@ -4743,7 +4755,7 @@ class LocalDb {
     Set<String> present,
   ) async {
     final db = await instance;
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final rows = await txn.query(
         'imported_workout',
         columns: ['uuid'],
@@ -4806,7 +4818,7 @@ class LocalDb {
   static Future<void> appendExternalHr(List<Map<String, Object?>> rows) async {
     if (rows.isEmpty) return;
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final batch = txn.batch();
       for (final r in rows) {
         batch.insert(
@@ -5318,7 +5330,7 @@ class LocalDb {
       if (stillValid != null && !stillValid()) return false;
       final db = await instance;
       if (stillValid != null && !stillValid()) return false;
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         await txn.delete(
           'live_coverage',
           where: 'day = ? AND source = ?',
@@ -5808,7 +5820,7 @@ class LocalDb {
           String day, int value) async =>
       // One transaction: overlapping getToday calls must not write back a
       // stale read and walk the "from" side of the note backwards.
-      (await instance).transaction((txn) async {
+      (await instance).scopedTransaction((txn) async {
     Map? cur;
     try {
       final d = jsonDecode(
@@ -5892,6 +5904,37 @@ class LocalDb {
   // No refcount: the gate serialises, so the bracket is never nested. A count
   // would be dead code whose only reachable state is a leak.
   static Future<void> _commitGate = Future.value();
+
+  /// StoreGate uses the same reservation as downloads and reset. Reservation
+  /// happens before the returned Future can yield; caller timeouts cannot free it.
+  static Future<T> storeWrite<T>(Future<T> Function(Transaction) body,
+      {required int generation}) {
+    if (insideStoreTransaction) throw StateError('nested store transaction');
+    return _withCommitGate(() async {
+      final db = await instance;
+      if (generation != storeGeneration || ResetGate.active) {
+        throw StateError('data was replaced since read');
+      }
+      return db.scopedTransaction(body);
+    });
+  }
+
+  static Future<StoreState?> inspectStore(String path,
+      {Future<void> Function(String)? afterCopy}) =>
+      _withCommitGate(() => inspectStoreFile(path, afterCopy: afterCopy));
+
+  static Future<void> restoreStoreCopy(String source, {
+    required Future<int> Function() freeBytes,
+    Future<void> Function(String)? afterStep,
+  }) => _withReaderInvalidated(() => _withCommitGate(() async {
+    await _writerOpening;
+    await _db?.close();
+    _db = null;
+    final path = p.join(await getDatabasesPath(), dbName);
+    await installStoreCopy(path, source, freeBytes: freeBytes,
+        inspect: inspectStoreFile, afterStep: afterStep);
+    _markStoreReplaced();
+  }));
 
   static Future<T> _withCommitGate<T>(Future<T> Function() body) {
     final completer = Completer<T>();
@@ -6064,7 +6107,7 @@ class LocalDb {
       );
     }
     try {
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         final hook = MainTransactionHooks.require(MainTransactionHooks.syncCommitted, 'syncCommitted');
         // Read the existing high-water THROUGH the txn — never via the global db
         // handle, which would deadlock against this same open transaction.
@@ -6700,7 +6743,7 @@ class LocalDb {
   ) async {
     if (sets.isEmpty) return;
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       for (var i = 0; i < sets.length; i++) {
         await txn.insert('strength_set', {
           ...sets[i],
@@ -6718,7 +6761,7 @@ class LocalDb {
     List<Map<String, Object?>> sets,
   ) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete('strength_set',
           where: 'session_id = ?', whereArgs: [sessionId]);
       for (var i = 0; i < sets.length; i++) {
@@ -7119,7 +7162,7 @@ class LocalDb {
     // One transaction (joined to onUpgrade's from the ladder, real from
     // onOpen), and an orphaned `session_sensor_v1` left by a kill mid-rebuild
     // in an older build is resumed, same as [_migrateLegacyTable].
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final orphan = (await txn.rawQuery(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' "
         "AND name = 'session_sensor_v1'",
@@ -7448,7 +7491,7 @@ class LocalDb {
     bool copyOnlyIntoEmpty = false,
   }) async {
     final legacy = '${table}_legacy';
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       Future<bool> exists(String t) async => (await txn.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
         [t],
@@ -9354,7 +9397,7 @@ class LocalDb {
       // One transaction: a crash between the rename and the index drop would
       // leave the frames table without its captured_at index until the
       // legacy table is gone, because the index name is still taken.
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         // A build from before the v51 rekey, rolled back to, makes this table
         // without device_id; the view and the move both read it. Filled the
         // way the v51 rekey filled it: the primary device.
@@ -9473,7 +9516,7 @@ class LocalDb {
         'captured_at, reason FROM $_rawArchiveLegacy ORDER BY rowid LIMIT 500',
       );
       if (page.isEmpty) {
-        await db.transaction((txn) async {
+        await db.scopedTransaction((txn) async {
           if ((await txn.rawQuery(
                   'SELECT 1 FROM $_rawArchiveLegacy LIMIT 1'))
               .isNotEmpty) {
@@ -9491,7 +9534,7 @@ class LocalDb {
         return moved;
       }
       final hi = (page.last['_r'] as num).toInt();
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         final batch = txn.batch();
         for (final r in page) {
           batch.insert(
@@ -10274,7 +10317,7 @@ class LocalDb {
       }
 
       if (honourDeletions) {
-        await db.transaction(write);
+        await db.scopedTransaction(write);
       } else {
         await write(db);
       }
@@ -10326,7 +10369,7 @@ class LocalDb {
   /// lives forever.
   static Future<int> thinRawArchiveBefore(int beforeMs) async {
     final db = await instance;
-    return db.transaction((txn) => _thinRawArchiveVia(txn, beforeMs));
+    return db.scopedTransaction((txn) => _thinRawArchiveVia(txn, beforeMs));
   }
 
   /// `rec_ts` in an index beside reason and device. The Ultrahuman reader asks
@@ -10497,7 +10540,7 @@ class LocalDb {
   static Future<bool> insertRecord(RawRecord raw, Sample? sample) async {
     final db = await instance;
     var inserted = false;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final batch = txn.batch();
       _queueDecodedOneHz(batch, raw, sample);
       await batch.commit(noResult: true);
@@ -10517,7 +10560,7 @@ class LocalDb {
   ) async {
     if (raws.isEmpty) return;
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final batch = txn.batch();
       for (var i = 0; i < raws.length; i++) {
         final raw = raws[i];
@@ -10588,7 +10631,7 @@ class LocalDb {
     Future<void> Function(Transaction txn) body,
   ) async {
     final db = await instance;
-    await db.transaction(body);
+    await db.scopedTransaction(body);
   }
 
   static Future<List<Map<String, dynamic>>> syncLedger() async {
@@ -10933,7 +10976,7 @@ class LocalDb {
   ) async {
     final db = await instance;
     final name = signal.name;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete('signal_priority', where: 'signal = ?', whereArgs: [name]);
       for (var i = 0; i < order.length; i++) {
         await txn.insert('signal_priority', {
@@ -11128,7 +11171,7 @@ class LocalDb {
     // no producer needs to know the wire format exists — upstream code keeps
     // merging and patching plain [{t,v}] lists in memory. Lossless or no-op:
     // SeriesCodec leaves anything it cannot encode exactly as it found it.
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final hook = MainTransactionHooks.require(MainTransactionHooks.dayStored, 'dayStored');
       var reviewedPayload = payloadJson;
       var reviewedSeries = series;
@@ -11408,7 +11451,7 @@ class LocalDb {
   ) async {
     try {
       final db = await instance;
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         final rows = await txn.query('compute_freshness',
             where: 'key = ?', whereArgs: [key], limit: 1);
         Map<String, dynamic> m = {};
@@ -12208,7 +12251,7 @@ class LocalDb {
   /// old days does not delete its own rows.
   static Future<void> putDeriveFingerprint(String dayId, String? fp) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       if (fp == null) {
         await txn.delete(_deriveFingerprintTable,
             where: 'day_id = ?', whereArgs: [dayId]);
@@ -12596,10 +12639,14 @@ class LocalDb {
         await _createLiveCoverage(db);
         await _createSleepNap(db);
         await ActivityStore.create(db);
+        await markBuildLine(db);
       },
       // Same additive repair the live DB runs on every open, so the export's
       // tables carry every column the source rows do (sessions.avg_hr etc.).
-      onOpen: _repairOpenSchema,
+      onOpen: (db) async {
+        await _repairOpenSchema(db);
+        await db.scopedTransaction(markBuildLineIn);
+      },
     );
 
     // Every source read on the export path is PAGED on rowid. A day-ranged
@@ -12647,7 +12694,7 @@ class LocalDb {
                 if (e.key != rowidKey) e.key: e.value,
             },
         ];
-        await out.transaction((txn) async {
+        await out.scopedTransaction((txn) async {
           final batch = txn.batch();
           for (final row in clean) {
             batch.insert(
@@ -12688,7 +12735,7 @@ class LocalDb {
           [from, to],
         );
         if (rr.isEmpty) continue;
-        await out.transaction((txn) async {
+        await out.scopedTransaction((txn) async {
           final batch = txn.batch();
           for (final row in rr) {
             batch.insert(
@@ -12790,7 +12837,7 @@ class LocalDb {
           where: 'end_ts > ? AND start_ts < ?',
           whereArgs: [startSec, endSec],
           orderBy: 'end_ts ASC');
-      await out.transaction((txn) async {
+      await out.scopedTransaction((txn) async {
         for (final r in cov) {
           final s0 = r['start_ts'] as int, e0 = r['end_ts'] as int;
           await txn.insert(
@@ -12879,7 +12926,7 @@ class LocalDb {
     final sorted = dayIds.toList()..sort();
     if (sorted.isEmpty) return;
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       for (final (table, column) in const [
         ('day_result', 'day_id'),
         ('metric_series', 'date'),
@@ -12921,7 +12968,7 @@ class LocalDb {
       }
     }
 
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       // Scratch prefixes can include an evening owned by another day label.
       // Clear every copy atomically with deletion so deleted raw stays deleted.
       await _rotateStoreIdentity(txn);
@@ -13288,7 +13335,7 @@ class LocalDb {
       "ORDER BY name IN ('input_rev', 'session_ceiling_rev')",
     );
     var deleted = 0;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       for (final r in rows) {
         final t = r['name'];
         if (t is String) deleted += await txn.delete(t);
@@ -13950,7 +13997,7 @@ class LocalDb {
         if (page.isEmpty) return;
         after = (page.last['_r'] as num).toInt();
         var added = 0;
-        await db.transaction((txn) async {
+        await db.scopedTransaction((txn) async {
           await beforePageCommit(txn);
           final batch = txn.batch();
           for (final r in page) {
@@ -14673,7 +14720,7 @@ class LocalDb {
         for (final upper in ends) {
           final first = lower == _kBeforeEveryRowid;
           var pageChanged = 0;
-          await db.transaction((txn) async {
+          await db.scopedTransaction((txn) async {
             await beforePageCommit(txn);
             if (t == 'day_result' && first) {
               // Inside the first chunk's transaction, so a day the engine
@@ -14782,7 +14829,7 @@ class LocalDb {
           if (!tolerant) rethrow;
         }
       }
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         finalizedDays.addAll({
           for (final r in await txn.query(
             'day_result',
@@ -15072,7 +15119,7 @@ class LocalDb {
               }
             }
             var pageChanged = 0;
-            await db.transaction((txn) async {
+            await db.scopedTransaction((txn) async {
               // Rotate atomically with the first committed page. A killed
               // process must not leave old scratch valid after partial restore.
               await beforePageCommit(txn);
@@ -15592,7 +15639,7 @@ class LocalDb {
         final days = await db.rawQuery('''SELECT DISTINCT day_id FROM sleep_nap
           WHERE day_id > ? ORDER BY day_id LIMIT 100''', [cursor]);
         if (days.isEmpty) break;
-        await db.transaction((tx) async {
+        await db.scopedTransaction((tx) async {
           for (final day in days) {
             await ActivityStore.markDayChanged(tx, day['day_id'] as String);
           }
@@ -16175,7 +16222,7 @@ class LocalDb {
   /// (derivation runs in more than one isolate, so two builds can interleave).
   static Future<bool> putReviewedBaseline(String key, String payloadJson, int expectedRevision,
       {({String date, String key, double? value})? series}) async {
-    return (await instance).transaction((tx) async {
+    return (await instance).scopedTransaction((tx) async {
       final rows = await tx.query('activity_review_meta', columns: ['revision']);
       final revision = rows.isEmpty ? 0 : rows.single['revision'] as int;
       if (revision != expectedRevision) return false;
@@ -16234,7 +16281,7 @@ class LocalDb {
     String? Function(String? current) transform,
   ) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final rows = await txn.query(
         'baselines',
         columns: ['payload_json'],
@@ -16439,7 +16486,7 @@ class LocalDb {
     // compare-and-set found something other than what we read.
     int? missedIndex;
     if (updates.isNotEmpty) {
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         for (final u in updates) {
           // COMPARE-AND-SET on the payload we actually read.
           //
@@ -16886,7 +16933,7 @@ class LocalDb {
   }) async {
     final db = await instance;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       // Only a QUEUED job covers a new request. A running pass may have
       // loaded its substrate before the batch behind this request landed, so
       // it queues behind it and drains when the pass finishes.
@@ -16931,7 +16978,7 @@ class LocalDb {
 
   static Future<Map<String, dynamic>?> takeNextComputeJob() async {
     final db = await instance;
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final now = DateTime.now().millisecondsSinceEpoch;
       final rows = await txn.rawQuery(
         'SELECT * FROM compute_jobs '
@@ -17108,7 +17155,7 @@ class LocalDb {
   ) async {
     final db = await instance;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete('journal_metric', where: 'date = ?', whereArgs: [date]);
       for (final e in fields.entries) {
         await txn.insert('journal_metric', {
@@ -17254,7 +17301,7 @@ class LocalDb {
 
   static Future<Map<String, int>> applyPendingActivityReviews() async {
     final db = await instance;
-    return db.transaction((tx) async {
+    return db.scopedTransaction((tx) async {
       final hook = MainTransactionHooks.require(MainTransactionHooks.activityReviewed, 'activityReviewed');
       final pending = await tx.query(
         'activity_review_days', orderBy: 'day_id', limit: 25,
@@ -17358,7 +17405,7 @@ class LocalDb {
 
   static Future<void> finishActivityReviews(Map<String, int> revisions) async {
     final db = await instance;
-    await db.transaction((tx) async {
+    await db.scopedTransaction((tx) async {
       for (final e in revisions.entries) {
         await tx.delete('activity_review_days', where: 'day_id = ? AND revision = ?', whereArgs: [e.key, e.value]);
       }
@@ -17375,7 +17422,7 @@ class LocalDb {
     required String source,
   }) async {
     final db = await instance;
-    await db.transaction((tx) async {
+    await db.scopedTransaction((tx) async {
       // A logged nap is credited whole on top of the main night's TST (nap_min,
       // total asleep, sleep-need credit), so one typed over the end of the
       // night — the doze after the alarm — counts those minutes twice.
@@ -17418,7 +17465,7 @@ class LocalDb {
 
   static Future<void> deleteNapEdit(String dayId, int startTs) async {
     final db = await instance;
-    await db.transaction((tx) async {
+    await db.scopedTransaction((tx) async {
       final rows = await tx.query('sleep_nap',
         where: 'day_id = ? AND start_ts = ?', whereArgs: [dayId, startTs]);
       await ActivityStore.markDayChanged(tx, dayId);
@@ -17738,7 +17785,7 @@ class LocalDb {
   /// Upsert a workout session row (INSERT OR REPLACE — idempotent on id).
   static Future<void> putSession(Map<String, dynamic> row) async {
     final db = await instance;
-    await db.transaction((tx) async {
+    await db.scopedTransaction((tx) async {
       // The distance a person typed (v65) is not the writer's to know: a row
       // that does not name it keeps what is stored, read in this same
       // transaction so a save landing mid-stop is not replaced by a stale null.
@@ -17766,7 +17813,7 @@ class LocalDb {
   /// number of rows changed.
   static Future<int> endLiveSession(String id, int endTs) async {
     final db = await instance;
-    return db.transaction((tx) async {
+    return db.scopedTransaction((tx) async {
       final rows = await tx.query('sessions',
           columns: ['start_ts'],
           where: "id = ? AND status = 'live'",
@@ -17795,7 +17842,7 @@ class LocalDb {
   /// record. Returns the number of rows changed.
   static Future<int> setSessionWindow(String id, int startTs, int? endTs) async {
     final db = await instance;
-    return db.transaction((tx) async {
+    return db.scopedTransaction((tx) async {
       final n = await tx.update(
         'sessions',
         {
@@ -17843,7 +17890,7 @@ class LocalDb {
     // [stamp]: the sensor stamp is written in the SAME transaction as the
     // scores, so a failed or late stamp never leaves new scores under an old
     // stamp, and a retime that landed first (window guard) writes neither.
-    return db.transaction((txn) async {
+    return db.scopedTransaction((txn) async {
       final n = await _updateSessionScores(txn, id,
           strain: strain,
           calories: calories,
@@ -18176,7 +18223,7 @@ class LocalDb {
           where: "status = 'done'"))
         if (await _flagOffOnly(r)) r['id'],
     ];
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete('session_score_mask');
       for (final id in ids) {
         await txn.insert('session_score_mask', {'session_id': id});
@@ -18216,7 +18263,7 @@ class LocalDb {
   static Future<void> setSessionSensor(String id, Iterable<String> sources,
       {(int, int)? ifWindow, bool dropWearable = true}) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       if (ifWindow != null) {
         final r = await txn.query('sessions',
             columns: ['start_ts', 'end_ts'],
@@ -18252,7 +18299,7 @@ class LocalDb {
     // One transaction: the children are found only through `sessions`, so a
     // kill after the owner row went left them unreachable (a deleted
     // workout's GPS trail kept riding along in every export).
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final win = await txn.query('sessions',
           columns: ['start_ts', 'end_ts'], where: 'id = ?', whereArgs: [id]);
       final sensors = await txn.query('session_sensor',
@@ -18373,7 +18420,7 @@ class LocalDb {
     List<Map<String, Object?>> rows,
   ) async {
     final db = await instance;
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       await txn.delete(
         'workout_split',
         where: 'session_id = ?',
@@ -18728,7 +18775,7 @@ class LocalDb {
     // One transaction: two first loads that overlap cannot both pass the
     // cursor check, so a later caller never wipes an estimate banked after the
     // clear.
-    await db.transaction((tx) async {
+    await db.scopedTransaction((tx) async {
       if (await getCursor(_kVo2maxPaceGuardCursor, txn: tx) != null) return;
       await tx.update('sessions', {'vo2max_estimate': null},
           where: 'vo2max_estimate IS NOT NULL');
@@ -18877,7 +18924,7 @@ class LocalDb {
     // a bucket the archive kept live must stay live.
     final decodedWhere = policy.enabled ? 'rec_ts <= 0' : 'rec_ts < ?';
     final decodedArgs = policy.enabled ? const <Object?>[] : [cutoffSec];
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       if (cursorName != null) {
         await _raiseCursorVia(txn, cursorName, cutoffSec);
       }
@@ -19125,7 +19172,7 @@ class LocalDb {
       // threshold in the same pass, and un-batched deletes on iOS run under
       // the same CPU-watchdog constraint the rest of derivation is careful
       // about.
-      await db.transaction((txn) async {
+      await db.scopedTransaction((txn) async {
         for (final entry in versionsByDay.entries) {
           final versions = entry.value..sort((a, b) => b.compareTo(a));
           if (versions.length <= keepVersions) continue;

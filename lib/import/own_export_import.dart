@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // Reading this app's own manual exports back in, beyond the `.db` / `.osbk`
 // backups the restore path already handles.
 //
@@ -412,7 +413,7 @@ Future<String> settingsCsvToBackupDb(String csvPath, Directory scratch) async {
   final dest = p.join(dir.path, 'openstrap_settings_import.db');
   final db = await openDatabase(dest, singleInstance: false);
   try {
-    await db.transaction((tx) async {
+    await db.scopedTransaction((tx) async {
       await tx.execute('CREATE TABLE backup_prefs '
           '(key TEXT PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL)');
       await tx.execute('CREATE TABLE backup_secrets (key TEXT PRIMARY KEY)');
@@ -544,7 +545,7 @@ Future<OwnSheetImport> importOwnSheet(String kind, String path,
   // Under the storage slot, like every other writer that a reset must not
   // race: the reset raises its gate first and then waits for the slot, so a
   // reset that starts while this runs is seen by the check before the commit.
-  await withStorageOperation(() => db.transaction((tx) async {
+  await withStorageOperation(() => db.scopedTransaction((tx) async {
     final sameFood = <String, int>{};
     final hereBefore = <String, int>{};
     for (var i = 1; i < records.length; i++) {

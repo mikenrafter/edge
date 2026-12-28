@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // DerivationEngine — the on-device compute COORDINATOR (MAIN ISOLATE).
 //
 // Current flow (per trigger):
@@ -6090,7 +6091,7 @@ class DerivationEngine {
       // Only the nap list is read (json_extract), not the whole bundle.
       final previousNaps = await LocalDb.storedNaps(day.date);
       if (previousNaps != null) {
-        await reviewDb.transaction((tx) => ActivityStore.preserveLegacyNaps(tx, day.date,
+        await reviewDb.scopedTransaction((tx) => ActivityStore.preserveLegacyNaps(tx, day.date,
           {'naps': {'value': previousNaps}}));
       }
       // WHOOP 4 ambient check: how closely the night's skin temp moves with
@@ -6645,7 +6646,7 @@ class DerivationEngine {
             _canRetainSubstrate && nightEpoch == _retentionEpoch &&
             LocalDb.storeGeneration == checkpointPlan.generation) {
           final checkpoint = workerResult.$6!;
-          await db.transaction((txn) async {
+          await db.scopedTransaction((txn) async {
             if (LocalDb.storeGeneration != checkpointPlan.generation ||
                 await LocalDb.storeIdentity(executor: txn) != checkpointPlan.storeId) {
               return;

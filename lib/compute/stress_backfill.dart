@@ -1,3 +1,4 @@
+import '../store/core/transaction_scope.dart';
 // ONE-SHOT BACKFILL — stored stress scores onto the recalibrated floor (#631).
 //
 // The Baevsky SI → 0-100 map used to floor at SI 20, so every genuinely low
@@ -83,7 +84,7 @@ Future<StressBackfillResult> backfillStressScale({bool force = false}) async {
     // One transaction per day: the rows are read and rewritten together, so a
     // derive in another isolate cannot land between the read and the write
     // and be overwritten by an older payload.
-    await db.transaction((txn) async {
+    await db.scopedTransaction((txn) async {
       final rows = await txn.query('day_result',
           columns: ['algo_version', 'payload_json', 'partial'],
           where: 'day_id = ?',
