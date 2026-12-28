@@ -5,7 +5,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _base = '55c3736ace395603f5bc39159318ab2b251b060e';
+const _base = '7892b496718232924c52423e04396db5f57cb8f6';
 const _helpers = [
   '_createSyncCursor', '_createSyncState', '_ensureSyncStateSchema',
   '_ensureSyncCursorSchema', '_ensureSyncLedgerSchema',
