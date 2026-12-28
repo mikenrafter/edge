@@ -262,7 +262,11 @@ void main() {
     await raw.close();
     for (var i=0;i<2;i++) {
       expect(await LocalDb.getCursor('preserve'),'legacy');
-      expect(await (await LocalDb.instance).getVersion(),LocalDb.schemaVersion);
+      final db = await LocalDb.instance;
+      final cursor = (await db.query('sync_cursor', where: 'name = ?',
+          whereArgs: ['preserve'])).single;
+      expect(cursor['updated_at'], isA<int>());
+      expect(await db.getVersion(),LocalDb.schemaVersion);
       expect(LocalDb.lastRebuild,isNull);
       await LocalDb.close();
     }

@@ -49,6 +49,22 @@ class _Transactions extends RecursiveAstVisitor<void> {
   }
 }
 
+void _expectForwarding(MethodInvocation call, FunctionDeclaration helper) {
+  final parameters = helper.functionExpression.parameters!.parameters;
+  final expected = <String>[];
+  for (final parameter in parameters) {
+    final name = parameter.name!.lexeme;
+    final argument = switch (name) {
+      'rawArchiveLegacy' => '_rawArchiveLegacy',
+      'rawArchiveHexSql' => '_rawArchiveHexSql',
+      _ => name,
+    };
+    expected.add(parameter.isNamed ? '$name: $argument' : argument);
+  }
+  expect(call.argumentList.arguments.map((a) => a.toSource()), expected,
+      reason: helper.name.lexeme);
+}
+
 void main() {
   test('U12b raw and ledger helpers retain SQL, callbacks and open order', () {
     final old = Process.runSync('git', ['show', '$_base:lib/data/db.dart']);
@@ -69,6 +85,7 @@ void main() {
       expect(after[name]!.body, isA<ExpressionFunctionBody>(), reason: name);
       final call = (after[name]!.body as ExpressionFunctionBody).expression as MethodInvocation;
       expect(call.methodName.name, moved, reason: name);
+      _expectForwarding(call, functions[moved]!);
     }
     // Transaction ownership stays in LocalDb. Only complete callbacks move.
     for (final entry in {
@@ -85,6 +102,7 @@ void main() {
           _tokens(oldTx.callbacks.single.body), reason: entry.key);
       final call = (newTx.callbacks.single.body as ExpressionFunctionBody).expression as MethodInvocation;
       expect(call.methodName.name, entry.value);
+      _expectForwarding(call, functions[entry.value]!);
     }
     // D3 now checks historical upgrade bodies separately in schema_steps_test.
     for (final name in ['_repairOpenSchema']) {
