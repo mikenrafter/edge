@@ -33,8 +33,8 @@ List<String> _tokens(AstNode body) {
 
 Map<String, MethodDeclaration> _methods(String source) => {
   for (final c in parseString(content: source).unit.declarations.whereType<ClassDeclaration>())
-    if (c.name.lexeme == 'LocalDb')
-      for (final m in c.members.whereType<MethodDeclaration>()) m.name.lexeme: m,
+    if (c.namePart.typeName.lexeme == 'LocalDb')
+      for (final m in c.body.members.whereType<MethodDeclaration>()) m.name.lexeme: m,
 };
 
 void main() {
