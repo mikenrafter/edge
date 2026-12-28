@@ -112,7 +112,7 @@
     "lib/compute/substrate_union.dart": ["dart:typed_data", "lib/ble/adapters/signals.dart", "lib/compute/substrate.dart", "lib/compute/substrate_retention.dart", "lib/data/coverage_resolver.dart"],
     "lib/compute/vendor_sleep.dart": ["dart:math", "lib/data/coverage_resolver.dart", "package:openstrap_analytics/onehz.dart"],
     "lib/compute/vo2max_standing_read.dart": ["package:openstrap_analytics/onehz.dart"],
-    "lib/data/activity_store.dart": ["dart:async", "dart:convert", "dart:math", "lib/compute/derivation_engine.dart", "lib/compute/manual_session.dart", "lib/compute/nap_edits.dart", "lib/data/day_label.dart", "lib/models/activity_suggestion.dart", "package:sqflite/sqflite.dart"],
+    "lib/data/activity_store.dart": ["dart:async", "dart:convert", "dart:math", "lib/compute/manual_session.dart", "lib/compute/nap_edits.dart", "lib/data/day_label.dart", "lib/models/activity_suggestion.dart", "package:sqflite/sqflite.dart"],
     "lib/data/attach_copy.dart": ["package:sqflite/sqflite.dart"],
     "lib/data/auto_backup.dart": ["dart:async", "dart:convert", "dart:io", "lib/data/backup_storage.dart", "lib/data/db.dart", "lib/data/storage_operation.dart", "lib/state/prefs.dart", "lib/sync/reset_gate.dart", "package:flutter/services.dart", "package:path/path.dart", "package:path_provider/path_provider.dart", "package:shared_preferences/shared_preferences.dart"],
     "lib/data/backup_extras.dart": ["dart:collection", "dart:convert", "lib/coach/coach_config.dart", "package:flutter/foundation.dart", "package:flutter_secure_storage/flutter_secure_storage.dart", "package:shared_preferences/shared_preferences.dart", "package:sqflite/sqflite.dart"],
@@ -142,7 +142,7 @@
     "lib/data/served_readiness.dart": ["dart:convert", "lib/compute/findings.dart", "lib/data/db.dart"],
     "lib/data/session_load.dart": ["lib/ui2/activity/catalogue.dart"],
     "lib/data/storage_operation.dart": ["dart:async"],
-    "lib/data/substrate_archive.dart": ["dart:convert", "dart:isolate", "dart:math", "dart:typed_data", "lib/compute/derivation_engine.dart", "lib/data/substrate_archive_codec.dart", "package:flutter/foundation.dart", "package:sqflite/sqflite.dart"],
+    "lib/data/substrate_archive.dart": ["dart:convert", "dart:isolate", "dart:math", "dart:typed_data", "lib/data/substrate_archive_codec.dart", "package:flutter/foundation.dart", "package:sqflite/sqflite.dart"],
     "lib/data/substrate_archive_codec.dart": ["dart:convert", "dart:io", "dart:typed_data"],
     "lib/data/triathlon_plan.dart": ["lib/gps/route_types.dart"],
     "lib/data/triathlon_store.dart": ["dart:convert", "lib/data/triathlon_plan.dart", "package:openstrap_protocol/openstrap_protocol.dart", "package:sqflite/sqflite.dart"],
@@ -463,6 +463,10 @@
     "lib/voice/voice_store.dart": ["dart:async", "dart:convert", "dart:io", "lib/voice/voice_http.dart", "lib/voice/voice_models.dart", "package:archive/archive.dart", "package:crypto/crypto.dart", "package:flutter/foundation.dart", "package:http/http.dart", "package:path_provider/path_provider.dart", "package:shared_preferences/shared_preferences.dart"],
     "lib/widget/widget_service.dart": ["lib/data/day_label.dart", "lib/data/local_repository.dart", "lib/l10n/app_localizations.dart", "lib/l10n/display_text.dart", "lib/models/metric.dart", "lib/models/payloads.dart", "lib/state/locale_controller.dart", "lib/state/vitals_only.dart", "lib/ui2/baseline_gauge.dart", "lib/ui2/charts.dart", "lib/ui2/screens/home_screen.dart", "lib/ui2/sleep_ring_model.dart", "lib/ui2/theme.dart", "lib/ui2/trend.dart", "package:flutter/foundation.dart", "package:flutter/services.dart", "package:flutter/widgets.dart", "package:home_widget/home_widget.dart"]
   },
+  "retired": [
+    {"from":"lib/data/activity_store.dart","to":"lib/compute/derivation_engine.dart"},
+    {"from":"lib/data/substrate_archive.dart","to":"lib/compute/derivation_engine.dart"}
+  ],
   "uses": [
     {"from":"lib/state/app_state.dart","to":"lib/gestures/gestures.dart","kind":"use"},
     {"from":"lib/state/gesture_controller.dart","to":"lib/gestures/gestures.dart","kind":"use"},

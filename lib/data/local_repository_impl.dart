@@ -22,7 +22,8 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../compute/staging_provenance.dart';
 import '../compute/substrate.dart' show monotonizeBeatAxis, plausibleRrOrNull;
-import '../compute/derivation_engine.dart';
+import '../compute/derivation_engine.dart' hide kAlgoVersion;
+import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../compute/findings.dart' show servedReadiness;
 import '../compute/hr_max.dart';
 import '../compute/inputs/canonical.dart'

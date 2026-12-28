@@ -28,13 +28,12 @@ import 'package:sqflite/sqflite.dart';
 
 import '../compute/inputs/canonical.dart' show kWorkoutArmedSensors;
 import '../compute/substrate.dart' show beatTimesMs;
-// The ONE thing this layer takes from compute/: the running build's algo
-// version, which every day_result read applies as a CEILING (see [dayResult]).
-// `show` keeps the rest of the engine out of this namespace.
+// The running build's identity is a core leaf; remaining compute policies move
+// at their own untangle joins.
+import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../coach/coach_db.dart' show CoachDb;
 import '../compute/derivation_engine.dart'
     show
-        kAlgoVersion,
         runCancellableIsolate,
         kOvernightGiveUpSec,
         kPinWakeToleranceSec,

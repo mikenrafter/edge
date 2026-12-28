@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:sqflite/sqflite.dart';
 
 import '../compute/manual_session.dart';
-import '../compute/derivation_engine.dart' show kAlgoVersion;
+import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../compute/nap_edits.dart';
 import '../models/activity_suggestion.dart';
 import 'day_label.dart';

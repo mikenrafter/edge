@@ -32,7 +32,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 
-import '../compute/derivation_engine.dart' show kAlgoVersion;
+import '../store/core/derivation_identity.dart' show kAlgoVersion;
 
 import 'substrate_archive_codec.dart';
 
