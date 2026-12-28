@@ -3,7 +3,7 @@ import 'open_schema.dart';
 import 'store_open.dart';
 import '../store/core/numbers.dart';
 import '../store/core/open_file.dart';
-import '../store/core/schema_upgrade.dart';
+import 'main_upgrade.dart';
 import '../store/core/restore_copy.dart';
 import '../store/core/store_state.dart';
 import '../store/core/transaction_scope.dart';

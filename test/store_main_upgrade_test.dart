@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/main_upgrade.dart';
 import 'package:openstrap_edge/store/core/numbers.dart';
 import 'package:openstrap_edge/store/core/schema_upgrade.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
