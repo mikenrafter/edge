@@ -1,8 +1,5 @@
-// The analyzer resolves two full trees; measured runs take 165–297 seconds.
-// Separate pin/live budgets also leave room for slower, contended CI runners.
-@Timeout(Duration(minutes: 10))
-library;
-
+// Resolving both trees took 296.9 seconds under full-suite contention, just
+// under the old five-minute limit. Each phase gets its own ten-minute budget.
 import 'dart:convert';
 import 'dart:io';
 
