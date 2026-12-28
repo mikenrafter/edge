@@ -1,13 +1,11 @@
 // The composition root owns lifetimes. It opens no storage and starts no work.
 import 'dart:async';
-import 'store/store_gate.dart';
 import 'band/core/band_board.dart';
 import 'data/transaction_hooks.dart';
 import 'days/core/transaction_hooks.dart' as core;
 
 final class AppOwners {
   AppOwners._();
-  final store = StoreGate();
   final _closers = <FutureOr<void> Function()>[];
   bool _closed = false;
   int _startupBorrowers = 0;
