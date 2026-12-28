@@ -1,6 +1,15 @@
+// The analyzer resolves two full trees; measured runs take 165–297 seconds.
+// Separate pin/live budgets also leave room for slower, contended CI runners.
+@Timeout(Duration(minutes: 10))
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import '../support/import_rules.dart';
 import '../../tool/borders/check.dart';
+import '../../tool/borders/resolved.dart';
 
 void main() {
   Future<List<String>> check(
@@ -13,17 +22,54 @@ void main() {
     trustedBaseline: trusted ?? baseline,
   ).violations());
 
-  test(
-    'D0 production module map and U00 pinned edges',
-    () async {
-      final report = await checkDirectory(
-        'lib',
-        'test/guards/import_baseline.json',
-      );
-      expect(report.violations.map((v) => v.text), isEmpty);
-    },
-    timeout: const Timeout(Duration(minutes: 5)),
-  );
+  group('production inventories', () {
+    late Inventory baseline;
+    late Inventory pinned;
+    late Set<String> directives;
+    late List<Inventory> history;
+
+    setUpAll(() async {
+      final elapsed = Stopwatch()..start();
+      await (() async {
+        baseline = Inventory.parse(
+          jsonDecode(File('test/guards/import_baseline.json').readAsStringSync()),
+        );
+        history = historicalInventories();
+        final original = await resolvedPin(
+          requiredPairs: baseline.pairs,
+          resolveTypes: baseline.typePairs.isNotEmpty,
+        );
+        directives = original.directives;
+        pinned = Inventory(
+          original.pairs,
+          base: importAnchor,
+          typePairs: directives
+              .where((d) => d.startsWith('use:'))
+              .map((d) => d.substring(4))
+              .toSet(),
+        );
+      })().timeout(const Duration(minutes: 10));
+      print('border pin/history phase: ${elapsed.elapsedMilliseconds} ms');
+    });
+
+    test(
+      'D0 production module map and U00 pinned edges',
+      () async {
+        final elapsed = Stopwatch()..start();
+        final files = await resolveDirectory('lib');
+        final report = checkResolved(
+          files,
+          baseline,
+          pinned,
+          directives: directives,
+          history: history,
+        );
+        print('border live phase: ${elapsed.elapsedMilliseconds} ms');
+        expect(report.violations.map((v) => v.text), isEmpty);
+      },
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+  });
 
   final forbidden = <String, String>{
     'lib/days/core/rule.dart': "import '../days.dart';",
