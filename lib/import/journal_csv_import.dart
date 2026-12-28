@@ -28,12 +28,13 @@ import '../data/db.dart';
 import '../data/storage_operation.dart' show withStorageOperation;
 import '../sync/reset_gate.dart';
 
-/// Exactly the columns `csv_export.dart` emits for the journal set. A file
-/// whose header is anything else is a different file, and guessing at column
-/// meaning is how the wrong column lands in `note`.
 import '../data/csv_parser.dart';
 
 export '../data/csv_parser.dart';
+
+/// Exactly the columns `csv_export.dart` emits for the journal set. A file
+/// whose header is anything else is a different file, and guessing at column
+/// meaning is how the wrong column lands in `note`.
 const List<String> kJournalCsvHeader = ['date', 'tags', 'note'];
 
 /// Caps. These REJECT a row; they never truncate one.

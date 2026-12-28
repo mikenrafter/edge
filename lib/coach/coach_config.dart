@@ -11,6 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'coach_chatgpt.dart';
 
+import '../platform/coach_defaults.dart';
+
+export '../platform/coach_defaults.dart';
+
 /// The origin (`scheme://host[:port]`) [url] resolves to, or the trimmed
 /// string itself when it doesn't parse as an http(s) URI with a host.
 ///
@@ -18,10 +22,6 @@ import 'coach_chatgpt.dart';
 /// actually changed WHERE requests go, as opposed to e.g. its path — an API
 /// key typed for one endpoint must not be silently carried over and sent to a
 /// different one just because the base-URL field still has text in it.
-import '../platform/coach_defaults.dart';
-
-export '../platform/coach_defaults.dart';
-
 String coachEndpointOrigin(String url) {
   final u = Uri.tryParse(url.trim());
   if (u == null || u.host.isEmpty) return url.trim();
