@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -17,6 +18,17 @@ class _Failure extends DatabaseException {
   int getResultCode() => code;
   @override
   Object? get result => null;
+}
+
+class _UnavailableFile implements File {
+  _UnavailableFile(this.path, this.failure);
+  @override
+  final String path;
+  final FileSystemException failure;
+  @override
+  Future<bool> exists() async => throw failure;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -183,6 +195,12 @@ void main() {
       );
       expect(unrelated.existsSync(), isTrue);
       expect(link.existsSync(), isTrue);
+      final later = await dir.createTemp('store-preflight-later-');
+      await IOOverrides.runZoned(
+        () => StoreGate().open(),
+        getSystemTempDirectory: () => dir,
+      );
+      expect(later.existsSync(), isTrue, reason: 'sweep only once per process');
     },
   );
 
@@ -193,6 +211,19 @@ void main() {
       getSystemTempDirectory: () => throw const FileSystemException('no cache'),
     );
     expect(state, isA<StoreUnknown>());
+  });
+
+  test('transient restore recovery IO escapes without quarantine', () async {
+    await fixture();
+    final blocked = '$path.restoring-wal';
+    final failure = FileSystemException('temporary sidecar IO failure', blocked);
+    final outside = Zone.current;
+    await expectLater(IOOverrides.runZoned(
+      () => LocalDb.instance,
+      createFile: (name) => name == blocked
+          ? _UnavailableFile(name, failure) : outside.run(() => File(name)),
+    ), throwsA(same(failure)));
+    expect(LocalDb.lastRebuild, isNull);
   });
 
   test(
