@@ -201,8 +201,10 @@ void main() {
       }
     },
   );
-  test('D0 every owner row follows its selected allowed modules', () async {
-    for (final entry in ownerImports.entries) {
+  // Resolve one owner's matrix per test so the full matrix cannot exhaust
+  // the ordinary fixture timeout on a contended runner.
+  for (final entry in ownerImports.entries) {
+    test('D0 ${entry.key} follows its selected allowed modules', () async {
       for (final target in modules.difference({entry.key, 'permits'})) {
         final problems = await check({
           'lib/${entry.key}/${entry.key}.dart':
@@ -214,8 +216,8 @@ void main() {
           reason: '${entry.key} -> $target',
         );
       }
-    }
-  });
+    });
+  }
   test('D0 scanner ignores commented and string-shaped directives', () async {
     expect(
       await check({
