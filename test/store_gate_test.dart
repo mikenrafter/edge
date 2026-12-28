@@ -1,0 +1,118 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:openstrap_edge/app_owners.dart';
+import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/transaction_hooks.dart';
+import 'package:openstrap_edge/store/store_gate.dart';
+import 'package:openstrap_edge/store/core/numbers.dart';
+import 'package:openstrap_edge/store/core/store_state.dart';
+import 'package:openstrap_edge/store/core/transaction_scope.dart';
+import 'package:openstrap_edge/sync/reset_gate.dart';
+import 'support/reserve_before_first_await.dart';
+
+void main() {
+  late Directory dir;
+  late String path;
+  late AppOwners owners;
+  final gate = StoreGate();
+  setUpAll(() { sqfliteFfiInit(); databaseFactory = databaseFactoryFfi; });
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('store-gate-');
+    await databaseFactory.setDatabasesPath(dir.path);
+    LocalDb.dbName = 'fixture.sqlite';
+    path = p.join(dir.path, LocalDb.dbName);
+    owners = buildOwners();
+    LocalDb.lastRebuild = null;
+  });
+  tearDown(() async {
+    await LocalDb.close();
+    await owners.close();
+    await dir.delete(recursive: true);
+  });
+
+  Future<void> fixture(int version, {String? line, int algo = 0, bool pilot = false}) async {
+    final db = await openDatabase(path, singleInstance: false);
+    await db.setVersion(version);
+    if (pilot) await db.execute('CREATE TABLE wake_meta (id INTEGER)');
+    if (line != null) {
+      await db.execute('CREATE TABLE build_line (line TEXT, main_schema INTEGER, main_algo INTEGER, our_algo INTEGER)');
+      await db.insert('build_line', {'line':line,'main_schema':66,'main_algo':158,'our_algo':algo});
+    }
+    await db.close();
+  }
+
+  for (final shape in ['pilot','unknown','newer','newer-algo']) {
+    test('D2 $shape refusal preserves file and siblings without quarantine', () async {
+      await fixture(shape == 'pilot' ? 96 : shape == 'unknown' ? 67 : 97,
+          line: shape.startsWith('newer') ? 'rebuild' : null,
+          algo: shape == 'newer-algo' ? 160 : 159, pilot: shape == 'pilot');
+      if (shape == 'newer') {
+        final db = await openDatabase(path, singleInstance:false);
+        await db.setVersion(98); await db.close();
+      }
+      final before = File(path).readAsBytesSync();
+      final state = await gate.open();
+      expect(state, isNot(isA<StoreOpen>()));
+      await expectLater(LocalDb.instance, throwsA(isA<StoreRefused>()));
+      expect(File(path).readAsBytesSync(), before);
+      expect(LocalDb.lastRebuild, isNull);
+      expect(dir.listSync().where((f) => f.path.contains('unopenable')), isEmpty);
+    });
+  }
+  test('D2 a new file gets our schema and build-line marker', () async {
+    expect(await gate.open(), isA<StoreOpen>());
+    final db = await LocalDb.instance;
+    expect(await db.getVersion(), kStoreSchemaVersion);
+    expect(await db.query('build_line'), [
+      {'line':'rebuild','main_schema':66,'main_algo':158,'our_algo':159}
+    ]);
+  });
+  test('D2 nested own write fails before its first await and rolls back', () async {
+    await gate.open();
+    final generation = LocalDb.storeGeneration;
+    await expectLater(gate.write((txn) async {
+      await txn.insert('sync_cursor', {'name':'nested','value':'bad'});
+      return gate.write((_) async => 1, generation:generation);
+    }, generation:generation), throwsStateError);
+    expect(await (await LocalDb.instance).query('sync_cursor',where:'name = ?',whereArgs:['nested']), isEmpty);
+  });
+  test('D2 main transaction rejects StoreGate reentry immediately', () async {
+    final db = await LocalDb.instance;
+    await expectLater(db.scopedTransaction((txn) async {
+      return gate.write((_) async => 1, generation:LocalDb.storeGeneration);
+    }).timeout(const Duration(seconds:1)), throwsStateError);
+  });
+  test('t_19_d2 reserve_before_first_await', () async {
+    await gate.open();
+    final generation = LocalDb.storeGeneration;
+    await reserveBeforeFirstAwait(<T>(body) => gate.write((_) => body(), generation:generation));
+  });
+  test('D2 reset refuses an old generation without executing body', () async {
+    await gate.open();
+    final generation = LocalDb.storeGeneration;
+    ResetGate.enter();
+    try {
+      await expectLater(gate.write((_) async => fail('stale body'),generation:generation),throwsStateError);
+    } finally { ResetGate.leave(); }
+  });
+  test('D2 sealed adapter distinguishes failures and missing named hooks', () async {
+    await gate.open();
+    final generation = LocalDb.storeGeneration;
+    expect(await gate.run((_) async => 42,generation:generation),isA<StoreWriteDone<int>>());
+    expect(await gate.run((_) async => throw StateError('bad'),generation:generation),isA<StoreWriteFailed>());
+    expect(await gate.run((_) async => throw const MissingTransactionHook('dayStored'),generation:generation),isA<StoreWriteMissingHook>());
+  });
+  test('D2 refused download commit cannot acknowledge', () async {
+    await fixture(96,pilot:true);
+    var ack = false;
+    Future<void> download() async {
+      await LocalDb.commitSyncBatch([],[]);
+      ack = true;
+    }
+    await expectLater(download(),throwsA(isA<StoreRefused>()));
+    expect(ack,isFalse);
+  });
+}
