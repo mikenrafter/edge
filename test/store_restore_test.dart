@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -160,6 +161,18 @@ void main() {
     );
     expect(File(live).readAsBytesSync(), before);
     expect(dir.listSync().any((f) => f.path.contains('.newer-')), isFalse);
+  });
+  test('D2 recovery conflict refuses without quarantine or replacement', () async {
+    await (await file(live,98,160,'live')).close();
+    final saved='$live.newer-98-conflict';
+    await File(live).copy(saved);
+    await File(copy).copy('$live.restoring');
+    await File('$live.restore-note').writeAsString(jsonEncode({'newer':saved}),flush:true);
+    final original=File(live).readAsBytesSync();
+    expect(await gate.open(),isA<StoreUnknown>());
+    expect(File(live).readAsBytesSync(),original);
+    expect(LocalDb.lastRebuild,isNull);
+    expect(File('$live.restoring').existsSync(),isTrue);
   });
   test('D2 insufficient room leaves the live file unchanged', () async {
     await (await file(live, 98, 160, 'live')).close();
