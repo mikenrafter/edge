@@ -171,12 +171,15 @@ void main() {
       final db = await seed('$stop.sqlite');
       final before = await rows(db);
       await expectLater(takeover(db,stop:stop),throwsStateError);
-      expect(await db.getVersion(),68);
-      expect(await rows(db),before);
-      expect(await db.rawQuery("SELECT name FROM sqlite_master WHERE name IN ('build_line','own_steps')"),isEmpty);
-      await takeover(db);
-      expect(await db.getVersion(),100);
+      final path = db.path;
       await db.close();
+      final reopened = await openDatabase(path,singleInstance:false);
+      expect(await reopened.getVersion(),68);
+      expect(await rows(reopened),before);
+      expect(await reopened.rawQuery("SELECT name FROM sqlite_master WHERE name IN ('build_line','own_steps')"),isEmpty);
+      await takeover(reopened);
+      expect(await reopened.getVersion(),100);
+      await reopened.close();
     }
   });
 
