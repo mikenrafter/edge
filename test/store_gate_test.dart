@@ -59,7 +59,7 @@ void main() {
     await db.close();
   }
 
-  for (final shape in ['pilot', 'unknown', 'newer', 'newer-algo']) {
+  for (final shape in ['pilot', 'unknown', 'unknown-current', 'newer', 'newer-algo']) {
     test(
       'D2 $shape refusal preserves file and siblings without quarantine',
       () async {

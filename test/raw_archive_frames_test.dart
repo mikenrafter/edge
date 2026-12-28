@@ -6,6 +6,7 @@
 // pages without losing or duplicating a frame.
 
 import 'dart:convert';
+import 'package:openstrap_edge/store/core/open_file.dart' show markBuildLine;
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -90,6 +91,8 @@ Future<void> _legacyDb(String name, List<Map<String, Object?>> rows) async {
     batch.insert('raw_archive', r);
   }
   await batch.commit(noResult: true);
+  // This helper forces same-version onOpen repair; identify the known build.
+  await markBuildLine(db);
   await db.close();
 }
 

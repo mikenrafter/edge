@@ -18,6 +18,7 @@
 // cursor (strap_trim / counter_hw / rec_ts_hw).
 
 import 'dart:typed_data';
+import 'package:openstrap_edge/store/core/open_file.dart' show markBuildLine;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -190,6 +191,8 @@ Future<void> _seedOldDb(
     ),
   );
   if (seedRows != null) await seedRows(db);
+  // Same-version repair fixtures represent our build, not unmarked main 97.
+  if (version == LocalDb.schemaVersion) await markBuildLine(db);
   await db.close();
 }
 
