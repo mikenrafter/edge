@@ -897,7 +897,13 @@ class LocalDb {
   static Future<Database> _open() async {
     final dir = await getDatabasesPath();
     final path = p.join(dir, dbName);
-    await recoverStoreCopy(path);
+    try {
+      await recoverStoreCopy(path);
+    } catch (_) {
+      // An unfinished/conflicting restore is never evidence of corruption.
+      // Keep the entire live/staged/newer set for recovery, outside quarantine.
+      throw const StoreRefused(StoreUnknown());
+    }
     final refusal = await inspectStoreFile(path);
     if (refusal != null) throw StoreRefused(refusal);
     final opened = await openDatabase(
