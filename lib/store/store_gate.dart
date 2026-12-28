@@ -47,8 +47,9 @@ final class StoreGate {
     Future<T> Function(Transaction) body, {
     required int generation,
   }) {
-    if (insideStoreTransaction)
+    if (insideStoreTransaction) {
       throw StateError('StoreGate.write inside transaction');
+    }
     return LocalDb.storeWrite(body, generation: generation);
   }
 

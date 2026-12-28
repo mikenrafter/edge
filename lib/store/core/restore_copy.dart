@@ -66,8 +66,9 @@ Future<void> _moveNewer(
   ]) {
     final file = File('$path${pair.$1}'), target = File('$newer${pair.$1}');
     if (await file.exists()) {
-      if (await target.exists())
+      if (await target.exists()) {
         throw StateError('restore destination already exists');
+      }
       await file.rename(target.path);
     }
     await step(pair.$2);
@@ -83,8 +84,9 @@ Future<void> installStoreCopy(
 }) async {
   final step = afterStep ?? (_) async {};
   await recoverStoreCopy(path);
-  if (await freeBytes() < await File(source).length())
+  if (await freeBytes() < await File(source).length()) {
     throw StateError('not enough room for restored copy');
+  }
   await step('room');
   final staged = File('$path.restoring');
   await File(source).copy(staged.path);

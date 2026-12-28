@@ -16,8 +16,9 @@ Future<StoreState?> inspectStoreFile(
     final result = <String, String>{};
     for (final suffix in const ['', '-wal', '-shm']) {
       final f = File('$path$suffix');
-      if (await f.exists())
+      if (await f.exists()) {
         result[suffix] = (await sha256.bind(f.openRead()).first).toString();
+      }
     }
     return result;
   }

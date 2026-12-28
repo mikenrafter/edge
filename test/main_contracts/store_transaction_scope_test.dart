@@ -26,8 +26,9 @@ void main() {
         'lib',
       ).listSync(recursive: true).whereType<File>()) {
         if (!file.path.endsWith('.dart') ||
-            file.path == 'lib/store/core/transaction_scope.dart')
+            file.path == 'lib/store/core/transaction_scope.dart') {
           continue;
+        }
         final visitor = _Transactions();
         parseString(content: file.readAsStringSync()).unit.accept(visitor);
         expect(visitor.bare, isEmpty, reason: file.path);

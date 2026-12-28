@@ -25,11 +25,13 @@ Future<CopyAvailability> copyAvailability(
               (f.name.endsWith('.db') || f.name.endsWith('.sqlite')),
         )
         .toList();
-    if (files.length != 1 || files.single.content.length < 100)
+    if (files.length != 1 || files.single.content.length < 100) {
       return CopyAvailability.unknown;
+    }
     final bytes = Uint8List.fromList(files.single.content);
-    if (String.fromCharCodes(bytes.sublist(0, 16)) != 'SQLite format 3\u0000')
+    if (String.fromCharCodes(bytes.sublist(0, 16)) != 'SQLite format 3\u0000') {
       return CopyAvailability.unknown;
+    }
     return ByteData.sublistView(bytes).getUint32(60, Endian.big) >
             kStoreSchemaVersion
         ? CopyAvailability.newer
