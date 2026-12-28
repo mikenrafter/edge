@@ -40,7 +40,7 @@ import '../store/core/worker_runner.dart' show runCancellableIsolate;
 // The running build's identity is a core leaf; remaining compute policies move
 // at their own untangle joins.
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
-import '../compute/derivation_engine.dart'
+import '../days/core/recovery_policy.dart'
     show
         kOvernightGiveUpSec,
         kPinWakeToleranceSec,

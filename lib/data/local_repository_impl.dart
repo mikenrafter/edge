@@ -24,7 +24,7 @@ import '../compute/staging_provenance.dart';
 import '../store/core/sampling.dart';
 import '../compute/derivation_engine.dart' hide kAlgoVersion;
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
-import '../compute/findings.dart' show servedReadiness;
+import '../days/core/recovery_policy.dart' show servedReadiness;
 import '../compute/hr_max.dart';
 import '../compute/inputs/canonical.dart'
     show deviceFlagOn, withoutWearableEstimates;

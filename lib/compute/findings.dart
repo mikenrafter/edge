@@ -37,6 +37,8 @@ import '../data/day_label.dart' show dayLabelBefore;
 /// The headline composite's band cut-offs — its OWN quantiles (see the long
 /// note on `readinessBand`): p=.05 → 26, p=.20 → 37, p=.75 → 61. The ring,
 /// the widget, the briefing, the push and the log all band through these.
+import '../days/core/recovery_policy.dart' show servedReadiness;
+export '../days/core/recovery_policy.dart' show servedReadiness;
 const double kReadinessRestBelow = 26; // "Rest today"
 const double kReadinessEasyBelow = 37; // "Take it easy"
 const double kReadinessGoodFrom = 61; // "Good to go"
@@ -140,17 +142,6 @@ class Finding {
   @override
   int get hashCode => Object.hash(kind, date, risen, score);
 }
-
-/// The readiness the ring and the `recovery` chart show for [date]: the
-/// frozen morning headline when it is pinned to [date], else the stored
-/// per-day composite. NEVER the glass-box score (a deprecated, differently
-/// spread model). Null ⇒ not scored ⇒ no finding.
-double? servedReadiness(
-  String date, {
-  ({String day, int value})? pin,
-  double? stored,
-}) =>
-    (pin != null && pin.day == date) ? pin.value.toDouble() : stored;
 
 /// A low-readiness finding for [date] iff the ring would say "Rest today".
 /// Same comparison `readinessBand` makes (raw value vs the cut-off), same

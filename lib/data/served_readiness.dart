@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../compute/findings.dart' show servedReadiness;
+import '../days/core/recovery_policy.dart' show servedReadiness;
 import 'db.dart';
 
 /// `metric_series` readiness rows from [from], as the ring and the recovery
