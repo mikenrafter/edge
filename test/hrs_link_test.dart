@@ -381,8 +381,16 @@ void main() {
         adapterId: kBleHrs.id,
         remoteId: '11:22:33:44:55:66',
       );
+      final rowRead = Completer<void>();
+      HrsLink.instance.afterRowReadForTest = () async {
+        if (!rowRead.isCompleted) rowRead.complete();
+      };
+      addTearDown(() => HrsLink.instance.afterRowReadForTest = null);
       await takeBothSlots();
+      addTearDown(releaseSecondaryLinkSlot);
+      addTearDown(releaseSecondaryLinkSlot);
       final a = HrsLink.instance.arm();
+      await rowRead.future.timeout(const Duration(seconds: 10));
       await pumpEventQueue();
       final armingFor = HrsLink.instance.armingDeviceIdForTest;
       expect(armingFor, isNotNull);
