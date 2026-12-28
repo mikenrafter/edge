@@ -1,3 +1,4 @@
+import 'transaction_hooks.dart';
 // Local raw-first storage (SQLite via sqflite).
 //
 // Durable storage layers:
@@ -6121,6 +6122,7 @@ class LocalDb {
     }
     try {
       await db.transaction((txn) async {
+        final hook = MainTransactionHooks.require(MainTransactionHooks.syncCommitted, 'syncCommitted');
         // Read the existing high-water THROUGH the txn — never via the global db
         // handle, which would deadlock against this same open transaction.
         final kCounter = cursorKeyFor('counter_hw', deviceId);
@@ -6259,6 +6261,8 @@ class LocalDb {
           toleranceSec: coverageToleranceSec,
           deviceFamily: deviceFamily,
         );
+        // Named feature writes join this transaction before its trim cursor.
+        await hook(txn);
         // Only a real record moves the frontier. A commit that banked none (a
         // bare HISTORY_END token, gate-dropped archives) on an install with no
         // cursor yet would otherwise persist '0', which every `?? fallback`
@@ -11182,6 +11186,7 @@ class LocalDb {
     // merging and patching plain [{t,v}] lists in memory. Lossless or no-op:
     // SeriesCodec leaves anything it cannot encode exactly as it found it.
     await db.transaction((txn) async {
+      final hook = MainTransactionHooks.require(MainTransactionHooks.dayStored, 'dayStored');
       var reviewedPayload = payloadJson;
       var reviewedSeries = series;
       if (source == 'band') {
@@ -11317,6 +11322,7 @@ class LocalDb {
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       }
+      await hook(txn, dayId);
     });
   }
 
@@ -17306,6 +17312,7 @@ class LocalDb {
   static Future<Map<String, int>> applyPendingActivityReviews() async {
     final db = await instance;
     return db.transaction((tx) async {
+      final hook = MainTransactionHooks.require(MainTransactionHooks.activityReviewed, 'activityReviewed');
       final pending = await tx.query(
         'activity_review_days', orderBy: 'day_id', limit: 25,
       );
@@ -17401,6 +17408,7 @@ class LocalDb {
         // before these day writes cannot be published as current.
         await tx.rawUpdate('UPDATE activity_review_meta SET revision = revision + 1');
       }
+      await hook(tx, revisions.keys.toSet());
       return revisions;
     });
   }

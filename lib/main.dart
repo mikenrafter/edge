@@ -3,6 +3,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'app_owners.dart';
 import 'telemetry/telemetry_service.dart';
 import 'voice/voice_store.dart';
 import 'ble/ios_ble_restore.dart';
@@ -34,6 +35,7 @@ const _kStartupInitTimeout = Duration(seconds: 6);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  buildOwners();
 
   // Initialize Firebase (overridden by dummy values until flutterfire configure).
   // OPTIONAL: a build with no real google-services.json / GoogleService-Info.plist

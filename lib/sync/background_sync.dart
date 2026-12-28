@@ -1,3 +1,4 @@
+import '../app_owners.dart';
 // Headless LOCAL drain — runs the connect → drain → store-locally flow with NO UI,
 // NO Provider, and (since the cloud excision) NO upload. "Comes, does its job, goes."
 // Invoked by the iOS CoreBluetooth-restoration RECOVERY path (ios_ble_restore.dart)
@@ -469,6 +470,10 @@ Future<void> rearmHeadlessAlarm(BleEngine engine, PairedDevice paired) async {
 /// last time), and disconnects. No network.
 Future<bool> runHeadlessSync({BandLease? lease}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  return withStartupOwners(() => _runHeadlessSync(lease: lease));
+}
+
+Future<bool> _runHeadlessSync({BandLease? lease}) async {
   final ownedLease = lease ?? BandOwnership.tryAcquireHeadless();
   if (ownedLease == null) {
     debugPrint(
