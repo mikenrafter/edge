@@ -74,6 +74,8 @@ void main() {
     LocalDb.dbName = 'openstrap_detail_loading_test.db';
     final dir = await databaseFactory.getDatabasesPath();
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
+    // File preflight must finish outside WidgetTester's FakeAsync zone.
+    await LocalDb.instance;
   });
 
   tearDownAll(() async {
