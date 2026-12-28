@@ -46,7 +46,7 @@ void main() {
               .toSet(),
         );
       })().timeout(const Duration(minutes: 10));
-      print('border pin/history phase: ${elapsed.elapsedMilliseconds} ms');
+      stderr.writeln('border pin/history phase: ${elapsed.elapsedMilliseconds} ms');
     });
 
     test(
@@ -61,7 +61,7 @@ void main() {
           directives: directives,
           history: history,
         );
-        print('border live phase: ${elapsed.elapsedMilliseconds} ms');
+        stderr.writeln('border live phase: ${elapsed.elapsedMilliseconds} ms');
         expect(report.violations.map((v) => v.text), isEmpty);
       },
       timeout: const Timeout(Duration(minutes: 10)),
