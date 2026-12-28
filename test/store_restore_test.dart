@@ -101,7 +101,7 @@ void main() {
         for (final e in triplet.entries) {
           expect(File('$live${e.key}').readAsBytesSync(), e.value);
         }
-        expect(await gate.open(), isA<StoreNewer>());
+        expect(await gate.open(), isA<StoreNewerThanApp>());
         expect(File('$live.restore-note').existsSync(), isFalse);
         expect(File('$live.restoring').existsSync(), isFalse);
         expect(dir.listSync().where((f) => f.path.contains('.newer-')), isEmpty);
