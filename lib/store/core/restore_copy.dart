@@ -97,6 +97,9 @@ Future<void> installStoreCopy(
     await handle.close();
   }
   await step('staged');
+  if (await plainCopyAvailability(staged.path) == CopyAvailability.unknown) {
+    throw StoreRefused(StoreUnknown());
+  }
   final refusal = await inspect(staged.path);
   if (refusal != null) throw StoreRefused(refusal);
   await step('checked');
