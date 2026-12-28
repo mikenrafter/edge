@@ -151,6 +151,8 @@ void main() {
     final tables = await LocalDb.tableNames();
     expect(tables.toSet().difference(kRestoreClassification.keys.toSet()), isEmpty);
     expect(tables.toSet().difference(kSliceTables.keys.toSet()), isEmpty);
+    expect(kRestoreClassification['build_line'], RestoreClass.localOnly);
+    expect(LocalDb.restoreTablesForTest, isNot(contains('build_line')));
     expect(kRestoreClassification['input_rev'], RestoreClass.rebuildable);
     expect(LocalDb.restoreTablesForTest, isNot(contains('input_rev')));
   });

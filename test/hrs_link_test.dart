@@ -294,14 +294,23 @@ void main() {
       await LocalDb.close();
     });
 
-    /// Both slots, so nothing can get past `_arm`'s acquire until the test
-    /// says so. Returns them in the order they must be given back.
-    Future<void> takeBothSlots() async {
-      expect(await acquireSecondaryLinkSlot(), isTrue);
-      addTearDown(releaseSecondaryLinkSlot);
-      expect(await acquireSecondaryLinkSlot(), isTrue);
-      addTearDown(releaseSecondaryLinkSlot);
+    // A slot handed to an arm no longer belongs to fixture teardown.
+    var fixtureSlots = 0;
+    void releaseFixtureSlots({int keep = 0}) {
+      while (fixtureSlots > keep) {
+        fixtureSlots--;
+        releaseSecondaryLinkSlot();
+      }
     }
+
+    Future<void> takeBothSlots() async {
+      addTearDown(releaseFixtureSlots);
+      for (var i = 0; i < 2; i++) {
+        expect(await acquireSecondaryLinkSlot(), isTrue);
+        fixtureSlots++;
+      }
+    }
+
     Future<({Future<bool> attempt})> blockedArm(
         {Completer<void>? holdRow}) async {
       final rowRead = Completer<void>();
@@ -347,8 +356,7 @@ void main() {
       expect(HrsLink.instance.armingDeviceIdForTest, isNull);
       final b = HrsLink.instance.arm();
       expect(identical(a, b), isFalse);
-      releaseSecondaryLinkSlot();
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots();
       expect(await a, isFalse);
       expect(await b, isFalse);
       await expectNoSlotLeak();
@@ -366,8 +374,7 @@ void main() {
       gate.complete();
       await pumpEventQueue();
       expect(HrsLink.instance.armingDeviceIdForTest, isNull);
-      releaseSecondaryLinkSlot();
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots();
       expect(await a, isFalse);
       await expectNoSlotLeak();
     });
@@ -382,8 +389,7 @@ void main() {
       await pumpEventQueue();
       expect(HrsLink.instance.armingDeviceIdForTest, isNull);
       await f;
-      releaseSecondaryLinkSlot();
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots();
       expect(await a, isFalse);
       await expectNoSlotLeak();
     });
@@ -407,8 +413,7 @@ void main() {
       expect(HrsLink.instance.armingDeviceIdForTest, armingFor);
       expect(identical(a, HrsLink.instance.arm()), isTrue,
           reason: 'the in-flight attempt must not have been cancelled');
-      releaseSecondaryLinkSlot();
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots();
       expect(await a, isFalse); // connect() has no plugin under a test
       await expectNoSlotLeak();
     });
@@ -421,8 +426,7 @@ void main() {
       expect(
           await HrsLink.instance.arm().timeout(const Duration(seconds: 2)),
           isFalse);
-      releaseSecondaryLinkSlot();
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots();
     });
 
     test('arm → disarm → arm inside one window gives a FRESH attempt',
@@ -439,8 +443,7 @@ void main() {
       // callers got `false`, nothing was armed, and `b` had never tried.
       expect(identical(a, b), isFalse);
 
-      releaseSecondaryLinkSlot();
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots();
       // `a` was cancelled, so `false` is the honest answer for it. `b` really
       // tried: it took a slot and reached `connect()`, which has no plugin
       // registered under a test.
@@ -467,9 +470,9 @@ void main() {
       final a = (await blockedArm()).attempt;
       await HrsLink.instance.disarm();
       final b = HrsLink.instance.arm();
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots(keep: 1);
       expect(await b, isFalse);
-      releaseSecondaryLinkSlot();
+      releaseFixtureSlots();
       expect(await a, isFalse);
       await expectNoSlotLeak();
     });
