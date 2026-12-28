@@ -298,7 +298,25 @@ void main() {
     /// says so. Returns them in the order they must be given back.
     Future<void> takeBothSlots() async {
       expect(await acquireSecondaryLinkSlot(), isTrue);
+      addTearDown(releaseSecondaryLinkSlot);
       expect(await acquireSecondaryLinkSlot(), isTrue);
+      addTearDown(releaseSecondaryLinkSlot);
+    }
+    Future<({Future<bool> attempt})> blockedArm(
+        {Completer<void>? holdRow}) async {
+      final rowRead = Completer<void>();
+      HrsLink.instance.afterRowReadForTest = () async {
+        if (!rowRead.isCompleted) rowRead.complete();
+        if (holdRow != null) await holdRow.future;
+      };
+      addTearDown(() => HrsLink.instance.afterRowReadForTest = null);
+      if (holdRow != null) {
+        addTearDown(() { if (!holdRow.isCompleted) holdRow.complete(); });
+      }
+      final attempt = HrsLink.instance.arm();
+      await rowRead.future.timeout(const Duration(seconds: 10));
+      await pumpEventQueue();
+      return (attempt: attempt);
     }
 
     /// Two acquires only BOTH succeed against a cap of two if the attempts
@@ -315,8 +333,7 @@ void main() {
     test('forgetting the row an arm is still connecting for cancels it',
         () async {
       await takeBothSlots();
-      final a = HrsLink.instance.arm();
-      await pumpEventQueue();
+      final a = (await blockedArm()).attempt;
       // Parked on the slot: the row is read but nothing is published, so
       // `deviceId` is still null. Gating forget on `deviceId` alone let this
       // attempt finish and write under the row it had just deleted.
@@ -341,10 +358,7 @@ void main() {
         () async {
       await takeBothSlots();
       final gate = Completer<void>();
-      HrsLink.instance.afterRowReadForTest = () => gate.future;
-      addTearDown(() => HrsLink.instance.afterRowReadForTest = null);
-      final a = HrsLink.instance.arm();
-      await pumpEventQueue();
+      final a = (await blockedArm(holdRow: gate)).attempt;
       // The arm holds its row and has published nothing, so the forget's
       // ownsSession check finds nothing to disarm.
       final f = HrsLink.forgetDevice('hrs-0a1b2c3d');
@@ -381,17 +395,8 @@ void main() {
         adapterId: kBleHrs.id,
         remoteId: '11:22:33:44:55:66',
       );
-      final rowRead = Completer<void>();
-      HrsLink.instance.afterRowReadForTest = () async {
-        if (!rowRead.isCompleted) rowRead.complete();
-      };
-      addTearDown(() => HrsLink.instance.afterRowReadForTest = null);
       await takeBothSlots();
-      addTearDown(releaseSecondaryLinkSlot);
-      addTearDown(releaseSecondaryLinkSlot);
-      final a = HrsLink.instance.arm();
-      await rowRead.future.timeout(const Duration(seconds: 10));
-      await pumpEventQueue();
+      final a = (await blockedArm()).attempt;
       final armingFor = HrsLink.instance.armingDeviceIdForTest;
       expect(armingFor, isNotNull);
       final other =
@@ -423,9 +428,8 @@ void main() {
     test('arm → disarm → arm inside one window gives a FRESH attempt',
         () async {
       await takeBothSlots();
-      final a = HrsLink.instance.arm();
       // Let it get as far as the acquire, where it now cannot proceed.
-      await pumpEventQueue();
+      final a = (await blockedArm()).attempt;
       await HrsLink.instance.disarm();
       final b = HrsLink.instance.arm();
 
@@ -460,8 +464,7 @@ void main() {
       // trace-verified only; a seam to reach it would be a fake connect,
       // which proves the fake.
       await takeBothSlots();
-      final a = HrsLink.instance.arm();
-      await pumpEventQueue();
+      final a = (await blockedArm()).attempt;
       await HrsLink.instance.disarm();
       final b = HrsLink.instance.arm();
       releaseSecondaryLinkSlot();
