@@ -9,7 +9,7 @@ void main() {
     expect(kAlgoVersion, 158);
     // #116 steadyRestingHr moves strain, so 142.
     expect(kAnalyticsPin, '4011a04b7d94e563f3143d8c5adf99896443f4e9');
-    final src = File('lib/compute/derivation_engine.dart').readAsStringSync();
+    final src = File('lib/store/core/derivation_identity.dart').readAsStringSync();
     final at = src.indexOf('// 121 → 122');
     expect(at, isNonNegative);
     final entry = src.substring(at, src.indexOf('const int kAlgoVersion', at));

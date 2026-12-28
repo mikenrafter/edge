@@ -1,7 +1,7 @@
 # AGENTS.md — OpenStrap `edge`
 
 Reviewer context. This doc drifts from code between edits — check
-`kAlgoVersion` (`lib/compute/derivation_engine.dart`), `schemaVersion`
+`kAlgoVersion` (`lib/store/core/derivation_identity.dart`), `schemaVersion`
 (`lib/data/db.dart`), and the `version:` line in `pubspec.yaml` directly
 rather than trusting a number written here. Where a source comment disagrees
 with an implementation, **the implementation wins** — header comments here go
@@ -40,7 +40,7 @@ Line counts drift constantly; don't trust a number here, `wc -l` the file.
 | file | owns |
 |---|---|
 | `data/db.dart` | `LocalDb`: schema ladder (`onUpgrade`), all CRUD, coach views |
-| `compute/derivation_engine.dart` | `DerivationEngine`, `kAlgoVersion`, day scheduling, isolate offload |
+| `compute/derivation_engine.dart` | `DerivationEngine`, day scheduling, isolate offload |
 | `state/app_state.dart` | `AppState` ChangeNotifier — BLE↔DB↔UI orchestration |
 | `ble/ble_engine.dart` | GATT connect/drain/history-sync state machine |
 | `data/local_repository_impl.dart` | read seam: `day_result`/`metric_series` → screen shapes; zero compute on read |
@@ -119,7 +119,7 @@ a hotspot.
 3. **Never fabricate a metric.** Absent input ⇒ null / `Metric.absent` / "—". No
    imputation, no substituted defaults, no deriving one metric from another as a
    fallback. Most-violated rule in the repo (§4.1).
-4. **Bump `kAlgoVersion`** (`compute/derivation_engine.dart`) whenever any
+4. **Bump `kAlgoVersion`** (`store/core/derivation_identity.dart`) whenever any
    analytics *output* changes, including via a sibling re-pin. Rows are immutable
    per version; without a bump nothing recomputes. Add a changelog entry above
    the constant.
