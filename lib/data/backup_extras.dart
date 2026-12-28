@@ -9,7 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
-import '../coach/coach_config.dart' show CoachConfig;
+import '../platform/coach_defaults.dart' show kDefaultCoachBaseUrl;
 
 const Map<String, String> kPrefsNotBackedUp = {
   'ui.load_memory.v1': 'anonymous presentation estimates belong to this install',
@@ -348,7 +348,7 @@ Future<void> writeBackupPrefs(String path) async {
         await tx.insert('backup_secrets', {'key': 'coach_chatgpt'});
       }
       final server = prefs.get('coach_base_url');
-      if (server is String && server.isNotEmpty && server != CoachConfig.defaultBaseUrl) {
+      if (server is String && server.isNotEmpty && server != kDefaultCoachBaseUrl) {
         await tx.insert('backup_secrets', {'key': 'coach_base_url'});
       }
     });
@@ -392,7 +392,7 @@ Future<bool> _write(SharedPreferences prefs, String key,
 /// explicitly. Either way the user would silently stay on the default.
 bool _needsServerReentry(String? saved) {
   final v = saved?.trim() ?? '';
-  return v.isEmpty || v == CoachConfig.defaultBaseUrl;
+  return v.isEmpty || v == kDefaultCoachBaseUrl;
 }
 
 Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {

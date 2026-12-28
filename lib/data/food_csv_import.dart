@@ -14,7 +14,7 @@ import '../store/core/transaction_scope.dart';
 
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 
-import '../import/journal_csv_import.dart' show parseCsv;
+import 'csv_parser.dart' show parseCsv;
 import '../sync/reset_gate.dart';
 import 'day_label.dart';
 import 'db.dart';

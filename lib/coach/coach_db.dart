@@ -135,6 +135,7 @@ class CoachDb {
   };
 
   static Database? _ro;
+  static void Function()? _unregisterMaintenanceReader;
   static Set<int>? _allowedRoots;
 
   /// Open (and cache) a read-only handle. Ensures the RW handle first so the
@@ -148,6 +149,7 @@ class CoachDb {
     // the same path (readOnly ignored), and closing "ours" closes LocalDb.
     _ro = await openDatabase(p.join(dir, LocalDb.dbName),
         readOnly: true, singleInstance: false);
+    _unregisterMaintenanceReader ??= LocalDb.registerMaintenanceReader(close);
     return _ro!;
   }
 
@@ -155,6 +157,8 @@ class CoachDb {
     await _ro?.close();
     _ro = null;
     _allowedRoots = null;
+    _unregisterMaintenanceReader?.call();
+    _unregisterMaintenanceReader = null;
   }
 
   // ── layer 1: lexer + table-reference parser ────────────────────────────────

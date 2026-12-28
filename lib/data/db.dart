@@ -40,7 +40,6 @@ import '../store/core/worker_runner.dart' show runCancellableIsolate;
 // The running build's identity is a core leaf; remaining compute policies move
 // at their own untangle joins.
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
-import '../coach/coach_db.dart' show CoachDb;
 import '../compute/derivation_engine.dart'
     show
         kOvernightGiveUpSec,
@@ -53,7 +52,8 @@ import '../compute/sleep_profile_policy.dart' show SleepProfilePolicy;
 import '../ble/adapters/_registry.dart' show kAdapterSignals;
 import '../ble/adapters/adapter.dart' show NeutralSample;
 import '../ble/adapters/signals.dart' show InputSignal;
-import '../import/import_container.dart';
+import '../import/import_container.dart' show inflateGzip;
+import 'transfer_types.dart';
 import 'coverage_resolver.dart' show CoverageInterval;
 import 'day_label.dart';
 import 'storage_operation.dart';
@@ -542,6 +542,22 @@ class LocalDb {
       if (identical(_db, db)) _db = null;
     }
   });
+
+  static final _maintenanceReaders = <Object, Future<void> Function()>{};
+
+  /// Register an independently opened reader that maintenance must close.
+  /// The reader owns its handle and unregisters after closing it.
+  static void Function() registerMaintenanceReader(Future<void> Function() close) {
+    final key = Object();
+    _maintenanceReaders[key] = close;
+    return () { _maintenanceReaders.remove(key); };
+  }
+
+  static Future<void> _closeMaintenanceReaders() async {
+    for (final entry in _maintenanceReaders.entries.toList()) {
+      if (_maintenanceReaders.containsKey(entry.key)) await entry.value();
+    }
+  }
 
   static Database? _reader;
   static Database? _readerWriter;
@@ -11590,7 +11606,7 @@ class LocalDb {
     await _resetRedriveResume();
     await db.execute('VACUUM');
     // VACUUM renumbers every btree root page; see [vacuumIfBloated].
-    await CoachDb.close();
+    await _closeMaintenanceReaders();
     for (var attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) {
         await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -18136,13 +18152,9 @@ class LocalDb {
     final db = await instance;
     await _resetRedriveResume();
     await db.execute('VACUUM');
-    // VACUUM rewrites the file and renumbers every btree root page. CoachDb
-    // caches the root pages of its allow-listed views to decide what a coach
-    // query is allowed to touch, and nothing else calls CoachDb.close() — so
-    // after this ran, every valid coach query started failing its own guard
-    // ("Query reaches storage outside the coach views") for the rest of the
-    // process. The invariant belongs to whoever moves the pages.
-    await CoachDb.close();
+    // Readers cache allow-listed btree roots. Closing registered handles makes
+    // their next read rebuild that cache after VACUUM renumbers pages.
+    await _closeMaintenanceReaders();
     // The VACUUM wrote the whole database through the -wal. Copy it back and
     // truncate it now, rather than at the next write; the size limit set on
     // open covers it if a reader holds this checkpoint back.

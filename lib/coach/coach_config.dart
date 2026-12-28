@@ -18,6 +18,10 @@ import 'coach_chatgpt.dart';
 /// actually changed WHERE requests go, as opposed to e.g. its path — an API
 /// key typed for one endpoint must not be silently carried over and sent to a
 /// different one just because the base-URL field still has text in it.
+import '../platform/coach_defaults.dart';
+
+export '../platform/coach_defaults.dart';
+
 String coachEndpointOrigin(String url) {
   final u = Uri.tryParse(url.trim());
   if (u == null || u.host.isEmpty) return url.trim();
@@ -177,7 +181,7 @@ class CoachConfig extends ChangeNotifier {
   /// app in the foreground, where the device is unlocked by definition.
   static const _kKeyPresent = 'coach_api_key_present';
 
-  static const String defaultBaseUrl = 'https://api.openai.com/v1';
+  static const String defaultBaseUrl = kDefaultCoachBaseUrl;
 
   /// FIRST-UNLOCK, not the plugin's default WHEN-UNLOCKED.
   ///

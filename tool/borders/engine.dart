@@ -30,6 +30,10 @@ const mainLeaves = {
   // Signed U26 placement: untangle/scope.md:197/304.
   'lib/platform/prefs.dart',
   'lib/platform/vitals_only.dart',
+  // U37 portable leaves: scope.md:202/315 and the approved placement decision.
+  'lib/data/transfer_types.dart',
+  'lib/data/csv_parser.dart',
+  'lib/platform/coach_defaults.dart',
 };
 const mainOwnerUsers = {'lib/app_owners.dart': 'D0', 'lib/main.dart': 'D0'};
 const assembly = 'lib/app_owners.dart';
