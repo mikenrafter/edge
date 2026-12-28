@@ -12,10 +12,9 @@ void main() {
 
   test('separate widget fixtures never inherit the previous store', () async {
     sqfliteFfiInit();
-    final previousFactory = databaseFactory;
+    databaseFactory = databaseFactoryFfi;
     final previousName = LocalDb.dbName;
     final control = await Directory.systemTemp.createTemp('widget-control-');
-    databaseFactory = databaseFactoryFfi;
     LocalDb.dbName = p.join(control.path, 'control.db');
     final controlName = LocalDb.dbName;
     try {
@@ -43,7 +42,6 @@ void main() {
     } finally {
       await LocalDb.close();
       LocalDb.dbName = previousName;
-      databaseFactory = previousFactory;
       await control.delete(recursive: true);
     }
   });
