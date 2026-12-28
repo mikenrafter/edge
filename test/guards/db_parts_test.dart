@@ -17,10 +17,27 @@ class _ExecuteCalls extends RecursiveAstVisitor<void> {
   }
 }
 
+List<File> _dbParts(Directory root) => root.listSync().whereType<File>()
+    .where((f) => f.path.endsWith('.dart') &&
+        f.readAsStringSync().contains("part of 'db.dart';")).toList();
+
 void main() {
-  final parts = Directory('lib/data').listSync().whereType<File>()
-      .where((f) => f.path.endsWith('.dart') &&
-          f.readAsStringSync().contains("part of 'db.dart';")).toList();
+  final parts = _dbParts(Directory('lib/data'));
+
+  test('declared DB parts are checked through subdirectory URIs', () async {
+    final root = await Directory.systemTemp.createTemp('db-part-discovery-');
+    try {
+      File('${root.path}/db.dart').writeAsStringSync(
+          "part 'one.dart'; part 'nested/two.dart';");
+      File('${root.path}/one.dart').writeAsStringSync("part of 'db.dart'; void _ldbOne() {}");
+      Directory('${root.path}/nested').createSync();
+      final nested = File('${root.path}/nested/two.dart')
+        ..writeAsStringSync("part of '../db.dart'; void _ldbTwo() {}");
+      expect(_dbParts(root).map((f) => f.path), contains(nested.path));
+    } finally {
+      await root.delete(recursive: true);
+    }
+  });
 
   test('DB parts contain only _ldb functions', () {
     expect(parts.map((f) => f.path), contains('lib/data/db_input_revisions.dart'));
