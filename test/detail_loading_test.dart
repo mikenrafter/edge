@@ -70,7 +70,8 @@ void main() {
   // which this file means to assert against.
   setUpAll(() async {
     sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
+    // In-process SQL completes inside FakeAsync; worker-isolate I/O strands timers.
+    databaseFactory = databaseFactoryFfiNoIsolate;
     LocalDb.dbName = 'openstrap_detail_loading_test.db';
     final dir = await databaseFactory.getDatabasesPath();
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
