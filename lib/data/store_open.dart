@@ -33,12 +33,19 @@ Future<void> sweepStorePreflights() async {
 int _primaryCode(DatabaseException error) =>
     (error.getResultCode() ?? 0) & 0xff;
 
+bool _corrupt(DatabaseException error) =>
+    const {11, 26}.contains(_primaryCode(error));
+
 bool isTransientStoreError(Object error) {
   if (error is FileSystemException) return true;
-  if (error is DatabaseException &&
-      (error.getResultCode() == 776 ||
-          const {5, 6, 10, 13, 14}.contains(_primaryCode(error)))) {
-    return true;
+  if (error is DatabaseException) {
+    // sqflite_android 2.4.2+3 drops the CANTOPEN code. Recheck the
+    // message prefix and the exception wrapper on a sqflite upgrade.
+    if (error.toString().startsWith('DatabaseException(open_failed ') ||
+        error.getResultCode() == 776 ||
+        const {5, 6, 10, 13, 14}.contains(_primaryCode(error))) {
+      return true;
+    }
   }
   return _transientOpenError.hasMatch('$error'.toLowerCase());
 }
@@ -79,21 +86,26 @@ Future<StoreState?> inspectStoreFile(String path) async {
       } finally {
         await db.close();
       }
-    } on DatabaseException catch (error) {
+    } on DatabaseException catch (error, stack) {
       if (error.getResultCode() == 776) {
         if (attempt != 0) rethrow;
         // Only SQLITE_READONLY_ROLLBACK: Android's writer open may delete a
         // corrupt file, so other READONLY errors and 11/26 never enter here.
-        final recovery = await openDatabase(path, singleInstance: false);
         try {
-          await recovery.rawQuery('PRAGMA user_version');
-        } finally {
-          await recovery.close();
+          final recovery = await openDatabase(path, singleInstance: false);
+          try {
+            await recovery.rawQuery('PRAGMA user_version');
+          } finally {
+            await recovery.close();
+          }
+        } catch (failure) {
+          if (failure is DatabaseException && _corrupt(failure)) rethrow;
+          // A failed rollback alone cannot justify quarantine.
+          Error.throwWithStackTrace(error, stack);
         }
         continue;
       }
-      final code = _primaryCode(error);
-      if (code == 11 || code == 26 || isTransientStoreError(error)) rethrow;
+      if (_corrupt(error) || isTransientStoreError(error)) rethrow;
       // A changed metadata layout alone is no reason to quarantine the file.
       return const StoreUnknown();
     }
