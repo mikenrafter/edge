@@ -9,6 +9,11 @@ final class StoreOpen extends StoreState {
   const StoreOpen();
 }
 
+/// A transient lifecycle refusal; callers keep their data and skip this wake.
+final class StoreRestoring extends StoreState {
+  const StoreRestoring();
+}
+
 final class StoreNewerThanApp extends StoreState {
   const StoreNewerThanApp();
 }

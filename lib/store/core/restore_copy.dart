@@ -113,6 +113,9 @@ Future<void> installStoreCopy(
   final note = File('$path.restore-note');
   await note.writeAsString(jsonEncode({'newer': newer}), flush: true);
   await step('note');
+  if (!await staged.exists()) {
+    throw StateError('checked restore copy disappeared; live file preserved');
+  }
   await _moveNewer(path, newer, step);
   await staged.rename(path);
   await step('installed');

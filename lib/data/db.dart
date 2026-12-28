@@ -295,7 +295,10 @@ class LocalDb {
   /// ([sessionWearableSource]): a session reads that device's rows only.
   static String? sessionWearableDeviceId;
 
+  static bool _restoring = false;
+
   static Future<Database> get instance async {
+    if (_restoring) throw const StoreRefused(StoreRestoring());
     final db = _db;
     // `_db != null` is NOT enough: Android can close the underlying
     // SQLiteDatabase on background teardown without our close() ever nulling
@@ -5931,13 +5934,18 @@ class LocalDb {
     required Future<int> Function() freeBytes,
     Future<void> Function(String)? afterStep,
   }) => _withReaderInvalidated(() => _withCommitGate(() async {
-    await _writerOpening;
-    await _db?.close();
-    _db = null;
-    final path = p.join(await getDatabasesPath(), dbName);
-    await installStoreCopy(path, source, freeBytes: freeBytes,
-        inspect: inspectStoreFile, afterStep: afterStep);
-    _markStoreReplaced();
+    _restoring = true; // Before the first await: independent reads must skip.
+    try {
+      await _writerOpening;
+      await _db?.close();
+      _db = null;
+      final path = p.join(await getDatabasesPath(), dbName);
+      await installStoreCopy(path, source, freeBytes: freeBytes,
+          inspect: inspectStoreFile, afterStep: afterStep);
+      _markStoreReplaced();
+    } finally {
+      _restoring = false; // Caller deadlines do not end this underlying work.
+    }
   }));
 
   static Future<T> _withCommitGate<T>(Future<T> Function() body) {

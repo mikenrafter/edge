@@ -1,4 +1,5 @@
 import '../app_owners.dart';
+import '../store/core/store_state.dart';
 // Headless LOCAL drain — runs the connect → drain → store-locally flow with NO UI,
 // NO Provider, and (since the cloud excision) NO upload. "Comes, does its job, goes."
 // Invoked by the iOS CoreBluetooth-restoration RECOVERY path (ios_ble_restore.dart)
@@ -577,6 +578,9 @@ Future<bool> _runHeadlessSync({BandLease? lease}) async {
 /// here no-ops when its device is not paired, so it is the one generic "sync
 /// what is paired" there is.
 Future<void> syncPairedSensors() async {
+  try {
+    // Shared by headless completion and Home's unawaited sync action.
+    await LocalDb.instance;
   // Piggyback paired sensors on the same OS wake window, after the band
   // work is fully done so neither can ever delay or interfere with WHOOP's
   // own timing. Both `sync()` calls already no-op when nothing is paired
@@ -676,6 +680,10 @@ Future<void> syncPairedSensors() async {
     } catch (e) {
       debugPrint('[bgsync] ${link.entry.id} sync skipped: $e');
     }
+  }
+  } on StoreRefused catch (error) {
+    if (error.state is! StoreRestoring) rethrow;
+    debugPrint('[bgsync] paired sensors skipped during restore');
   }
 }
 

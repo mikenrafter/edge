@@ -1,3 +1,4 @@
+import '../store/core/store_state.dart';
 // AppState — the single ChangeNotifier the UI listens to. Orchestrates the BLE
 // engine, local DB writes (raw-first), live telemetry, and the screen data SEAM.
 //
@@ -628,7 +629,13 @@ class AppState extends ChangeNotifier {
         if (!_disposed) await refreshSensors().catchError((_) {});
       }));
     });
-    final rows = await LocalDb.deviceRows();
+    final List<Map<String, Object?>> rows;
+    try {
+      rows = await LocalDb.deviceRows();
+    } on StoreRefused catch (error) {
+      if (error.state is StoreRestoring) return; // Retain Home's sensor cache.
+      rethrow;
+    }
     _sensors = [
       for (final r in rows)
         if (r['id'] != LocalDb.kPrimaryDeviceId) r,
