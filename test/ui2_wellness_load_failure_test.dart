@@ -89,10 +89,12 @@ Future<void> _pump(WidgetTester t, LocalRepository repo) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  Future<void> Function()? closeStore;
+  tearDownAll(() async => closeStore?.call());
   setUpAll(() async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
-    await warmWidgetStore();
+    closeStore = await openIsolatedWidgetStore();
   });
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
