@@ -1,60 +1,80 @@
 import 'dart:io';
-import 'package:crypto/crypto.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+
 import '../store/core/open_file.dart';
 import '../store/core/store_state.dart';
 
-/// Caller holds main's commit gate if a writer is open. Initial open has no
-/// writer yet. A changing external source fails closed, never quarantines it.
-Future<StoreState?> inspectStoreFile(
-  String path, {
-  Future<void> Function(String)? afterCopy,
-}) async {
-  if (!await File(path).exists()) return null;
-  Future<Map<String, String>> fingerprint() async {
-    final result = <String, String>{};
-    for (final suffix in const ['', '-wal', '-shm']) {
-      final f = File('$path$suffix');
-      if (await f.exists()) {
-        result[suffix] = (await sha256.bind(f.openRead()).first).toString();
+/// Older builds staged full copies here. Cache access and deletion can fail
+/// independently of the store, so neither should prevent a retry at startup.
+Future<void> sweepStorePreflights() async {
+  try {
+    await for (final entry in Directory.systemTemp.list(followLinks: false)) {
+      if (entry is Directory &&
+          p.basename(entry.path).startsWith('store-preflight-')) {
+        try {
+          await entry.delete(recursive: true);
+        } catch (_) {
+          // Still try the remaining directories.
+        }
       }
     }
-    return result;
+  } catch (_) {
+    // The cache may be inaccessible even when the store is available.
   }
+}
 
-  final before = await fingerprint();
-  final temp = await Directory.systemTemp.createTemp('store-preflight-');
+// Android and FFI can return extended SQLite result codes.
+int _primaryCode(DatabaseException error) =>
+    (error.getResultCode() ?? 0) & 0xff;
+
+bool isTransientStoreError(Object error) {
+  if (error is FileSystemException) return true;
+  if (error is DatabaseException &&
+      const {5, 6, 10, 13, 14}.contains(_primaryCode(error))) {
+    return true;
+  }
+  return _transientOpenError.hasMatch('$error'.toLowerCase());
+}
+
+final _transientOpenError = RegExp(
+  r'database is locked|database table is locked|sqlite_busy|sqlite_locked'
+  r'|disk is full|sqlite_full|disk i/o error|sqlite_ioerr'
+  r'|unable to open database file|sqlite_cantopen',
+);
+
+/// Caller holds main's commit gate if a writer is open. SQLite reads the
+/// committed WAL and may rebuild its index. Transient failures escape for
+/// retry, and SQLite corruption (11/26) escapes for the caller's recovery.
+Future<StoreState?> inspectStoreFile(String path) async {
+  if (!await File(path).exists()) return null;
   try {
-    final staged = p.join(temp.path, 'snapshot.sqlite');
-    for (final suffix in before.keys) {
-      await File('$path$suffix').copy('$staged$suffix');
-      await afterCopy?.call(suffix);
-    }
-    final after = await fingerprint();
-    if (before.length != after.length ||
-        before.entries.any((e) => after[e.key] != e.value)) {
-      throw const StoreRefused(StoreUnknown());
-    }
-    final db = await openDatabase(
-      staged,
-      readOnly: true,
-      singleInstance: false,
-    );
+    final db = await openDatabase(path, readOnly: true, singleInstance: false);
     try {
-      return await judgeDatabase(db);
-    } on DatabaseException catch (error) {
-      // A changed metadata layout is incompatibility, not evidence that the
-      // live file is damaged. Only SQLite-proven corruption may reach salvage.
-      final code = (error.getResultCode() ?? 0) & 0xff;
-      if (code == 11 || code == 26) rethrow;
-      return const StoreUnknown();
+      // Android's SQLiteSession promotes a leading BEGIN to BEGIN EXCLUSIVE.
+      // An empty statement lets SQLite handle all three commands directly on
+      // this private connection, keeping the snapshot deferred.
+      await db.execute(';BEGIN');
+      try {
+        final state = await judgeDatabase(db);
+        await db.execute(';COMMIT');
+        return state;
+      } catch (_) {
+        try {
+          await db.execute(';ROLLBACK');
+        } on DatabaseException {
+          // SQLite may already have rolled back. Preserve the original error.
+        }
+        rethrow;
+      }
     } finally {
       await db.close();
     }
-  } on FileSystemException {
-    throw const StoreRefused(StoreUnknown());
-  } finally {
-    await temp.delete(recursive: true);
+  } on DatabaseException catch (error) {
+    final code = _primaryCode(error);
+    if (code == 11 || code == 26 || isTransientStoreError(error)) rethrow;
+    // A changed metadata layout alone is no reason to quarantine the file.
+    return const StoreUnknown();
   }
 }

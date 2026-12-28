@@ -31,10 +31,20 @@ Future<CopyAvailability> plainCopyAvailability(
       : CopyAvailability.opensHere;
 }
 
+// Only the staged main file came from the backup. Never let inspection
+// sidecars follow a rename or be replayed against the next staged copy.
+Future<void> _clearInspectionFiles(String staged) async {
+  for (final suffix in const ['-wal', '-shm']) {
+    final file = File('$staged$suffix');
+    if (await file.exists()) await file.delete();
+  }
+}
+
 /// No note means the live triplet was never touched. A durable note means
 /// finish moving ALL newer siblings before installing the checked copy.
 Future<void> recoverStoreCopy(String path) async {
   final staged = File('$path.restoring'), note = File('$path.restore-note');
+  await _clearInspectionFiles(staged.path);
   if (!await note.exists()) {
     if (await staged.exists()) await staged.delete();
     return;
@@ -100,8 +110,12 @@ Future<void> installStoreCopy(
   if (await plainCopyAvailability(staged.path) == CopyAvailability.unknown) {
     throw StoreRefused(StoreUnknown());
   }
-  final refusal = await inspect(staged.path);
-  if (refusal != null) throw StoreRefused(refusal);
+  try {
+    final refusal = await inspect(staged.path);
+    if (refusal != null) throw StoreRefused(refusal);
+  } finally {
+    await _clearInspectionFiles(staged.path);
+  }
   await step('checked');
   final original = await File(path).open();
   int version;

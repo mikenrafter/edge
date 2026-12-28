@@ -524,16 +524,7 @@ class LocalDb {
   /// disk, IO, can't open the file right now), not about the file's contents.
   /// Those must never trigger the quarantine-and-rebuild in [_openOrRebuild].
   @visibleForTesting
-  static bool isTransientOpenError(Object e) {
-    if (e is FileSystemException) return true;
-    return _transientOpenError.hasMatch('$e'.toLowerCase());
-  }
-
-  static final _transientOpenError = RegExp(
-    r'database is locked|database table is locked|sqlite_busy|sqlite_locked'
-    r'|disk is full|sqlite_full|disk i/o error|sqlite_ioerr'
-    r'|unable to open database file|sqlite_cantopen',
-  );
+  static bool isTransientOpenError(Object e) => isTransientStoreError(e);
 
   static Future<void> close() => _withReaderInvalidated(() async {
     // A cold open may have started before close, even without a screen lease.
@@ -900,6 +891,7 @@ class LocalDb {
   static Future<Database> _open() async {
     final dir = await getDatabasesPath();
     final path = p.join(dir, dbName);
+    await sweepStorePreflights();
     try {
       await recoverStoreCopy(path);
     } catch (_) {
@@ -5926,9 +5918,8 @@ class LocalDb {
     });
   }
 
-  static Future<StoreState?> inspectStore(String path,
-      {Future<void> Function(String)? afterCopy}) =>
-      _withCommitGate(() => inspectStoreFile(path, afterCopy: afterCopy));
+  static Future<StoreState?> inspectStore(String path) =>
+      _withCommitGate(() => inspectStoreFile(path));
 
   static Future<void> restoreStoreCopy(String source, {
     required Future<int> Function() freeBytes,
