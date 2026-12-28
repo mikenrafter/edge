@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:async';
+import 'package:openstrap_edge/sync/background_sync.dart' show syncPairedSensors;
 import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +58,65 @@ void main() {
     await owners.close();
     await dir.delete(recursive: true);
   });
+  Future<void> expectRestoring() async {
+    await expectLater(LocalDb.instance,throwsA(isA<StoreRefused>().having(
+        (e)=>e.state.runtimeType.toString(),'typed refusal','StoreRestoring')));
+  }
+  for(final outcome in ['success','refusal','timeout','throw']) {
+    test('S2 restore reservation clears after $outcome and paired sync skips', () async {
+      await databaseFactory.deleteDatabase(copy);
+      LocalDb.dbName=p.basename(copy);await LocalDb.instance;await LocalDb.close();
+      LocalDb.dbName=p.basename(live);
+      await (await file(live,98,160,'newer')).close();
+      if(outcome=='refusal') {
+        final db=await openDatabase(copy,singleInstance:false);
+        await db.update('build_line',{'our_algo':160});await db.close();
+      }
+      Object? error;
+      try {
+        await gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
+          if(step=='staged') {
+            await expectRestoring();
+            await syncPairedSensors(); // shared by headless completion and Home.
+            if(outcome=='timeout') throw TimeoutException('test deadline');
+          }
+          if(outcome=='throw' && step=='move-main') throw StateError('test interruption');
+        });
+      } catch(e) {error=e;}
+      switch(outcome) {
+        case 'success': expect(error,isNull);
+        case 'refusal': expect(error,isA<StoreRefused>());
+        case 'timeout': expect(error,isA<TimeoutException>());
+        case 'throw': expect(error,isA<StateError>());
+      }
+      final state=await gate.open();
+      expect(state.runtimeType.toString(),isNot('StoreRestoring'));
+      if(outcome=='success' || outcome=='throw') expect(state,isA<StoreOpen>());
+    });
+  }
+  test('S2 caller deadline cannot clear the live restore reservation', () async {
+    await (await file(live,98,160,'newer')).close();
+    final entered=Completer<void>(),release=Completer<void>();
+    final restore=gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
+      if(step=='checked') {entered.complete();await release.future;}
+    });
+    await entered.future;
+    await expectLater(restore.timeout(const Duration(milliseconds:5)),throwsA(isA<TimeoutException>()));
+    await expectRestoring();
+    release.complete();await restore;
+    expect((await gate.open()).runtimeType.toString(),isNot('StoreRestoring'));
+  });
+  for(final phase in ['checked','note']) {
+    test('S2 vanished stage after $phase never moves the live set', () async {
+      await (await file(live,98,160,'newer')).close();
+      final original=File(live).readAsBytesSync();
+      await expectLater(gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
+        if(step==phase) await File('$live.restoring').delete();
+      }),throwsStateError);
+      expect(File(live).readAsBytesSync(),original);
+      expect(dir.listSync().where((f)=>f.path.contains('.newer-')),isEmpty);
+    });
+  }
   for(final overlap in [false,true]) {
     test('S2 restore concurrent device read=$overlap preserves live file', () async {
       await (await file(live,98,160,'newer')).close();
