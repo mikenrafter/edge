@@ -42,8 +42,8 @@ void main() {
         'import/caller.dart': "import 'package:openstrap_edge/${leaf.substring(4)}'; Owned value()=>Owned();",
         leaf.substring(4): "export '../days/days.dart';",
         'days/days.dart': 'class Owned {}',
-      }, true, from: 'lib/import/caller.dart', to: 'lib/days/days.dart',
-          reason: 'main owner detour');
+      }, true, rule: 'owner-visibility', from: 'lib/import/caller.dart',
+          to: 'lib/days/days.dart');
     });
   }
   test('U37 admits no other data helper', () async {
