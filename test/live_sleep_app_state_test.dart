@@ -11,7 +11,7 @@ import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/state/live_sleep_policy.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

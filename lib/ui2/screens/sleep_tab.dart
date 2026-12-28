@@ -19,7 +19,7 @@ import 'circadian_detail.dart';
 import 'metric_detail.dart' show detailLinkRow;
 import 'sleep_detail.dart';
 import 'wellness_screen.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 
 class SleepTab extends StatelessWidget {
   const SleepTab({super.key});

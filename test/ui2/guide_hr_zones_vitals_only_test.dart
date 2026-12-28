@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/app.dart' show AppMainShell;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
-import 'package:openstrap_edge/state/vitals_only.dart';
+import 'package:openstrap_edge/platform/vitals_only.dart';
 import 'package:openstrap_edge/ui2/activity/zones.dart' show ZonesDetail;
 import 'package:openstrap_edge/ui2/guides/guide_run.dart';
 import 'package:openstrap_edge/ui2/guides/guide_step_card.dart';

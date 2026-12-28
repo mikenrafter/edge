@@ -30,7 +30,7 @@ import '../../ai/nightly_sweep.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/sweep_text.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../ui2.dart';
 import 'day_timeline.dart' show DayTimelineScreen;
 import 'detail_load.dart';

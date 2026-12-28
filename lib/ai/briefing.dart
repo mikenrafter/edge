@@ -17,8 +17,8 @@ import 'dart:convert';
 
 import '../coach/coach_prompt.dart' show appLanguageCode;
 import '../data/day_label.dart';
-import '../state/prefs.dart';
-import '../state/vitals_only.dart';
+import '../platform/prefs.dart';
+import '../platform/vitals_only.dart';
 import 'ai_prefs.dart';
 
 enum BriefingPeriod { morning, evening }

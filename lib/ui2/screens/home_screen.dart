@@ -77,7 +77,7 @@ import '../../compute/inputs/pebble_inputs.dart' show kPebbleFamily;
 import '../../state/app_state.dart';
 import '../../state/clock_format.dart' show formatClockOf;
 import '../../state/units_controller.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../../sync/background_sync.dart' show syncPairedSensors;
 import '../../sync/sync_progress.dart';
 import '../../theme/theme_switcher.dart' show themedRoute;

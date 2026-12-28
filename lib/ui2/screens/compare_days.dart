@@ -3,7 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../ui2.dart';
 import 'detail_load.dart';
 import 'home_screen.dart' show hm, prettyDay, repoOf;

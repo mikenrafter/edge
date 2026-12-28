@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db.dart';
 import '../data/day_label.dart';
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 import '../data/served_readiness.dart';
 import 'oauth_loopback.dart';
 import '../gps/route_models.dart';

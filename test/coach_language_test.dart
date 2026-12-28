@@ -15,7 +15,7 @@ import 'package:openstrap_edge/coach/coach_prompt.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 
 class _Repo extends LocalRepository {
   @override

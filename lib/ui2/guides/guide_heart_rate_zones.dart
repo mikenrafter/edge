@@ -16,7 +16,7 @@
 // ZonesDetail. No footers: the other way in is the Strain ring, and "Time in
 // zones" is on For you whether or not there are zone minutes.
 
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import 'guide.dart';
 import 'guide_navigation.dart';
 import 'guide_copy.dart';

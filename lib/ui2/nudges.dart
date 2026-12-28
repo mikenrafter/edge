@@ -11,7 +11,7 @@ import '../l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
-import '../state/prefs.dart';
+import '../platform/prefs.dart';
 import 'ui2.dart';
 
 enum _Ask { discord, donate }

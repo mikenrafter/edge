@@ -11,7 +11,7 @@ import '../../integrations/weather.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/display_text.dart';
 import '../../state/app_state.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../screens/coach.dart' show CoachSetup, coachSubtitle;
 import '../ui2.dart';
 import 'health_store.dart';

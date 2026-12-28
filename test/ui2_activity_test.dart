@@ -33,7 +33,7 @@ import 'package:openstrap_edge/ui2/activity/live_map.dart';
 import 'package:openstrap_edge/ui2/activity/tiles.dart'
     show kLiveMapDefault, liveMapOn, setLiveMapOn;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 import 'package:openstrap_edge/ui2/activity/day_strain.dart';

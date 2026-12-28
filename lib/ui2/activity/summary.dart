@@ -19,7 +19,7 @@
 // screen has to be honest about it without falling apart.
 
 import '../../l10n/display_text.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../../state/locale_controller.dart';
 import 'package:http/http.dart' show ClientException;
 import 'package:intl/intl.dart';
@@ -46,7 +46,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
 import '../../state/clock_format.dart' show formatClockOf;
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import '../../state/units_controller.dart';
 import '../charts.dart';
 import '../grammar.dart';

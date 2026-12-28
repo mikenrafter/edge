@@ -7,7 +7,7 @@
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import 'award_tier.dart';
 import 'streak_logic.dart';
 

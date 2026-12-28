@@ -18,7 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import '../grammar.dart';
 import '../screens/home_screen.dart' show unitsOf;
 import '../theme.dart';

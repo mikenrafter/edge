@@ -12,7 +12,7 @@ import '../support/guide_r7_scenes.dart'; import 'package:flutter/material.dart'
 import 'package:flutter_test/flutter_test.dart'; import 'dart:convert' show jsonEncode;
 import 'package:http/http.dart' as http; import 'package:http/testing.dart' show MockClient;
 import 'package:openstrap_edge/app.dart' show AppMainShell; import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/state/prefs.dart'; import 'package:openstrap_edge/l10n/app_localizations.dart';
+import 'package:openstrap_edge/platform/prefs.dart'; import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/ui2/activity/day_strain.dart' show DayStrainDetail;
 import 'package:openstrap_edge/ui2/activity/zones.dart' show ZonesDetail; import 'package:openstrap_edge/ui2/guides/guide.dart';
 import 'package:openstrap_edge/ui2/guides/guide_catalogue.dart'; import 'package:openstrap_edge/ui2/guides/guide_run.dart';

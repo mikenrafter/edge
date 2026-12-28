@@ -6,7 +6,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/activity/share.dart' show ShareSheet;
 import 'package:openstrap_edge/ui2/activity/summary.dart'
     show Arch, ActivitySummary;

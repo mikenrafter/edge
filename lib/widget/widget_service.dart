@@ -15,7 +15,7 @@ import '../data/day_label.dart' show calendarDaysBetween, todayLabel;
 import '../l10n/app_localizations.dart';
 import '../l10n/display_text.dart';
 import '../state/locale_controller.dart';
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 import '../data/local_repository.dart';
 import '../models/metric.dart';
 import '../models/payloads.dart';

@@ -43,7 +43,7 @@ import '../../health/health_export.dart';
 import '../../health/health_workout_import.dart' show rememberDeletedUuid;
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../../state/app_state.dart';
 import '../activity/catalogue.dart';
 import '../profile/profile.dart' show SetRow, settingsGroup;

@@ -28,7 +28,7 @@ import '../../data/journal_fields.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import '../../state/units_controller.dart';
 import '../ui2.dart';
 import 'coach.dart' show coachReady;

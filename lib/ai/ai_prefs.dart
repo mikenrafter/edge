@@ -8,7 +8,7 @@
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../state/prefs.dart';
+import '../platform/prefs.dart';
 
 class AiPrefs {
   final bool morningEnabled;

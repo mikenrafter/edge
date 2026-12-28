@@ -11,7 +11,7 @@ import '../ble/ble_state.dart';
 import '../compute/derivation_engine.dart';
 import '../data/db.dart';
 import '../data/local_repository_impl.dart';
-import '../state/prefs.dart';
+import '../platform/prefs.dart';
 import '../widget/widget_service.dart';
 import 'background_sync.dart';
 import 'band_ownership.dart';

@@ -11,7 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:openstrap_edge/gps/ghost_math.dart';
 import 'package:openstrap_edge/gps/route_models.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 import 'package:openstrap_edge/ui2/activity/ghost.dart';
 import 'package:openstrap_edge/ui2/activity/live.dart';

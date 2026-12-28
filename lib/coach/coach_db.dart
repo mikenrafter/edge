@@ -41,7 +41,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../data/db.dart';
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 
 /// Thrown by [CoachDb.guardAndPrepare] when a query is rejected. The reason is
 /// surfaced back to the model so it can self-correct.

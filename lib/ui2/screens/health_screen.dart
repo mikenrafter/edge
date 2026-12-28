@@ -32,7 +32,7 @@ import '../../models/metric.dart';
 import '../../models/payloads.dart' show todayHeadlineOf;
 import '../../state/app_state.dart';
 import '../../state/units_controller.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../profile/profile.dart' show ProfileAvatar;
 import '../profile/wearable_numbers.dart'
     show WearableCells, kHealthWearableRows;

@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../l10n/app_localizations.dart';
-import '../state/prefs.dart';
+import '../platform/prefs.dart';
 import 'ui2.dart';
 
 /// User-facing highlights per app version, keyed by `PackageInfo.version` (no

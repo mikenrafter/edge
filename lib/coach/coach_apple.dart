@@ -19,7 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../data/day_label.dart';
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 import 'coach_db.dart';
 import 'coach_prompt.dart' show appLanguageCode, withLanguage;
 

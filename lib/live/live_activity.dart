@@ -5,7 +5,7 @@
 import 'package:flutter/services.dart';
 import 'package:home_widget/home_widget.dart';
 
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 
 class LiveActivity {
   static const MethodChannel _ch = MethodChannel('openstrap/live_activity');

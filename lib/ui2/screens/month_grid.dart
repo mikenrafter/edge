@@ -29,7 +29,7 @@ import '../../data/day_label.dart' show calendarDaysBetween;
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../ui2.dart';
-import '../../state/vitals_only.dart' show isScoreKey;
+import '../../platform/vitals_only.dart' show isScoreKey;
 import 'home_screen.dart' show ChartPoint, denseDays, pointsOf;
 import 'metric_detail.dart' show MetricSpec, specOf;
 import 'slot_scrub.dart';

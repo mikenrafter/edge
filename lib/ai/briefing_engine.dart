@@ -27,7 +27,7 @@ import '../data/day_label.dart';
 import '../data/local_repository.dart';
 import '../models/metric.dart' show whyFromNote;
 import '../models/payloads.dart' show todayHeadlineOf;
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 import '../ui2/screens/home_screen.dart' as ring show readinessBand;
 import 'ai_prefs.dart';
 import 'briefing.dart';

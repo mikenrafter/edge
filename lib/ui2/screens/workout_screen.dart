@@ -59,7 +59,7 @@ import '../guides/help_entry.dart';
 import '../revision.dart';
 import '../theme.dart';
 import '../../data/day_label.dart' show calendarDaysBetween, dayLabelOf, todayLabel;
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../streak/streak_loader.dart';
 import '../streak/streak_logic.dart';
 import '../streak/streak_sheet.dart';

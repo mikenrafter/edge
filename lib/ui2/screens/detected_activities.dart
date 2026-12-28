@@ -10,7 +10,7 @@ import '../../compute/manual_session.dart'
         SessionSpan;
 import '../../compute/nap_edits.dart';
 import '../../models/activity_suggestion.dart';
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import '../../theme/theme_switcher.dart' show themedRoute;
 import '../activity/catalogue.dart';
 import '../profile/profile.dart' show SetRow;

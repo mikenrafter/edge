@@ -29,7 +29,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import 'live_guide_overlay.dart';
 
 import '../app_shell.dart' show ShellDomain;

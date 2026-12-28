@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../ui2.dart';
 import 'beats.dart';
 import 'circadian_detail.dart';

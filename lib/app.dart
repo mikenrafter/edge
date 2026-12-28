@@ -16,7 +16,7 @@ import 'state/app_lock.dart';
 import 'state/app_state.dart';
 import 'state/clock_format.dart';
 import 'state/locale_controller.dart';
-import 'state/prefs.dart';
+import 'platform/prefs.dart';
 import 'state/units_controller.dart';
 import 'telemetry/telemetry_service.dart';
 import 'theme/theme_controller.dart';

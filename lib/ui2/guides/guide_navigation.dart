@@ -7,7 +7,7 @@ import '../app_shell.dart' show AppShell;
 import '../grammar.dart' show SubTabs;
 import '../profile/settings.dart' show MoreSettings, SettingsSection;
 import '../screens/metric_detail.dart' show MetricDetail;
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import 'guide_target.dart';
 import 'guide_labels.dart';
 import 'tree_geometry.dart';

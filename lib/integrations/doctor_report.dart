@@ -23,7 +23,7 @@ import '../data/db.dart';
 import '../data/med_store.dart';
 import '../data/served_readiness.dart';
 import '../sync/reset_gate.dart';
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 
 class DoctorMetric {
   const DoctorMetric(this.label, this.unit, this.points, {this.decimals = 0});

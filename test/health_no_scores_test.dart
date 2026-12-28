@@ -13,8 +13,8 @@ import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/models/metric.dart';
 import 'package:openstrap_edge/state/app_state.dart';
-import 'package:openstrap_edge/state/prefs.dart';
-import 'package:openstrap_edge/state/vitals_only.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
+import 'package:openstrap_edge/platform/vitals_only.dart';
 import 'package:openstrap_edge/ui2/screens/health_screen.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 

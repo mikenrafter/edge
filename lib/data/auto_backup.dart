@@ -24,7 +24,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../state/prefs.dart';
+import '../platform/prefs.dart';
 import '../sync/reset_gate.dart';
 import 'backup_storage.dart';
 import 'db.dart';

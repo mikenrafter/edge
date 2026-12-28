@@ -10,8 +10,8 @@ import 'package:openstrap_edge/ai/ai_prefs.dart';
 import 'package:openstrap_edge/ai/reminder_plan.dart';
 import 'package:openstrap_edge/notify/notification_center.dart';
 import 'package:openstrap_edge/notify/notification_service.dart';
-import 'package:openstrap_edge/state/prefs.dart';
-import 'package:openstrap_edge/state/vitals_only.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
+import 'package:openstrap_edge/platform/vitals_only.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show firstWeekCard;
 import 'package:openstrap_edge/ui2/screens/wellness_screen.dart'
     show JournalFindings;

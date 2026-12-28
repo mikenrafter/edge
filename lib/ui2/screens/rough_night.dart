@@ -47,7 +47,7 @@ import '../../data/db.dart';
 import '../../data/journal_fields.dart' show formatMinuteOfDay;
 import '../../data/local_repository.dart';
 import '../../state/app_state.dart';
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import '../ui2.dart';
 import 'journal_compose.dart';
 

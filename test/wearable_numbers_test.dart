@@ -12,7 +12,7 @@ import 'package:openstrap_edge/compute/inputs/miband_inputs.dart';
 import 'package:openstrap_edge/compute/inputs/pebble_inputs.dart';
 import 'package:openstrap_edge/compute/inputs/ultrahuman_inputs.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
 import 'package:openstrap_edge/ui2/profile/pair_sensor.dart';
 import 'package:openstrap_edge/ui2/profile/settings.dart';

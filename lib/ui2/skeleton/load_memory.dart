@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import 'package:crypto/crypto.dart';
 import '../theme.dart';
 

@@ -21,7 +21,7 @@ import '../../ble/ble_state.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/display_text.dart' show localizedText;
 import '../../state/app_state.dart';
-import '../../state/prefs.dart';
+import '../../platform/prefs.dart';
 import '../pairing/pair_help.dart';
 import '../pairing/pair_text.dart';
 import '../pairing/pair_widgets.dart';

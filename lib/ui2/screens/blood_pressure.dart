@@ -15,7 +15,7 @@ import '../../health/cuff_readings.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
 import '../../state/clock_format.dart' show formatClockOf;
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../ui2.dart';
 import '../../theme/theme_switcher.dart' show themedRoute;
 import 'home_screen.dart' show pad;

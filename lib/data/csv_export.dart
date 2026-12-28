@@ -27,7 +27,7 @@ import '../ui2/activity/catalogue.dart' show exerciseByKey;
 import 'backup_extras.dart' show writeBackupPrefs;
 import 'day_label.dart' show dayLabelOf;
 import 'db.dart';
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 import 'json_fallback.dart' show journalTagsOf;
 import 'series_codec.dart';
 

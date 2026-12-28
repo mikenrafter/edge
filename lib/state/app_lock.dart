@@ -9,7 +9,7 @@ import 'package:local_auth/local_auth.dart';
 
 import '../l10n/app_localizations.dart';
 import '../ui2/theme.dart';
-import 'prefs.dart';
+import '../platform/prefs.dart';
 
 const Duration kAppLockGrace = Duration(minutes: 1);
 

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../data/local_repository.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../skeleton/shown.dart';
 import 'home_screen.dart' show repoOf, unitsOf;
 

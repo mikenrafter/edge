@@ -10,7 +10,7 @@ import '../../data/day_label.dart';
 import '../../data/db.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/display_text.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../ui2.dart';
 import 'detail_load.dart';
 import 'custom_chart_math.dart';

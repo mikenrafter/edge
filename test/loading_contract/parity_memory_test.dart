@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Platform fake is a transitive plugin dependency; no product dependency is added.
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/skeleton/async_section.dart';
 
 const cacheKey = 'ui.load_memory.v1';

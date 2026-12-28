@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/day_label.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../profile/wearable_numbers.dart'
     show WearableDisplay, WearableReading, readWearableCells;
 import '../skeleton/load_memory.dart';

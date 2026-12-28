@@ -54,7 +54,7 @@ import '../../data/day_label.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
 import '../../state/locale_controller.dart';
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import '../ui2.dart';
 import 'detail_load.dart';
 import '../onboarding/profile_setup.dart' show formatDay;

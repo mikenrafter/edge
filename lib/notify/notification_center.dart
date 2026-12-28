@@ -23,7 +23,7 @@
 // than at each site — one gate is how the rule stays true when the next emit
 // site is added.
 
-import '../state/vitals_only.dart';
+import '../platform/vitals_only.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';

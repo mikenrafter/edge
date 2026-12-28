@@ -1,7 +1,7 @@
 // A settings re-read that lands just after the "shown" write must not replay
 // the unlock sheet on the next screen.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/streak/award_tier.dart';
 import 'package:openstrap_edge/ui2/streak/streak_logic.dart';
 import 'package:openstrap_edge/ui2/streak/streak_unlock_gate.dart';

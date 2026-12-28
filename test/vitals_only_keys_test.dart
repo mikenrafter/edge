@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ai/briefing_engine.dart' show kSweepMetrics;
-import 'package:openstrap_edge/state/prefs.dart';
-import 'package:openstrap_edge/state/vitals_only.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
+import 'package:openstrap_edge/platform/vitals_only.dart';
 import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart'
     show kHomeWearableRows, kHealthWearableRows;
 import 'package:openstrap_edge/ui2/screens/month_grid.dart' show kGridMetrics;

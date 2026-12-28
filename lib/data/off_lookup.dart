@@ -38,7 +38,7 @@ import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 
-import '../state/prefs.dart';
+import '../platform/prefs.dart';
 
 // ══════════════════ LICENCE ══════════════════
 

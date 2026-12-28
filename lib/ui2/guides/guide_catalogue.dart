@@ -5,7 +5,7 @@
 // test/ui2/guide_catalogue_test.dart.
 
 import '../../sync/paired_device.dart' show PairedDevice;
-import '../../state/vitals_only.dart';
+import '../../platform/vitals_only.dart';
 import 'guide.dart';
 import 'guide_add_nap.dart';
 import 'guide_alarm_schedule.dart';

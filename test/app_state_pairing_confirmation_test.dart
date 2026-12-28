@@ -15,7 +15,7 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/notify/notification_service.dart';
 import 'package:openstrap_edge/state/app_state.dart' show SameBandSelectedException;
 import 'package:openstrap_edge/state/alarm_schedule.dart' show kAlarmRemoteId, persistedAlarmEpoch;
-import 'package:openstrap_edge/state/prefs.dart' show Prefs;
+import 'package:openstrap_edge/platform/prefs.dart' show Prefs;
 import 'package:openstrap_edge/sync/band_ownership.dart';
 import 'package:openstrap_edge/sync/paired_device.dart';
 // ignore: depend_on_referenced_packages
