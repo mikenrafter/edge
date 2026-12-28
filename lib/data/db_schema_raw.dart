@@ -314,7 +314,7 @@ Future<void> _ldbMigrateRawArchiveStore(DatabaseExecutor txn, String rawArchiveL
   // A build from before the v51 rekey, rolled back to, makes this table
   // without device_id; the view and the move both read it. Filled the
   // way the v51 rekey filled it: the primary device.
-  if (!(await _columnsOf(txn, 'raw_archive')).contains('device_id')) {
+  if (!(await LocalDb._columnsOf(txn, 'raw_archive')).contains('device_id')) {
     await txn.execute(
       'ALTER TABLE raw_archive ADD COLUMN device_id TEXT NOT NULL '
       "DEFAULT '$kPrimaryDeviceId'",
