@@ -1,4 +1,3 @@
-import 'numbers.dart';
 
 /// A historical step's number on our line, and its origin on main, if any.
 class SchemaStep {
