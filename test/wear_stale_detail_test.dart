@@ -78,7 +78,7 @@ void main() {
 
   setUpAll(() {
     sqfliteFfiInit();
-    databaseFactory = databaseFactoryFfi;
+    databaseFactory = databaseFactoryFfiNoIsolate;
   });
   setUp(() async {
     await LocalDb.close();
@@ -86,6 +86,8 @@ void main() {
     await databaseFactory.deleteDatabase(
       p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
     );
+    // HealthScreen reads LocalDb directly; open before testWidgets enters FakeAsync.
+    await LocalDb.instance;
     repo = LocalRepositoryImpl(getProfileMap: () => {});
   });
   tearDown(() async {
