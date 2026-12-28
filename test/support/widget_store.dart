@@ -7,3 +7,9 @@ import 'package:openstrap_edge/data/db.dart';
 Future<void> warmWidgetStore() async {
   await LocalDb.instance;
 }
+
+/// Open before rendering; the returned cleanup belongs in tearDownAll.
+Future<Future<void> Function()> openIsolatedWidgetStore() async {
+  await warmWidgetStore();
+  return LocalDb.close;
+}
