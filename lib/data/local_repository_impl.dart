@@ -21,15 +21,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../compute/staging_provenance.dart';
-import '../compute/substrate.dart' show monotonizeBeatAxis, plausibleRrOrNull;
+import '../store/core/sampling.dart';
 import '../compute/derivation_engine.dart' hide kAlgoVersion;
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../compute/findings.dart' show servedReadiness;
 import '../compute/hr_max.dart';
 import '../compute/inputs/canonical.dart'
     show deviceFlagOn, withoutWearableEstimates;
-import '../compute/inputs/garmin_inputs.dart' show kHrCadenceSec;
-import '../compute/manual_session.dart';
+import '../compute/manual_session.dart' hide sampleSpansSec, medianGapSec;
 import '../compute/onehz_pipeline.dart'
     show kUnknownAbsenceNote, needInputNote, skinTempAbsentNote;
 import '../compute/profile.dart';

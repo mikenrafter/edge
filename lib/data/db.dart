@@ -34,14 +34,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../compute/inputs/canonical.dart' show kWorkoutArmedSensors;
-import '../compute/substrate.dart' show beatTimesMs;
+import '../store/core/sampling.dart';
+import '../store/core/worker_runner.dart' show runCancellableIsolate;
 // The running build's identity is a core leaf; remaining compute policies move
 // at their own untangle joins.
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../coach/coach_db.dart' show CoachDb;
 import '../compute/derivation_engine.dart'
     show
-        runCancellableIsolate,
         kOvernightGiveUpSec,
         kPinWakeToleranceSec,
         pinnableNight,
@@ -63,8 +63,6 @@ import 'backup_extras.dart';
 import '../models/activity_suggestion.dart';
 import '../compute/accepted_naps.dart';
 import '../compute/nap_edits.dart' show NapEditKind;
-import '../compute/inputs/garmin_inputs.dart' show kHrCadenceSec;
-import '../compute/manual_session.dart' show sampleSpansSec;
 import '../compute/vendor_sleep.dart' show VendorEpoch, VendorNight;
 import 'journal_fields.dart';
 import 'live_coverage_policy.dart';

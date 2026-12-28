@@ -1,3 +1,5 @@
+import '../store/core/sampling.dart' show sampleSpansSec, medianGapSec;
+export '../store/core/sampling.dart' show sampleSpansSec, medianGapSec;
 // manual_session.dart — pure policy for USER-ENTERED workout windows.
 //
 // Two flows let the athlete own the times on a COMPLETED session:
@@ -268,30 +270,6 @@ List<double> zoneMinutesFor(
   ];
 }
 
-/// Seconds each sample of ascending [ts] stands for: the gap to the next,
-/// capped at the median gap (or [capSec]); the last takes the cap. 1
-/// everywhere on a gapless 1 Hz stream.
-List<int> sampleSpansSec(List<int> ts,
-    {int? capSec, List<int>? capsSec, int? endSec}) {
-  if (capsSec != null && capsSec.length == ts.length) {
-    return [
-      for (var i = 0; i < ts.length; i++)
-        i + 1 < ts.length
-            ? (ts[i + 1] - ts[i]).clamp(1, capsSec[i] < 1 ? 1 : capsSec[i])
-            : endSec == null
-                ? (capsSec[i] < 1 ? 1 : capsSec[i])
-                : (endSec - ts[i]).clamp(1, capsSec[i] < 1 ? 1 : capsSec[i]),
-    ];
-  }
-  if (ts.length < 2) return List<int>.filled(ts.length, capSec ?? 1);
-  final median = capSec ?? medianGapSec(ts);
-  return [
-    for (var i = 0; i < ts.length; i++)
-      i + 1 < ts.length
-          ? (ts[i + 1] - ts[i]).clamp(1, median)
-          : median,
-  ];
-}
 
 /// Per-minute HR for the samples whose cadence is a minute or coarser: each
 /// stands for its span's seconds, accumulated across samples so a clipped
@@ -321,13 +299,6 @@ List<double> sparseMinutes(List<int> hr, List<int> caps, List<int> spans) {
   return out;
 }
 
-/// The median gap of ascending [ts], at least 1 s; 1 with under two samples.
-int medianGapSec(List<int> ts) {
-  if (ts.length < 2) return 1;
-  final gaps = [for (var i = 1; i < ts.length; i++) ts[i] - ts[i - 1]]..sort();
-  final m = gaps[gaps.length ~/ 2];
-  return m < 1 ? 1 : m;
-}
 
 /// Headline 0–21 strain from per-minute mean HR, or null when an anchor the
 /// Banister formula actually needs is missing.

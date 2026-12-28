@@ -1,3 +1,5 @@
+import '../../store/core/sampling.dart' show kHrCadenceSec;
+export '../../store/core/sampling.dart' show kOneHzRunGapSec, kHrCadenceSec;
 // Garmin as the day's wearable: its stored rows mapped onto the canonical
 // signals at the resolution the watch actually stores them.
 //
@@ -39,28 +41,6 @@ const String kHelioFamily = 'helio_strap';
 /// method every ring is.
 const String kPolarLoopFamily = 'polar_loop';
 
-/// The widest gap, in seconds, between two readings still taken as one 1 Hz
-/// run (a strap's seconds laid over a wearable's day): a dropped second or
-/// two. A reading further off is a wearable's own and stands for its minutes.
-///
-/// ponytail: by timing alone, so a wearable reading landing within this many
-/// seconds of a strap's last one is read as the strap's and spreads no
-/// minutes; a per-second source channel would tell them apart.
-const int kOneHzRunGapSec = 3;
-
-/// Seconds between stored HR values, per family — the method tag ours
-/// carries (`hr_1min`) and the cadence the substrate is checked against.
-/// A family missing here gets no substrate at all (calibrationFor refuses).
-const Map<String, int> kHrCadenceSec = {
-  kGarminFamily: 60,
-  kHelioFamily: 60,
-  kPolarLoopFamily: 300,
-  kPebbleFamily: 60,
-  kMiBandFamily: 60,
-  kUltrahumanFamily: 300,
-  kColmiFamily: 300,
-  kOuraFamily: 300,
-};
 
 /// The method family behind every number derived from [family]'s data: the
 /// resolution of the HR it rests on. One entry per family, read through
