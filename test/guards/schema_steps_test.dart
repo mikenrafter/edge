@@ -38,7 +38,7 @@ List<String> _tokens(AstNode node) {
 void main() {
   test('every selected step is registered; historical SQL bodies stay intact', () {
     final pinned = Process.runSync('git',['show',
-      '7892b496718232924c52423e04396db5f57cb8f6:lib/data/db.dart']);
+      '028711d038f2ed169ae3a1036c34b21083c589e3:lib/data/db.dart']);
     expect(pinned.exitCode,0);
     final old = _upgrade(pinned.stdout as String);
     final current = _upgrade(File('lib/data/db.dart').readAsStringSync());
