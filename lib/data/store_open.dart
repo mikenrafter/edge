@@ -43,6 +43,12 @@ Future<StoreState?> inspectStoreFile(
     );
     try {
       return await judgeDatabase(db);
+    } on DatabaseException catch (error) {
+      // A changed metadata layout is incompatibility, not evidence that the
+      // live file is damaged. Only SQLite-proven corruption may reach salvage.
+      final code = (error.getResultCode() ?? 0) & 0xff;
+      if (code == 11 || code == 26) rethrow;
+      return const StoreUnknown();
     } finally {
       await db.close();
     }

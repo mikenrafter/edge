@@ -32,13 +32,14 @@ Future<StoreState?> judgeDatabase(Database db) async {
       return const StoreUnknown();
     }
     return null;
-  } else if (names.contains('day_result')) {
-    highest =
-        (await db.rawQuery(
-              'SELECT MAX(algo_version) AS highest FROM day_result',
-            )).single['highest']
-            as int? ??
-        0;
+  } else {
+    if (stored > kFoldedMainSchema) return const StoreUnknown();
+    if (names.contains('day_result')) {
+      final value = (await db.rawQuery(
+          'SELECT MAX(algo_version) AS highest FROM day_result')).single['highest'];
+      if (value != null && value is! int) return const StoreUnknown();
+      highest = value as int? ?? 0;
+    }
   }
   return judgeFile(
     stored: stored,
