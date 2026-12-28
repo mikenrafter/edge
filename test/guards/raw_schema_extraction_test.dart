@@ -86,7 +86,8 @@ void main() {
       final call = (newTx.callbacks.single.body as ExpressionFunctionBody).expression as MethodInvocation;
       expect(call.methodName.name, entry.value);
     }
-    for (final name in ['_open', '_repairOpenSchema']) {
+    // D3 now checks historical upgrade bodies separately in schema_steps_test.
+    for (final name in ['_repairOpenSchema']) {
       expect(_tokens(after[name]!.body), _tokens(before[name]!.body), reason: name);
     }
   });

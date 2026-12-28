@@ -3,6 +3,7 @@ import 'open_schema.dart';
 import 'store_open.dart';
 import '../store/core/numbers.dart';
 import '../store/core/open_file.dart';
+import '../store/core/schema_upgrade.dart';
 import '../store/core/restore_copy.dart';
 import '../store/core/store_state.dart';
 import '../store/core/transaction_scope.dart';
@@ -945,8 +946,10 @@ class LocalDb {
         markBuildLine,
       ]),
       onUpgrade: (db, oldV, newV) async {
-        if (oldV < 2) await _createEvents(db);
-        if (oldV < 3) {
+        final plan = await SchemaUpgrade.prepare(db, stored: oldV);
+        final selected = plan.pending;
+        if (selected.contains(2)) await _createEvents(db);
+        if (selected.contains(3)) {
           // Re-key raw_records by frame hex so LIVE packets (0x28/0x33) — which
           // have no per-record counter — can be queued without PK collisions.
           // Pending unuploaded raw is re-syncable from the band, so a clean
@@ -954,7 +957,7 @@ class LocalDb {
           await db.execute('DROP TABLE IF EXISTS raw_records');
           await _createRaw(db);
         }
-        if (oldV < 4) {
+        if (selected.contains(4)) {
           // The old samples table cached decoded sensor fields (spo2/skin_temp) that
           // (a) were read from MISIDENTIFIED offsets and (b) nothing ever read. The
           // edge no longer decodes sensors — drop + recreate as a header-only index.
@@ -964,13 +967,13 @@ class LocalDb {
             'CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts)',
           );
         }
-        if (oldV < 5) {
+        if (selected.contains(5)) {
           // LOCAL-FIRST re-layer: the on-device DerivationEngine now computes the
           // full 1 Hz analytics family from raw and stores PERMANENT derived rows.
           // Purely additive — raw tables are untouched.
           await _createDerived(db);
         }
-        if (oldV < 6) {
+        if (selected.contains(6)) {
           // BUCKET-BY-REAL-TIME fix. Add `rec_ts` (epoch SECONDS, the decoded
           // record time) to raw_records and backfill it for every existing row by
           // decoding the stored hex once. The DerivationEngine now buckets days by
@@ -989,12 +992,12 @@ class LocalDb {
             'CREATE INDEX IF NOT EXISTS idx_raw_rects ON raw_records(rec_ts)',
           );
         }
-        if (oldV < 7) {
+        if (selected.contains(7)) {
           // LOCAL-FIRST user-data layer: journal, menstrual cycle log, workout
           // sessions, and the notifications feed — all on-device, additive.
           await _createUserTables(db);
         }
-        if (oldV < 8) {
+        if (selected.contains(8)) {
           // RE-KEY raw_records by `counter` (drop the hex PRIMARY KEY, which
           // roughly DOUBLED on-disk size) and PURGE the live high-rate bloat
           // (0x28/0x2B/0x33). CRITICAL: we must NOT drop the 1 Hz historical
@@ -1014,7 +1017,7 @@ class LocalDb {
           );
           await db.execute('DROP TABLE _raw_old');
         }
-        if (oldV < 9) {
+        if (selected.contains(9)) {
           // VERSIONED IMMUTABLE DERIVED STORE (ARCHITECTURE_V2 invariant 6).
           // Replace the single-row `derived_day` (PK date) with
           // `day_result(day_id, algo_version)` so an algo bump writes a NEW
@@ -1035,7 +1038,7 @@ class LocalDb {
             /* derived_day may be absent — fine, raw rebuilds it */
           }
         }
-        if (oldV < 10) {
+        if (selected.contains(10)) {
           await _createSyncState(db);
           // RESUMABLE SYNC. Durable key→value cursor store so the historical
           // offload survives app restarts / disconnects: we persist the strap's
@@ -1044,7 +1047,7 @@ class LocalDb {
           // it to tell a stalled cursor from a healthy one. Additive.
           await _createSyncCursor(db);
         }
-        if (oldV < 11) {
+        if (selected.contains(11)) {
           await _createDecodedStore(db);
           await _backfillDecodedStore(db);
           // Live workout steps (Tier-A pedometer over the session's 100 Hz
@@ -1058,7 +1061,7 @@ class LocalDb {
           // permanently stuck on the loading screen.
           await _addColumnIfMissing(db, 'sessions', 'steps', 'INTEGER');
         }
-        if (oldV < 12) {
+        if (selected.contains(12)) {
           // PURGE the old 1 Hz step ESTIMATE. 1 Hz can't count steps (Nyquist),
           // and the prior ambulatory-minutes×cadence estimate inflated badly
           // (resting noise cleared the floor → ~100k/day). `steps` is recomputed
@@ -1066,7 +1069,7 @@ class LocalDb {
           // wipe the bogus history so trends don't carry it.
           await db.execute("DELETE FROM metric_series WHERE key = 'steps'");
         }
-        if (oldV < 13) {
+        if (selected.contains(13)) {
           // 100 Hz step coverage: the device-time windows the live pedometer
           // actually counted, so the 1 Hz estimate can EXCLUDE them (prefer the
           // real count, never double-count). Also drop the stale 'active_min'
@@ -1079,25 +1082,25 @@ class LocalDb {
           );
           await db.execute("DELETE FROM metric_series WHERE key = 'steps'");
         }
-        if (oldV < 14) {
+        if (selected.contains(14)) {
           await _createComputeState(db);
         }
-        if (oldV < 16) {
+        if (selected.contains(16)) {
           // Historically both the v15 and v16 steps called this (idempotent
           // CREATE IF NOT EXISTS); collapsed into one call — any pre-v16 DB
           // gets the primitive_artifacts table exactly once here.
           await _createPrimitiveArtifacts(db);
         }
-        if (oldV < 17) {
+        if (selected.contains(17)) {
           await _rebuildCanonicalDecodedStore(db);
         }
-        if (oldV < 18) {
+        if (selected.contains(18)) {
           // Menstrual symptom log (full cycle screen) — one row per date, a JSON
           // list of symptom tags + optional note. Separate from cycle_log (whose
           // `date` PK is a period-start marker) so a date can carry both.
           await _createCycleSymptom(db);
         }
-        if (oldV < 19) {
+        if (selected.contains(19)) {
           // The v17 step (or a v11-16 origin) may leave OLD counter-keyed decoded
           // tables here; the backfill below writes through the rec_ts-keyed
           // _queueDecodedOneHz, so convert to the current schema first (preserving
@@ -1108,10 +1111,10 @@ class LocalDb {
           await _ensureSessionSchema(db); // adds hrr_bpm
           await _createWorkoutSuggestions(db);
         }
-        if (oldV < 20) {
+        if (selected.contains(20)) {
           await _createSleepOverride(db);
         }
-        if (oldV < 21) {
+        if (selected.contains(21)) {
           // FIRMWARE RESILIENCE: durable archive of historical records we could
           // NOT decode (unknown/unsupported version). They used to be dropped
           // unseen — lost forever. Now they land in raw_archive (kept, except
@@ -1121,20 +1124,20 @@ class LocalDb {
           await _createLegacyRawArchive(db);
           await _ensureBandBatteryMillivolts(db);
         }
-        if (oldV < 22) {
+        if (selected.contains(22)) {
           // GPS workout routes (run/ride/walk). Additive, on-device only —
           // never uploaded, never touches derivation output (no kAlgoVersion
           // bump). Pruned with its session.
           await _createWorkoutRoute(db);
         }
-        if (oldV < 23) {
+        if (selected.contains(23)) {
           // Additive: per-point smoothed instantaneous speed (m/s), captured
           // for the live speed/pace readout and kept with the point for a
           // future finished-route speed graph. Existing rows get null (no
           // speed was ever recorded for them) — never backfilled/guessed.
           await _ensureWorkoutRouteSpeed(db);
         }
-        if (oldV < 24) {
+        if (selected.contains(24)) {
           // day_result rows written by _markDaySkipped (a day whose
           // derivation threw) look identical to a real derived day to
           // anything just checking "is there a row at this algo_version" -
@@ -1146,7 +1149,7 @@ class LocalDb {
           // this is right.
           await _ensureDayResultSkippedColumn(db);
         }
-        if (oldV < 25) {
+        if (selected.contains(25)) {
           // Same class of bug as `skipped` above, different failure mode: the
           // offloaded second-half day-blocks compute (naps/workouts/HRR/wear/
           // curves/wake-features) can throw or time out AFTER the first-half
@@ -1162,7 +1165,7 @@ class LocalDb {
           // right.
           await _ensureDayResultPartialColumn(db);
         }
-        if (oldV < 26) {
+        if (selected.contains(26)) {
           // Cross-isolate fire-once for notifications. The dedupe guard used to
           // live entirely in SharedPreferences, where a check and a record are
           // two separate operations — so the foreground and WorkManager derive
@@ -1172,7 +1175,7 @@ class LocalDb {
           // use by FiredKeyStore, so nothing is lost on upgrade.
           await _createNotifFired(db);
         }
-        if (oldV < 27) {
+        if (selected.contains(27)) {
           // `live_coverage` gains a `source` column so a phone-pedometer count
           // can be told apart from the band's 100 Hz wrist count. Existing rows
           // default to 'band', which is what they are.
@@ -1184,7 +1187,7 @@ class LocalDb {
           // for steps), and falls back to band rows otherwise.
           await _ensureLiveCoverageSource(db);
         }
-        if (oldV < 28) {
+        if (selected.contains(28)) {
           // The numeric half of a journal entry, plus definitions for
           // user-invented fields. Purely new tables — the existing `journal`
           // row for a day is untouched, so an upgrade loses no tags and no
@@ -1192,21 +1195,21 @@ class LocalDb {
           await _createJournalMetric(db);
           await _createJournalFieldDef(db);
         }
-        if (oldV < 29) {
+        if (selected.contains(29)) {
           // Hand-entered blood work. Purely new tables; nothing existing is
           // read or rewritten.
           await _createLabTables(db);
         }
-        if (oldV < 30) {
+        if (selected.contains(30)) {
           // Paced-breathing history. New table only.
           await _createBreathingSessions(db);
         }
-        if (oldV < 31) {
+        if (selected.contains(31)) {
           // User edits to a day's naps. New table only — the detector's own
           // output is untouched and the edits replay over it.
           await _createSleepNap(db);
         }
-        if (oldV < 32) {
+        if (selected.contains(32)) {
           // Re-key raw_archive off the volatile `counter` onto frame `hex`.
           // `counter INTEGER PRIMARY KEY` + IGNORE silently DROPPED a distinct
           // undecodable frame whenever a post-reboot counter (reset to ~0)
@@ -1242,44 +1245,44 @@ class LocalDb {
             await _createLegacyRawArchive(db);
           }
         }
-        if (oldV < 33) {
+        if (selected.contains(33)) {
           // RE-KEY the decoded ledger off the volatile record `counter` onto
           // rec_ts. The counter resets to ~0 on every reboot, so counter-as-PK
           // let a post-reboot second REPLACE-evict a pre-reboot one — silently,
           // unrecoverably deleting a 1 Hz row (raw_records is dropped).
           await _rekeyDecodedStoreByRecTs(db);
         }
-        if (oldV < 34) {
+        if (selected.contains(34)) {
           // Keep the per-second fields the band computes itself instead of
           // decoding and discarding them. Additive columns only — see
           // _ensureDecodedOneHzBandFields. MUST run after the v33 re-key, which
           // rebuilds decoded_onehz from an explicit column list.
           await _ensureDecodedOneHzBandFields(db);
         }
-        if (oldV < 35) {
+        if (selected.contains(35)) {
           // Nutrition. Purely new tables — nothing existing is read or
           // rewritten, and water stays in journal_metric.water_ml rather than
           // being duplicated here.
           await createNutritionTables(db);
         }
-        if (oldV < 36) {
+        if (selected.contains(36)) {
           // Medication and supplements. New tables only.
           await createMedTables(db);
         }
-        if (oldV < 38) {
+        if (selected.contains(38)) {
           // Strength sets. New tables only — `sessions` is untouched and the
           // sets hang off its id. (37 is reserved for symptoms, UI_WIRING §5.3;
           // skipping it costs nothing, and _repairOpenSchema creates these
           // idempotently anyway if the ladder lands out of order.)
           await _createStrengthTables(db);
         }
-        if (oldV < 39) {
+        if (selected.contains(39)) {
           // Make ABSENCE representable in the decoded ledger: the six sensor
           // columns lose their NOT NULL so a record that carried no accel /
           // no optical / no thermal reading stops being written as a real zero.
           await _relaxDecodedSensorNulls(db);
         }
-        if (oldV < 40) {
+        if (selected.contains(40)) {
           // `sessions.private` — the per-workout "keep this off the shared
           // surfaces" flag. Existing rows read 0, which is what they have
           // always meant. ADD COLUMN only, deliberately NOT the whole
@@ -1295,13 +1298,13 @@ class LocalDb {
             'INTEGER NOT NULL DEFAULT 0',
           );
         }
-        if (oldV < 41) {
+        if (selected.contains(41)) {
           // Which strap measured the row (see _ensureDeviceFamilyColumns).
           // ADD COLUMN only, idempotent, and a no-op on a table this ladder has
           // not created yet — a throw in here rolls the WHOLE ladder back.
           await _ensureDeviceFamilyColumns(db);
         }
-        if (oldV < 42) {
+        if (selected.contains(42)) {
           // ADDITIVE ONLY, and every step is a no-op on a table this ladder has
           // not created yet — a throw in here rolls the WHOLE ladder back.
           //
@@ -1323,7 +1326,7 @@ class LocalDb {
           await _backfillMetricSeriesVersion(db);
           await _createBandBacklog(db);
         }
-        if (oldV < 43) {
+        if (selected.contains(43)) {
           // `decoded_onehz.source` / `decoded_rr.source` — which SENSOR produced
           // the row (see _ensureSourceColumns), plus the session-scoped landing
           // table for a standard Bluetooth heart-rate sensor. Both are ADD
@@ -1357,7 +1360,7 @@ class LocalDb {
           // carries them across.
           await _relaxDecodedHrNull(db);
         }
-        if (oldV < 44) {
+        if (selected.contains(44)) {
           // GATES 4b — NO SCHEMA CHANGE. The one rung on this ladder that is a
           // data recovery rather than a DDL step: archived records that this
           // build's decoders can now read are replayed into `decoded_onehz`.
@@ -1374,7 +1377,7 @@ class LocalDb {
           // sitting beside them.
           await redriveArchivedRecords(db, reasons: _ladderRedriveReasons);
         }
-        if (oldV < 45) {
+        if (selected.contains(45)) {
           // `band_battery.charge_units` — ADD COLUMN, idempotent, a no-op on a
           // table this ladder has not created yet — plus the one-time replay of
           // stored band events into the series that had a reader, a widget and
@@ -1384,7 +1387,7 @@ class LocalDb {
           await _ensureBandBatteryChargeUnits(db);
           await _backfillBandBatteryFromEvents(db);
         }
-        if (oldV < 46) {
+        if (selected.contains(46)) {
           // Retire the disproven gen5 columns that v34-era dev builds banked
           // (`on_wrist` / `hr_valid`, plus the -50.00 °C skin-temp sentinel).
           // Data-only: the DDL is untouched, so this does NOT diverge an
@@ -1392,7 +1395,7 @@ class LocalDb {
           // _retireDisprovenOneHzColumns for the evidence.
           await _retireDisprovenOneHzColumns(db);
         }
-        if (oldV < 47) {
+        if (selected.contains(47)) {
           // Put `device_id` in front of the key of the three stores whose
           // identity was a WHOOP-shaped quantity (a record second, the band's
           // flash counter). The one item on the band-agnostic list that cannot
@@ -1405,7 +1408,7 @@ class LocalDb {
           // carries across exactly the columns that exist when it runs.
           await _rekeyStoresByDeviceId(db);
         }
-        if (oldV < 48) {
+        if (selected.contains(48)) {
           // The observation store — vendor-computed, typed-in and imported
           // scalars. CREATE TABLE IF NOT EXISTS + two indexes and NOTHING
           // else: no backfill, no rewrite, no ADD COLUMN, nothing read. It is
@@ -1419,7 +1422,7 @@ class LocalDb {
           // this table, nothing reads it, and no derived number can move.
           await _createObservation(db);
         }
-        if (oldV < 49) {
+        if (selected.contains(49)) {
           // The device store, and the `live_coverage` column that lets the step
           // ladder tell two sensors apart. CREATE TABLE IF NOT EXISTS + ONE
           // guarded ADD COLUMN: no backfill, no rewrite, nothing read, and both
@@ -1437,7 +1440,7 @@ class LocalDb {
           await _createDevice(db);
           await _ensureLiveCoverageDeviceId(db);
         }
-        if (oldV < 50) {
+        if (selected.contains(50)) {
           // The weekly alarm schedule — one row per weekday (0=Mon..6=Sun,
           // matching the 0-indexed convention `workout_screen.dart` already
           // uses for weekday array positions; DateTime.weekday itself stays
@@ -1456,13 +1459,13 @@ class LocalDb {
           // metric and nothing here changes a derived number.
           await _createAlarmSchedule(db);
         }
-        if (oldV < 51) {
+        if (selected.contains(51)) {
           // MULTI-DEVICE ATTRIBUTION, commit 1 of 7 (M3). Two new empty
           // tables only in this commit — device_coverage / signal_priority —
           // no backfill, nothing read. Rewrites no existing row's value, so
           // this ships without a kAlgoVersion bump. Later M3 commits add
           // steps 2-7 to this SAME rung (device.role/.wearing, the four
-          // rekeys, the coverage backfill); do not add a new `if (oldV < 51)`
+          // rekeys, the coverage backfill); do not add a new `if (selected.contains(51))`
           // block for them.
           await _createDeviceCoverage(db);
           await _createSignalPriority(db);
@@ -1521,7 +1524,7 @@ class LocalDb {
           // of it is a second source of truth that goes stale against the
           // adapter.
         }
-        if (oldV < 52) {
+        if (selected.contains(52)) {
           // Smart Wake Window: one additive column, default 0 (off), on an
           // existing per-weekday row — every existing alarm keeps firing at
           // exactly its configured time, unchanged. No kAlgoVersion bump:
@@ -1531,7 +1534,7 @@ class LocalDb {
             'INTEGER NOT NULL DEFAULT 0',
           );
         }
-        if (oldV < 53) {
+        if (selected.contains(53)) {
           // Cross-isolate atomic OS-notification-id slot allocation — the
           // same TOCTOU hazard `_createNotifFired` fixed for the fire-once
           // guard, but for id allocation: two isolates could allocate a slot
@@ -1541,7 +1544,7 @@ class LocalDb {
           // stop being consulted for new allocations going forward.
           await _createNotifSlots(db);
         }
-        if (oldV < 54) {
+        if (selected.contains(54)) {
           // The WHOOP MG ECG store: three new tables, CREATE TABLE IF NOT
           // EXISTS and NOTHING else — no backfill, no rewrite, no ADD COLUMN,
           // nothing read — so a throw here has nothing to roll back onto
@@ -1555,13 +1558,13 @@ class LocalDb {
           // next free rung rather than collide with any of them.
           await _createEcgTables(db);
         }
-        if (oldV < 55) {
+        if (selected.contains(55)) {
           // One-time heal of the °C skin_temp_z older WHOOP imports wrote.
           // Here, not on the onOpen repair pass: it reads every day_result
           // payload, and new imports no longer write the key, so once is enough.
           await _scrubImportedSkinTempZ(db);
         }
-        if (oldV < 56) {
+        if (selected.contains(56)) {
           // Step calibration tables, plus when `device.wearing` was last
           // changed (NULL = never; that column has had DEFAULT 1 since v51).
           await _addColumnIfMissing(
@@ -1569,41 +1572,41 @@ class LocalDb {
           );
           await _createStepCalibration(db);
         }
-        if (oldV < 57) {
+        if (selected.contains(57)) {
           await _createSleepNap(db);
           await ActivityStore.create(db);
         }
-        if (oldV < 58) {
+        if (selected.contains(58)) {
           // A band's own hypnogram (`vendor_staged`). New table only.
           await _createVendorSleepEpoch(db);
         }
-        if (oldV < 59) {
+        if (selected.contains(59)) {
           // Triathlon/multisport: parent session + per-segment boundaries.
           // New tables only, no backfill — there is no older data to move.
           await createTriathlonTables(db);
         }
-        if (oldV < 60) {
+        if (selected.contains(60)) {
           // HYROX: parent session + per-round boundaries. New tables only,
           // no backfill — there is no older data to move. The reconcile
           // exclusion column is part of the table from the start.
           await createHyroxTables(db);
         }
-        if (oldV < 61) {
+        if (selected.contains(61)) {
           // Additive revision counters only: no decoded scan or backfill.
           // Attach after any earlier rung that rebuilds decoded tables.
           await _createInputRev(db);
           await _createSessionCeilingRev(db);
         }
-        if (oldV < 62) {
+        if (selected.contains(62)) {
           await _createStoreIdentity(db);
           await _createDayCheckpoint(db);
         }
-        if (oldV < 63) {
+        if (selected.contains(63)) {
           // Two nullable columns, no backfill: no earlier session knew its
           // pack weight.
           await _ensureSessionLoadColumns(db);
         }
-        if (oldV < 64) {
+        if (selected.contains(64)) {
           // skinTempRaw coverage was built from skin_temp_raw (u16@68) until
           // the predicate moved to skin_temp_cand; those intervals claim
           // windows with no candidate. Drop only: rows written before the
@@ -1614,16 +1617,17 @@ class LocalDb {
                 where: 'signal = ?', whereArgs: ['skinTempRaw']);
           }
         }
-        if (oldV < 65) {
+        if (selected.contains(65)) {
           await _ensureSessionEnteredDistanceColumn(db);
         }
-        if (oldV < 66) {
+        if (selected.contains(66)) {
           // Habit weekday scheduling: which weekdays a habit is expected on,
           // as a bitmask (0 = every day). Additive, no backfill — every
           // existing habit keeps its "every day" behaviour.
           await _addColumnIfMissing(
               db, 'journal_field_def', 'weekdays', 'INTEGER NOT NULL DEFAULT 0');
         }
+        await plan.remap(db);
         await markBuildLine(db);
       },
       onOpen: (db) async {

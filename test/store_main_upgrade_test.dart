@@ -52,24 +52,40 @@ void main() {
   });
 
   Future<Database> seed(String name, {List<int> versions = const [158,159,160,161]}) async {
-    final db = await openDatabase(p.join(dir.path, name), singleInstance: false);
-    for (final table in _tables) {
-      await db.execute('CREATE TABLE $table (day TEXT, algo_version INTEGER, payload BLOB, '
-          'PRIMARY KEY(day,algo_version))');
-      for (final version in versions) {
-        await db.insert(table, {'day':'same', 'algo_version':version,
-          'payload': Uint8List.fromList([version & 255, 0, 255])});
+    await LocalDb.close();
+    LocalDb.dbName = name;
+    final db = await LocalDb.instance;
+    await db.execute('DROP TABLE build_line');
+    for (final version in versions) {
+      final artifact = {'day_id':'same', 'algo_version':version,
+        'payload_json':'opaque-$version', 'computed_at':version};
+      await db.insert('day_result',artifact);
+      await db.insert('metric_series_version',{'date':'day-$version',
+        'algo_version':version,'source':'source-$version'});
+      await db.insert('day_checkpoint',{'day_id':'same','algo_version':version,
+        'fmt':1,'ctx_sig':'ctx-$version','cp_rec_ts':version,
+        'rev_vec':Uint8List.fromList([version & 255,0,255]),
+        'state':Uint8List.fromList([0,version & 255,255]),
+        'night_ref':'night-$version','computed_at':version});
+      for (final table in ['sleep_session_candidates','wake_day_features']) {
+        await db.insert(table,artifact);
       }
+      await db.insert('compute_jobs',{'id':'job-$version','type':'derive',
+        'scope':'same','state':'queued','created_at':version,'updated_at':version,
+        'algo_version':version,'reason':'original-$version'});
     }
-    await db.insert('compute_jobs', {'day':'pending', 'algo_version':null, 'payload':Uint8List.fromList([1,2])});
+    await db.insert('compute_jobs',{'id':'pending','type':'derive','scope':'same',
+      'state':'queued','created_at':1,'updated_at':1,'algo_version':null});
     await db.setVersion(68);
     return db;
   }
 
-  Future<List<Object?>> rows(Database db) async => [
+  Future<List<List<Map<String,Object?>>>> rows(Database db) async => [
     for (final table in _tables)
-      await db.rawQuery('SELECT day,algo_version,hex(payload) AS payload FROM $table '
-          'ORDER BY day,algo_version'),
+      await db.query(table,orderBy:switch(table) {
+        'metric_series_version' => 'date', 'compute_jobs' => 'id',
+        _ => 'day_id,algo_version',
+      }),
   ];
 
   Future<void> publish(DatabaseExecutor db) async {
@@ -125,14 +141,13 @@ void main() {
   test('all six algorithm columns remap once and preserve opaque payloads', () async {
     final db = await seed('all.sqlite');
     addTearDown(db.close);
+    final original = await rows(db);
     await takeover(db);
-    for (final table in _tables) {
-      final actual = await db.rawQuery('SELECT algo_version,hex(payload) AS payload '
-          'FROM $table WHERE day=? ORDER BY algo_version', ['same']);
-      expect(actual, [for (final pair in [(158,158),(159,165),(160,166),(161,167)])
-        {'algo_version':pair.$2,'payload':'${pair.$1.toRadixString(16).toUpperCase()}00FF'}]);
-    }
-    expect((await db.query('compute_jobs',where:'day=?',whereArgs:['pending'])).single['algo_version'],isNull);
+    expect(await rows(db), [for (final table in original)
+      [for (final row in table) {...row, 'algo_version': switch(row['algo_version']) {
+        159 => 165, 160 => 166, 161 => 167, _ => row['algo_version'],
+      }}]]);
+    expect((await db.query('compute_jobs',where:'id=?',whereArgs:['pending'])).single['algo_version'],isNull);
     final before = await rows(db);
     await takeover(db);
     expect(await rows(db),before);
@@ -147,8 +162,8 @@ void main() {
     // Schema folded at66 in this synthetic mapping.
     await db.setVersion(66);
     await takeover(db,numbers:collision);
-    expect(await db.rawQuery('SELECT algo_version,hex(payload) AS payload FROM day_result ORDER BY algo_version'),
-      [{'algo_version':160,'payload':'9F00FF'},{'algo_version':161,'payload':'A000FF'}]);
+    expect(await db.rawQuery('SELECT algo_version,payload_json FROM day_result ORDER BY algo_version'),
+      [{'algo_version':160,'payload_json':'opaque-159'},{'algo_version':161,'payload_json':'opaque-160'}]);
   });
 
   test('stopping after steps or during remap rolls back lineage and version', () async {

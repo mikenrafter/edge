@@ -72,9 +72,9 @@ void main() {
           if (p.isNamed) '${p.name!.lexeme}: ${p.name!.lexeme}' else p.name!.lexeme,
       ], reason: name);
     }
-    // Remove this anchor when the first new schema rung lands. The migration
-    // ladder tests then cover _open and the repairs performed on every open.
-    for (final name in ['_open', '_repairOpenSchema']) {
+    // D3 checks historical upgrade bodies separately in schema_steps_test;
+    // every-open repair retains its extraction anchor.
+    for (final name in ['_repairOpenSchema']) {
       expect(_tokens(after[name]!.body), _tokens(before[name]!.body), reason: name);
     }
   });
