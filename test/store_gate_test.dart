@@ -95,6 +95,14 @@ void main() {
       },
     );
   }
+  test('D2 newer own build takes priority over its newer main metadata', () async {
+    await fixture(98,line:'rebuild',algo:160);
+    final db=await openDatabase(path,singleInstance:false);
+    await db.update('build_line',{'main_schema':67,'main_algo':161});
+    await db.close();
+    expect(await gate.open(),isA<StoreNewerThanApp>());
+    expect(LocalDb.lastRebuild,isNull);
+  });
   test('D2 a new file gets our schema and build-line marker', () async {
     expect(await gate.open(), isA<StoreOpen>());
     final db = await LocalDb.instance;
