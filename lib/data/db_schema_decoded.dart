@@ -682,7 +682,7 @@ Future<void> _ldbBackfillRecTs(Database db) async {
     for (final r in rows) {
       final hex = r['hex'] as String;
       final capturedSec = ((r['captured_at'] as int?) ?? 0) ~/ 1000;
-      final ts = decodeRecTs(hex, fallbackSec: capturedSec);
+      final ts = LocalDb.decodeRecTs(hex, fallbackSec: capturedSec);
       batch.update(
         'raw_records',
         {'rec_ts': ts},
