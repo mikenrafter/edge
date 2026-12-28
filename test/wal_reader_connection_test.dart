@@ -191,10 +191,14 @@ void main() {
         LocalDb.schemaVersion);
     expect(await reader.rawQuery("SELECT name FROM sqlite_master "
         "WHERE type='table' AND name='metric_method'"), hasLength(1));
-    expect(opens, hasLength(2), reason: 'writer repair must precede second open');
-    expect(opens.first.path, path);
-    expect(opens.first.options!.onOpen, isNotNull);
-    expect(opens.last.options!.onOpen, isNull);
+    // D2 inspects an isolated read-only snapshot before opening the live file.
+    final liveOpens = opens.where((e) => e.path == path).toList();
+    expect(liveOpens, hasLength(2), reason: 'writer repair must precede reader');
+    expect(liveOpens.first.options!.onOpen, isNotNull);
+    expect(liveOpens.last.options!.onOpen, isNull);
+    final snapshot = opens.singleWhere((e) => e.path != path);
+    expect(snapshot.options!.readOnly, isTrue);
+    expect(closes, contains(snapshot.databaseId));
   });
 
   test('query_only rejects a write through the reader', () async {
