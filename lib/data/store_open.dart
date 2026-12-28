@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-import '../store/core/open_file.dart';
 import '../store/core/store_state.dart';
+import 'main_upgrade.dart';
 
 bool _preflightsSwept = false;
 

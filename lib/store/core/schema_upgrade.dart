@@ -1,3 +1,23 @@
+import 'numbers.dart';
+
+/// Main can finish writing a feature before publishing the corresponding day.
+/// Every versioned output must be understood before taking over the file.
+const kMainAlgorithmTables = [
+  'day_result',
+  'metric_series_version',
+  'day_checkpoint',
+  'sleep_session_candidates',
+  'wake_day_features',
+  'compute_jobs',
+];
+
+bool knownMainAlgorithm(String table, Object? value, MainNumbers numbers) {
+  if (value == null) return table == 'compute_jobs';
+  return value is int &&
+      value >= 0 &&
+      (value <= numbers.sharedAlgo ||
+          numbers.algo.any((pair) => pair.main == value));
+}
 
 /// A historical step's number on our line, and its origin on main, if any.
 class SchemaStep {
