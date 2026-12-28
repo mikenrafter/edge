@@ -52,14 +52,28 @@ void main() {
     for (final name in _helpers) {
       final moved = '_ldb${name[1].toUpperCase()}${name.substring(2)}';
       expect(functions, contains(moved), reason: name);
-      expect(_tokens(functions[moved]!.functionExpression.body),
+      final partFunction = functions[moved]!.functionExpression;
+      // Remove this comparison when a change deliberately edits a moved body.
+      expect(_tokens(partFunction.body),
           _tokens(before[name]!.body), reason: name);
-      expect(after[name]!.body, isA<ExpressionFunctionBody>(), reason: name);
-      final call = (after[name]!.body as ExpressionFunctionBody).expression;
+      final wrapper = after[name]!;
+      final parameters = partFunction.parameters!.parameters;
+      // Compare whole parameter declarations so default values are covered.
+      expect(parameters.map((p) => p.toSource()), [
+        for (final p in wrapper.parameters!.parameters) p.toSource(),
+        if (name == '_rekeyByDeviceIdV51') 'required String kPrimaryDeviceId',
+      ], reason: name);
+      expect(wrapper.body, isA<ExpressionFunctionBody>(), reason: name);
+      final call = (wrapper.body as ExpressionFunctionBody).expression;
       expect(call, isA<MethodInvocation>(), reason: name);
       expect((call as MethodInvocation).methodName.name, moved, reason: name);
+      expect(call.argumentList.arguments.map((a) => a.toSource()), [
+        for (final p in parameters)
+          if (p.isNamed) '${p.name!.lexeme}: ${p.name!.lexeme}' else p.name!.lexeme,
+      ], reason: name);
     }
-    // Historical step selection and every-open repair stay in the same order.
+    // Remove this anchor when the first new schema rung lands. The migration
+    // ladder tests then cover _open and the repairs performed on every open.
     for (final name in ['_open', '_repairOpenSchema']) {
       expect(_tokens(after[name]!.body), _tokens(before[name]!.body), reason: name);
     }

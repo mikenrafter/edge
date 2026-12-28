@@ -1354,7 +1354,7 @@ void main() {
   );
 
   test(
-    'v50 re-keys raw_archive / band_events / events / band_battery onto '
+    'v51 re-keys raw_archive / band_events / events / band_battery / band_backlog onto '
     'device_id without losing a row, restores their indexes, and a second '
     'open is idempotent',
     () async {
@@ -1390,40 +1390,62 @@ void main() {
             source TEXT NOT NULL, PRIMARY KEY (ts, source)
           )
           ''',
+          '''
+          CREATE TABLE band_backlog (
+            ts INTEGER PRIMARY KEY, written INTEGER, used INTEGER,
+            capacity INTEGER, trim_page INTEGER, wrap_count INTEGER,
+            free_records INTEGER, device_family TEXT
+          )
+          ''',
           ..._v5DerivedDdl,
         ],
         seedRows: (db) async {
-          await db.insert('raw_archive', {
-            'hex': 'aa01', 'counter': 1, 'packet_type': 0x2F,
-            'rec_ts': 1786000001, 'captured_at': 1786000001000,
-            'reason': 'undecodable_rec_v99',
-          });
-          await db.insert('band_events', {
-            'hex': 'bb01', 'event_id': 56, 'name': 'alarmSet',
-            'ts': 1786000002, 'captured_at': 1786000002000,
-          });
-          await db.insert('events', {
-            'hex': 'cc01', 'event_id': 56, 'ts': 1786000003,
-            'captured_at': 1786000003000,
-          });
-          await db.insert('band_battery', {
-            'ts': 1786000004, 'battery_pct': 88.0, 'charging': 0,
-            'wrist_on': 1, 'source': 'band_event',
-          });
+          // If a rebuild drops a key column, INSERT OR IGNORE silently
+          // collapses rows that differ only in that column.
+          for (final i in [1, 2]) {
+            await db.insert('raw_archive', {
+              'hex': 'aa0$i', 'counter': 1, 'packet_type': 0x2F,
+              'rec_ts': 1786000001, 'captured_at': 1786000001000,
+              'reason': 'undecodable_rec_v99',
+            });
+            await db.insert('band_events', {
+              'hex': 'bb0$i', 'event_id': 56, 'name': 'alarmSet',
+              'ts': 1786000002, 'captured_at': 1786000002000,
+            });
+            await db.insert('events', {
+              'hex': 'cc0$i', 'event_id': 56, 'ts': 1786000003,
+              'captured_at': 1786000003000,
+            });
+            await db.insert('band_battery', {
+              'ts': 1786000004, 'battery_pct': 88.0, 'charging': 0,
+              'wrist_on': 1, 'source': i == 1 ? 'band_event' : 'status',
+            });
+            await db.insert('band_backlog', {'ts': 1786000000 + i});
+          }
         },
       );
 
       expect(await _openThroughLocalDb(name), LocalDb.schemaVersion);
       final db = await LocalDb.instance;
 
-      for (final t in const [
-        LocalDb.rawArchiveView, 'band_events', 'events', 'band_battery',
-      ]) {
-        final rows = await db.query(t);
-        expect(rows.length, 1, reason: '$t row count must be unchanged');
-        expect(rows.single['device_id'], LocalDb.kPrimaryDeviceId,
-            reason: '$t migrated row must belong to the primary device');
+      Future<void> expectMigratedRows(Database database) async {
+        for (final (table, column, values) in const [
+          (LocalDb.rawArchiveView, 'hex', ['aa01', 'aa02']),
+          ('band_events', 'hex', ['bb01', 'bb02']),
+          ('events', 'hex', ['cc01', 'cc02']),
+          ('band_battery', 'source', ['band_event', 'status']),
+          ('band_backlog', 'ts', [1786000001, 1786000002]),
+        ]) {
+          final rows = await database.query(table);
+          expect(rows.map((r) => r[column]), unorderedEquals(values), reason: table);
+          expect(rows.map((r) => r['device_id']),
+              everyElement(LocalDb.kPrimaryDeviceId), reason: table);
+          if (table == 'band_battery') {
+            expect(rows.map((r) => r['ts']), everyElement(1786000004));
+          }
+        }
       }
+      await expectMigratedRows(db);
 
       final indexNames = [
         for (final r in await db.rawQuery(
@@ -1442,17 +1464,18 @@ void main() {
       expect(indexNames.where((n) => n.contains('_v51')), isEmpty,
           reason: 'no leftover temp-named indexes');
 
+      // Both rows also survive if the rebuild loses the entire primary key.
+      // Replaying one timestamp must hit the existing primary device's row.
+      await db.insert('band_backlog', {'ts': 1786000001},
+          conflictAlgorithm: ConflictAlgorithm.ignore);
+
       // Idempotent second open: nothing re-rekeys or re-drops.
       await LocalDb.close();
       LocalDb.lastRebuild = null;
       LocalDb.dbName = name;
       final db2 = await LocalDb.instance;
       expect(LocalDb.lastRebuild, isNull);
-      for (final t in const [
-        LocalDb.rawArchiveView, 'band_events', 'events', 'band_battery',
-      ]) {
-        expect((await db2.query(t)).length, 1);
-      }
+      await expectMigratedRows(db2);
     },
   );
 
