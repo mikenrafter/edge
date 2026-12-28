@@ -5,6 +5,11 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common/sqflite_logger.dart';
+// ignore: implementation_imports
+import 'package:sqflite_common/src/exception.dart'
+    show SqfliteDatabaseException;
+// ignore: implementation_imports
+import 'package:sqflite_common/src/factory.dart' show SqfliteDatabaseFactory;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _Failure extends DatabaseException {
@@ -14,6 +19,28 @@ class _Failure extends DatabaseException {
   int getResultCode() => code;
   @override
   Object? get result => null;
+}
+
+class _FailOpen implements SqfliteDatabaseFactory {
+  _FailOpen(this.delegate, this.matches, this.error);
+  final DatabaseFactory delegate;
+  final bool Function(OpenDatabaseOptions) matches;
+  final DatabaseException error;
+
+  @override
+  Future<String> getDatabasesPath() => delegate.getDatabasesPath();
+
+  @override
+  Future<Database> openDatabase(String path, {OpenDatabaseOptions? options}) {
+    if (options != null && matches(options)) {
+      databaseFactoryOrNull = delegate; // Let retry or quarantine run normally.
+      throw error;
+    }
+    return delegate.openDatabase(path, options: options);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -45,6 +72,10 @@ void main() {
     await LocalDb.close();
     await dir.delete(recursive: true);
   });
+
+  final throwsRollback = throwsA(
+    isA<DatabaseException>().having((e) => e.getResultCode(), 'code', 776),
+  );
 
   Future<void> fixture({int version = 97, bool hot = false}) async {
     final db = await LocalDb.instance;
@@ -82,16 +113,7 @@ os._exit(0)
       singleInstance: false,
     );
     try {
-      await expectLater(
-        reader.rawQuery('PRAGMA user_version'),
-        throwsA(
-          isA<DatabaseException>().having(
-            (e) => e.getResultCode(),
-            'code',
-            776,
-          ),
-        ),
-      );
+      await expectLater(reader.rawQuery('PRAGMA user_version'), throwsRollback);
     } finally {
       await reader.close();
     }
@@ -106,6 +128,73 @@ os._exit(0)
       (await db.rawQuery('PRAGMA integrity_check')).single.values.single,
       'ok',
     );
+  }
+
+  void failOpen(bool Function(OpenDatabaseOptions) when, DatabaseException e) {
+    final delegate = databaseFactory;
+    addTearDown(() => databaseFactoryOrNull = delegate);
+    databaseFactoryOrNull = _FailOpen(delegate, when, e);
+  }
+
+  Future<void> expectIntact() async {
+    expect(LocalDb.lastRebuild, isNull);
+    expect(dir.listSync().any((f) => f.path.contains('.unopenable-')), false);
+    await committedRows(await LocalDb.instance, 97);
+  }
+
+  for (final reader in [true, false]) {
+    test('Android open_failed, reader=$reader', () async {
+      await fixture();
+      final error = SqfliteDatabaseException('open_failed $path', null);
+      expect(error.getResultCode(), isNull);
+      failOpen((o) => reader ? o.readOnly : o.version != null, error);
+      final attempt = reader ? LocalDb.inspectStore(path) : LocalDb.instance;
+      await expectLater(attempt, throwsA(same(error)));
+      await expectIntact();
+    });
+  }
+
+  test('only a prefix counts and code 26 quarantines', () async {
+    await fixture();
+    final embedded = SqfliteDatabaseException('x open_failed $path', null);
+    expect(LocalDb.isTransientOpenError(embedded), isFalse);
+    final error = SqfliteDatabaseException(
+      'file is not a database (code 26 SQLITE_NOTADB)',
+      null,
+    );
+    expect(error.getResultCode(), 26);
+    failOpen((o) => o.version != null, error);
+    await LocalDb.instance;
+    expect(File(LocalDb.lastRebuild!.quarantinePath).existsSync(), isTrue);
+  });
+
+  for (final read in [false, true]) {
+    test('failed hot journal recovery preserves 776, read=$read', () async {
+      await fixture(hot: true);
+      final error = SqfliteDatabaseException('recovery failed (code 1)', null);
+      if (read) {
+        observe = (e) {
+          if (e.method == 'query' &&
+              (e.arguments as Map)['sql'] == 'PRAGMA user_version') {
+            observe = null;
+            throw error;
+          }
+        };
+      } else {
+        failOpen((o) => !o.readOnly && !o.singleInstance, error);
+      }
+      await expectLater(LocalDb.instance, throwsRollback);
+      await expectIntact();
+    });
+  }
+
+  for (final code in [11, 26]) {
+    test('hot journal recovery still reports corruption $code', () async {
+      await fixture(hot: true);
+      final error = SqfliteDatabaseException('corrupt (code $code)', null);
+      failOpen((o) => !o.readOnly && !o.singleInstance, error);
+      await expectLater(LocalDb.inspectStore(path), throwsA(same(error)));
+    });
   }
 
   test('real hot journal on our store recovers before normal open', () async {
