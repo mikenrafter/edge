@@ -15,6 +15,7 @@ import 'package:openstrap_edge/store/core/restore_copy.dart'
     show recoverStoreCopy, CopyAvailability;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
   late String live, copy;
   late AppOwners owners;
