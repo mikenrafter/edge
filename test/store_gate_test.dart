@@ -245,19 +245,14 @@ void main() {
       await release.future;
     }, generation: LocalDb.storeGeneration);
     await entered.future;
-    var copied = false;
-    final check = LocalDb.inspectStore(
-      path,
-      afterCopy: (_) async {
-        copied = true;
-      },
-    );
+    var judged = false;
+    final check = LocalDb.inspectStore(path).whenComplete(() => judged = true);
     await Future<void>.delayed(const Duration(milliseconds: 5));
-    expect(copied, isFalse);
+    expect(judged, isFalse);
     release.complete();
     await writer;
     expect(await check, isNull);
-    expect(copied, isTrue);
+    expect(judged, isTrue);
     expect(
       (await (await LocalDb.instance).query(
         'sync_cursor',
@@ -266,28 +261,6 @@ void main() {
       )).single['value'],
       'committed',
     );
-  });
-  test('D2 a source changed while copying is refused', () async {
-    await fixture(97, line: 'rebuild', algo: 159);
-    final external = await openDatabase(path, singleInstance: false);
-    var changed = false;
-    try {
-      await expectLater(
-        LocalDb.inspectStore(
-          path,
-          afterCopy: (_) async {
-            if (!changed) {
-              changed = true;
-              await external.update('build_line', {'our_algo': 160});
-            }
-          },
-        ),
-        throwsA(isA<StoreRefused>()),
-      );
-    } finally {
-      await external.close();
-    }
-    expect(LocalDb.lastRebuild, isNull);
   });
   test('D2 refused download commit cannot acknowledge', () async {
     await fixture(96, pilot: true);

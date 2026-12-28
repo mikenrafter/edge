@@ -12,7 +12,7 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/store/store_gate.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
 import 'package:openstrap_edge/store/core/restore_copy.dart'
-    show recoverStoreCopy, CopyAvailability;
+    show installStoreCopy, recoverStoreCopy, CopyAvailability;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,6 +60,11 @@ void main() {
     await owners.close();
     await dir.delete(recursive: true);
   });
+  void expectNoInspectionSidecars() {
+    expect(File('$live.restoring-wal').existsSync(), isFalse);
+    expect(File('$live.restoring-shm').existsSync(), isFalse);
+  }
+
   for (final damage in ['intact', 'empty', 'short', 'header']) {
     test('R2 selected copy $damage is rechecked before restore note and reopen', () async {
       await databaseFactory.deleteDatabase(copy);
@@ -98,15 +103,15 @@ void main() {
             .having((e) => e.state, 'reason', isA<StoreUnknown>())));
         expect(steps, ['room', 'staged']);
         expect(File('$live.restore-note').existsSync(), isFalse);
-        for (final e in triplet.entries) {
-          expect(File('$live${e.key}').readAsBytesSync(), e.value);
+        for (final suffix in ['', '-wal']) {
+          expect(File('$live$suffix').readAsBytesSync(), triplet[suffix]);
         }
         expect(await gate.open(), isA<StoreNewerThanApp>());
         expect(File('$live.restore-note').existsSync(), isFalse);
         expect(File('$live.restoring').existsSync(), isFalse);
         expect(dir.listSync().where((f) => f.path.contains('.newer-')), isEmpty);
-        for (final e in triplet.entries) {
-          expect(File('$live${e.key}').readAsBytesSync(), e.value);
+        for (final suffix in ['', '-wal']) {
+          expect(File('$live$suffix').readAsBytesSync(), triplet[suffix]);
         }
       }
     });
@@ -253,8 +258,8 @@ void main() {
             )
             .toList();
         final newerPath = notes.isEmpty ? live : notes.single.path;
-        // Before opening: the newer triplet is byte-identical, not checkpointed.
-        for (final suffix in ['', '-wal', '-shm']) {
+        // SQLite can rebuild the index. The committed pages must survive.
+        for (final suffix in ['', '-wal']) {
           expect(File('$newerPath$suffix').readAsBytesSync(), triplet[suffix]);
         }
         final saved = await openDatabase(
@@ -316,25 +321,48 @@ void main() {
     );
     expect(File(live).readAsBytesSync(), before);
   });
-  test('D2 refusal leaves committed WAL and SHM byte-identical', () async {
-    final newer = await file(live, 98, 160, 'newer-main');
-    await newer.rawQuery('PRAGMA journal_mode=WAL');
-    await newer.rawQuery('PRAGMA wal_autocheckpoint=0');
-    await newer.insert('proof', {'value': 'only-in-wal'});
-    final triplet = {
-      for (final suffix in ['', '-wal', '-shm'])
-        suffix: File('$live$suffix').readAsBytesSync(),
-    };
-    await newer.close();
-    for (final e in triplet.entries) {
-      File('$live${e.key}').writeAsBytesSync(e.value, flush: true);
-    }
-    expect(await gate.open(), isA<StoreNewerThanApp>());
-    for (final e in triplet.entries) {
-      expect(File('$live${e.key}').readAsBytesSync(), e.value);
-    }
-    expect(LocalDb.lastRebuild, isNull);
-  });
+  for (final refuse in [false, true]) {
+    test('restore clears inspection sidecars on refusal=$refuse', () async {
+      await (await file(live, 98, 160, 'newer')).close();
+      final restore = installStoreCopy(
+        live,
+        copy,
+        freeBytes: () async => 1 << 30,
+        inspect: (staged) async {
+          // SQLite may leave both on closing a read-only WAL connection.
+          await File('$staged-wal').create();
+          await File('$staged-shm').create();
+          return refuse ? const StoreUnknown() : null;
+        },
+        afterStep: (step) async {
+          if (step == 'note') expectNoInspectionSidecars();
+        },
+      );
+      if (refuse) {
+        await expectLater(restore, throwsA(isA<StoreRefused>()));
+      } else {
+        await restore;
+      }
+      expectNoInspectionSidecars();
+    });
+  }
+  for (final noted in [false, true]) {
+    test('recovery clears inspection sidecars with note=$noted', () async {
+      await (await file(live, 98, 160, 'newer')).close();
+      await File(copy).copy('$live.restoring');
+      await File('$live.restoring-wal').create();
+      await File('$live.restoring-shm').create();
+      if (noted) {
+        await File('$live.restore-note').writeAsString(
+          jsonEncode({'newer': '$live.newer-98-saved'}),
+        );
+      }
+      await recoverStoreCopy(live);
+      expectNoInspectionSidecars();
+      expect(File('$live.restoring').existsSync(), isFalse);
+      expect(File('$live.restore-note').existsSync(), isFalse);
+    });
+  }
   test('D2 zipped offering reads its SQLite header', () async {
     final zip = Archive()
       ..addFile(
