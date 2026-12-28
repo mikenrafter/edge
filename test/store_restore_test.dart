@@ -202,6 +202,7 @@ void main() {
     'move-main',
     'move-wal',
     'move-shm',
+    'move-journal',
     'installed',
     'cleared',
   ]) {
@@ -363,6 +364,41 @@ void main() {
       expect(File('$live.restore-note').existsSync(), isFalse);
     });
   }
+  test('a partial temporary note never authorizes installation', () async {
+    await (await file(live, 98, 160, 'newer')).close();
+    final original = await File(live).readAsBytes();
+    await File(copy).copy('$live.restoring');
+    final temporary = File('$live.restore-note.tmp');
+    await temporary.writeAsString('{"newer":');
+    await recoverStoreCopy(live);
+    expect(await temporary.exists(), isFalse);
+    expect(await File('$live.restoring').exists(), isFalse);
+    expect(await File(live).readAsBytes(), original);
+  });
+
+  test('resume moves the rollback journal with the newer file', () async {
+    await (await file(live, 98, 160, 'newer')).close();
+    await File('$live-journal').writeAsString('rollback pages');
+    await expectLater(
+      gate.restoreCopy(
+        copy,
+        freeBytes: () async => 1 << 30,
+        afterStep: (step) async {
+          if (step == 'move-main') throw StateError('interrupted');
+        },
+      ),
+      throwsStateError,
+    );
+    final saved = jsonDecode(await File('$live.restore-note').readAsString());
+    await recoverStoreCopy(live);
+    expect(await File('$live-journal').exists(), isFalse);
+    expect(
+      await File("${saved['newer']}-journal").readAsString(),
+      'rollback pages',
+    );
+    expect(await File(live).readAsBytes(), await File(copy).readAsBytes());
+  });
+
   test('D2 zipped offering reads its SQLite header', () async {
     final zip = Archive()
       ..addFile(

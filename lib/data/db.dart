@@ -464,13 +464,13 @@ class LocalDb {
         dir,
         '$dbName.unopenable-${DateTime.now().millisecondsSinceEpoch}',
       );
-      // The -wal/-shm siblings belong to the file being moved. Leaving them
+      // WAL and rollback sidecars belong to the file being moved. Leaving them
       // beside a FRESH database of the same name hands that database someone
       // else's journal, which is how a recovery corrupts the thing it just
-      // created. All three move together or none of them do — a rebuild that
+      // created. All move together or none of them do — a rebuild that
       // cannot quarantine cleanly must fail loudly rather than half-destroy.
       final moved = <String>[];
-      for (final suffix in const ['', '-wal', '-shm']) {
+      for (final suffix in const ['', '-wal', '-shm', '-journal']) {
         final f = File('$path$suffix');
         if (!f.existsSync()) continue;
         await f.rename('$quarantine$suffix');

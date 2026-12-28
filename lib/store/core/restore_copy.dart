@@ -34,17 +34,19 @@ Future<CopyAvailability> plainCopyAvailability(
 // Only the staged main file came from the backup. Never let inspection
 // sidecars follow a rename or be replayed against the next staged copy.
 Future<void> _clearInspectionFiles(String staged) async {
-  for (final suffix in const ['-wal', '-shm']) {
+  for (final suffix in const ['-wal', '-shm', '-journal']) {
     final file = File('$staged$suffix');
     if (await file.exists()) await file.delete();
   }
 }
 
-/// No note means the live triplet was never touched. A durable note means
+/// No note means the live files were never touched. A durable note means
 /// finish moving ALL newer siblings before installing the checked copy.
 Future<void> recoverStoreCopy(String path) async {
   final staged = File('$path.restoring'), note = File('$path.restore-note');
   await _clearInspectionFiles(staged.path);
+  final pending = File('${note.path}.tmp');
+  if (await pending.exists()) await pending.delete();
   if (!await note.exists()) {
     if (await staged.exists()) await staged.delete();
     return;
@@ -73,6 +75,7 @@ Future<void> _moveNewer(
     ('', 'move-main'),
     ('-wal', 'move-wal'),
     ('-shm', 'move-shm'),
+    ('-journal', 'move-journal'),
   ]) {
     final file = File('$path${pair.$1}'), target = File('$newer${pair.$1}');
     if (await file.exists()) {
@@ -128,7 +131,10 @@ Future<void> installStoreCopy(
   }
   final newer = '$path.newer-$version-${DateTime.now().microsecondsSinceEpoch}';
   final note = File('$path.restore-note');
-  await note.writeAsString(jsonEncode({'newer': newer}), flush: true);
+  // Recovery must never parse a note that was only partly written.
+  final pending = File('${note.path}.tmp');
+  await pending.writeAsString(jsonEncode({'newer': newer}), flush: true);
+  await pending.rename(note.path);
   await step('note');
   if (!await staged.exists()) {
     throw StateError('checked restore copy disappeared; live file preserved');
