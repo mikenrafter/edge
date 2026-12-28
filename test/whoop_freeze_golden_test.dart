@@ -389,7 +389,14 @@ void main() {
         expect(file.existsSync(), isTrue,
             reason: '${file.path} is missing; see the header.');
         final golden = jsonDecode(file.readAsStringSync());
-        expect(_firstDiff(_comparable(snap), _comparable(golden), r'$'),
+        // D1 (restructure/design/data.md §6): 159 is an identity/changelog bump with frozen outputs.
+        final folded = Map<String, dynamic>.of(snap);
+        for (final table in ['day_result', 'metric_series_version', 'wake_day_features']) {
+          final rows = (snap[table] as List).cast<Map<String, dynamic>>();
+          for (final row in rows) {expect(row['algo_version'], 159);}
+          folded[table] = [for (final row in rows) {...row, 'algo_version': 158}];
+        }
+        expect(_firstDiff(_comparable(folded), _comparable(golden), r'$'),
             isNull,
             reason: 'WHOOP output must stay identical. Do NOT '
                 'regenerate this golden to make a change pass.');
