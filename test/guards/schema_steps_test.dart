@@ -66,6 +66,13 @@ void main() {
         expect(step.main,step.ours);
       }
     }
+    expect({
+      for (final step in kSchemaSteps)
+        if (step.ours > kMainNumbers.sharedSchema && step.main != null)
+          step.ours: step.main,
+    }, {
+      for (final pair in kMainNumbers.schema) pair.ours: pair.main,
+    }, reason: 'post-shared origins must match the signed number registry');
     final source = current.toSource();
     expect(source.indexOf('SchemaUpgrade.prepare'),lessThan(source.indexOf('selected.contains')));
     expect(source.indexOf('plan.remap(db)'),greaterThan(source.lastIndexOf('selected.contains')));

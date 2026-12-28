@@ -69,9 +69,9 @@ Future<void> configureDatabase(
   }
 }
 
-typedef SchemaStep = Future<void> Function(Database);
+typedef SchemaCreator = Future<void> Function(Database);
 
-Future<void> createSchema(Database db, List<SchemaStep> steps) async {
+Future<void> createSchema(Database db, List<SchemaCreator> steps) async {
   for (final step in steps) {
     await step(db);
   }
