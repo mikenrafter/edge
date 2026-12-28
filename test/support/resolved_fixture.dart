@@ -11,6 +11,8 @@ Future<void> checkResolvedFixture(
   String? link,
   String? rule,
   String? from,
+  String? to,
+  String? reason,
 }) async {
   final root = await Directory.systemTemp.createTemp('resolved-border-');
   try {
@@ -38,12 +40,14 @@ Future<void> checkResolvedFixture(
       bad,
       reason: jsonEncode(result.toJson()),
     );
-    if (rule != null || from != null) {
+    if (rule != null || from != null || to != null || reason != null) {
       expect(
         result.violations.any(
           (v) =>
               (rule == null || v.rule == rule) &&
-              (from == null || v.from == from),
+              (from == null || v.from == from) &&
+              (to == null || v.to == to) &&
+              (reason == null || v.reason == reason),
         ),
         isTrue,
         reason: jsonEncode(result.toJson()),

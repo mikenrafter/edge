@@ -25,7 +25,12 @@ const ownerImports = {
   'alarms': {'store', 'band', 'haptics', 'days', 'notify', 'platform'},
 };
 const coreMain = {'lib/data/day_label.dart', 'lib/sync/sync_policy.dart'};
-const mainLeaves = {'lib/models/derivation_identity.dart'};
+const mainLeaves = {
+  'lib/models/derivation_identity.dart',
+  // Signed U26 placement: untangle/scope.md:197/304.
+  'lib/platform/prefs.dart',
+  'lib/platform/vitals_only.dart',
+};
 const mainOwnerUsers = {'lib/app_owners.dart': 'D0', 'lib/main.dart': 'D0'};
 const assembly = 'lib/app_owners.dart';
 const boardFile = 'lib/band/core/band_board.dart';

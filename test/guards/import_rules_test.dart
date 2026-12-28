@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/import_rules.dart';
 import '../../tool/borders/check.dart';
+import '../../tool/borders/engine.dart' show mainLeaves;
 import '../../tool/borders/resolved.dart';
 
 void main() {
@@ -63,6 +64,23 @@ void main() {
         );
         stderr.writeln('border live phase: ${elapsed.elapsedMilliseconds} ms');
         expect(report.violations.map((v) => v.text), isEmpty);
+        // The existing closed-leaf rule covers every actual mainLeaves file.
+        // The old identity entry may be absent; the two U26 files must exist.
+        final leaves = files.values.where((f) => mainLeaves.contains(f.path));
+        expect(leaves.map((f) => f.path), containsAll([
+          'lib/platform/prefs.dart',
+          'lib/platform/vitals_only.dart',
+        ]));
+        for (final leaf in leaves) {
+          expect(
+            leaf.edges.where((e) =>
+                !e.to.startsWith('dart:') &&
+                !e.to.startsWith('package:') &&
+                !mainLeaves.contains(e.to)),
+            isEmpty,
+            reason: '${leaf.path} must depend only on SDK, packages or leaves',
+          );
+        }
       },
       timeout: const Timeout(Duration(minutes: 10)),
     );
