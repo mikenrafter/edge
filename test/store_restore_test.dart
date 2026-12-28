@@ -100,10 +100,12 @@ void main() {
     final restore=gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
       if(step=='checked') {entered.complete();await release.future;}
     });
+    final underlying=expectLater(restore,completes);
     await entered.future;
-    await expectLater(restore.timeout(const Duration(milliseconds:5)),throwsA(isA<TimeoutException>()));
-    await expectRestoring();
-    release.complete();await restore;
+    try {
+      await expectLater(restore.timeout(const Duration(milliseconds:5)),throwsA(isA<TimeoutException>()));
+      await expectRestoring();
+    } finally {release.complete();await underlying;}
     expect((await gate.open()).runtimeType.toString(),isNot('StoreRestoring'));
   });
   for(final phase in ['checked','note']) {
