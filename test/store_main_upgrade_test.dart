@@ -7,6 +7,7 @@ import 'package:openstrap_edge/data/main_upgrade.dart';
 import 'package:openstrap_edge/store/core/numbers.dart';
 import 'package:openstrap_edge/store/core/schema_upgrade.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
+import 'package:openstrap_edge/store/store_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -193,6 +194,63 @@ void main() {
     expect(await db.getVersion(),68);
     expect(await db.rawQuery("SELECT name FROM sqlite_master WHERE name IN ('build_line','own_steps')"),isEmpty);
   });
+
+  // A newer main build can persist a feature before it publishes day_result.
+  // DELETE mode makes even a premature writer configuration visible on disk.
+  Future<File> mainFile(String name, {String? newerTable}) async {
+    final db = await seed(name, versions: [158]);
+    final file = File(db.path);
+    await db.setVersion(66);
+    if (newerTable != null) {
+      expect(await db.update(newerTable, {'algo_version': 159},
+          where: 'algo_version = 158'), 1);
+    }
+    await db.rawQuery('PRAGMA journal_mode=DELETE');
+    await LocalDb.close();
+    return file;
+  }
+
+  test('main 66 with shared identities and an unassigned job opens', () async {
+    await mainFile('known.sqlite');
+    expect(await StoreGate().open(), isA<StoreOpen>());
+    final db = await LocalDb.instance;
+    expect((await db.query('day_result')).single['algo_version'], 158);
+    expect(await db.getVersion(), LocalDb.schemaVersion);
+    expect(LocalDb.lastRebuild, isNull);
+  });
+
+  for (final table in _tables) {
+    test('unfolded $table alone refuses before WAL configuration', () async {
+      final live = await mainFile('live.sqlite', newerTable: table);
+      final before = await live.readAsBytes();
+      expect(before.sublist(18, 20), [1, 1]);
+      expect(await StoreGate().open(), isA<StoreUnknown>());
+      expect(LocalDb.lastRebuild, isNull);
+      final after = await live.readAsBytes();
+      expect(after.sublist(18, 20), [1, 1]);
+      expect(after, before);
+    });
+
+    test('unfolded $table alone refuses before a restore note or move', () async {
+      final copy = await mainFile('copy.sqlite', newerTable: table);
+      LocalDb.dbName = 'live.sqlite';
+      final live = File((await LocalDb.instance).path);
+      await LocalDb.close();
+      final before = await live.readAsBytes();
+      final steps = <String>[];
+      await expectLater(
+        StoreGate().restoreCopy(copy.path,
+            freeBytes: () async => 1 << 30,
+            afterStep: (step) async { steps.add(step); }),
+        throwsA(isA<StoreRefused>().having((e) => e.state, 'state', isA<StoreUnknown>())),
+      );
+      expect(steps, ['room', 'staged']);
+      expect(await live.readAsBytes(), before);
+      expect(File('${live.path}.restore-note').existsSync(), isFalse);
+      expect(dir.listSync().where((f) => f.path.contains('.newer-')), isEmpty);
+      expect(LocalDb.lastRebuild, isNull);
+    });
+  }
 
   test('t_15_d3 same_number_sparse_shape repairs twice without loss', () async {
     await LocalDb.instance;
