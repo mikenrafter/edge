@@ -32,7 +32,8 @@ int _primaryCode(DatabaseException error) =>
 bool isTransientStoreError(Object error) {
   if (error is FileSystemException) return true;
   if (error is DatabaseException &&
-      const {5, 6, 10, 13, 14}.contains(_primaryCode(error))) {
+      (error.getResultCode() == 776 ||
+          const {5, 6, 10, 13, 14}.contains(_primaryCode(error)))) {
     return true;
   }
   return _transientOpenError.hasMatch('$error'.toLowerCase());
@@ -47,34 +48,50 @@ final _transientOpenError = RegExp(
 /// Caller holds main's commit gate if a writer is open. SQLite reads the
 /// committed WAL and may rebuild its index. Transient failures escape for
 /// retry, and SQLite corruption (11/26) escapes for the caller's recovery.
+/// Ordinary judgment leaves main/WAL unchanged. Only 776 permits rollback to
+/// the last committed data; platform writer-open metadata may also change.
 Future<StoreState?> inspectStoreFile(String path) async {
   if (!await File(path).exists()) return null;
-  try {
-    final db = await openDatabase(path, readOnly: true, singleInstance: false);
+  for (var attempt = 0; ; attempt++) {
     try {
-      // Android's SQLiteSession promotes a leading BEGIN to BEGIN EXCLUSIVE.
-      // An empty statement lets SQLite handle all three commands directly on
-      // this private connection, keeping the snapshot deferred.
-      await db.execute(';BEGIN');
+      final db = await openDatabase(path, readOnly: true, singleInstance: false);
       try {
-        final state = await judgeDatabase(db);
-        await db.execute(';COMMIT');
-        return state;
-      } catch (_) {
+        // Android's SQLiteSession promotes a leading BEGIN to BEGIN EXCLUSIVE.
+        // An empty statement lets SQLite handle all three commands directly on
+        // this private connection, keeping the snapshot deferred.
+        await db.execute(';BEGIN');
         try {
-          await db.execute(';ROLLBACK');
-        } on DatabaseException {
-          // SQLite may already have rolled back. Preserve the original error.
+          final state = await judgeDatabase(db);
+          await db.execute(';COMMIT');
+          return state;
+        } catch (_) {
+          try {
+            await db.execute(';ROLLBACK');
+          } on DatabaseException {
+            // SQLite may already have rolled back. Preserve the original error.
+          }
+          rethrow;
         }
-        rethrow;
+      } finally {
+        await db.close();
       }
-    } finally {
-      await db.close();
+    } on DatabaseException catch (error) {
+      if (error.getResultCode() == 776) {
+        if (attempt != 0) rethrow;
+        // Only SQLITE_READONLY_ROLLBACK: Android's writer open may delete a
+        // corrupt file, so other READONLY errors and 11/26 never enter here.
+        final recovery = await openDatabase(path, singleInstance: false);
+        try {
+          await recovery.rawQuery('PRAGMA user_version');
+        } finally {
+          await recovery.close();
+        }
+        continue;
+      }
+      final code = _primaryCode(error);
+      if (code == 11 || code == 26 || isTransientStoreError(error)) rethrow;
+      // A changed metadata layout alone is no reason to quarantine the file.
+      return const StoreUnknown();
     }
-  } on DatabaseException catch (error) {
-    final code = _primaryCode(error);
-    if (code == 11 || code == 26 || isTransientStoreError(error)) rethrow;
-    // A changed metadata layout alone is no reason to quarantine the file.
-    return const StoreUnknown();
   }
 }
