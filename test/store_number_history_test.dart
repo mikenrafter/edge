@@ -103,6 +103,20 @@ void main() {
       history.point('refs/heads/rebuild', history.commit(adopted, [ours, advanced]));
       expect(check(), contains(contains('unfolded main $axis')));
     });
+    test('D1 Git reads the $axis declaration rather than a comment', () {
+      final advanced = history.commit({
+        ...legacy,
+        if (axis == 'schema')
+          'lib/data/db.dart': '// const int schemaVersion = 66;\n'
+              'class LocalDb {static const int schemaVersion = 67;}',
+        if (axis == 'algo')
+          'lib/compute/derivation_engine.dart': '// const int kAlgoVersion = 158;\n'
+              'const int kAlgoVersion = 159;',
+      }, [anchor]);
+      history.point('refs/heads/main', advanced);
+      history.point('refs/heads/rebuild', history.commit(adopted, [ours, advanced]));
+      expect(check(), contains(contains('unfolded main $axis')));
+    });
   }
 
   test('D1 Git recognizes current main adopting the same numbered lineage', () {
