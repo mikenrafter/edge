@@ -24,10 +24,14 @@ Future<StoreState?> judgeDatabase(Database db) async {
     }
     line = row['line'] as String;
     highest = row['our_algo'] as int;
+    final state = judgeFile(stored: stored, line: line,
+        highestAlgo: highest, pilotTables: false);
+    if (state != null) return state;
     if ((row['main_schema'] as int) > kFoldedMainSchema ||
         (row['main_algo'] as int) > kFoldedMainAlgo) {
       return const StoreUnknown();
     }
+    return null;
   } else if (names.contains('day_result')) {
     highest =
         (await db.rawQuery(
