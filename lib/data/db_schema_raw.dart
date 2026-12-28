@@ -4,36 +4,36 @@ part of 'db.dart';
 
 Future<void> _ldbCreateSyncCursor(DatabaseExecutor db) async {
   await db.execute('''
-    CREATE TABLE IF NOT EXISTS sync_cursor (
-      name TEXT PRIMARY KEY,
-      value TEXT,
-      updated_at INTEGER NOT NULL
-    )
-  ''');
+      CREATE TABLE IF NOT EXISTS sync_cursor (
+        name TEXT PRIMARY KEY,
+        value TEXT,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
 }
 
 Future<void> _ldbCreateSyncState(DatabaseExecutor db) async {
   await db.execute('''
-    CREATE TABLE IF NOT EXISTS sync_ledger (
-      chunk_id TEXT PRIMARY KEY,
-      kind TEXT NOT NULL,
-      status TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      acked_at INTEGER,
-      last_error TEXT,
-      meta_json TEXT NOT NULL DEFAULT '{}'
-    )
-  ''');
+      CREATE TABLE IF NOT EXISTS sync_ledger (
+        chunk_id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        acked_at INTEGER,
+        last_error TEXT,
+        meta_json TEXT NOT NULL DEFAULT '{}'
+      )
+    ''');
   await db.execute('''
-    CREATE TABLE IF NOT EXISTS sync_quarantine (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      kind TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      reason TEXT NOT NULL,
-      created_at INTEGER NOT NULL
-    )
-  ''');
+      CREATE TABLE IF NOT EXISTS sync_quarantine (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_sync_quarantine_created ON sync_quarantine(created_at)',
   );
@@ -132,15 +132,15 @@ Future<void> _ldbEnsureSyncQuarantineSchema(Database db) =>
 
 Future<void> _ldbCreateEvents(Database db, String kPrimaryDeviceId) async {
   await db.execute('''
-    CREATE TABLE IF NOT EXISTS events (
-      device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
-      hex TEXT NOT NULL,
-      event_id INTEGER,
-      ts INTEGER,
-      captured_at INTEGER NOT NULL,
-      PRIMARY KEY (device_id, hex)
-    )
-  ''');
+      CREATE TABLE IF NOT EXISTS events (
+        device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
+        hex TEXT NOT NULL,
+        event_id INTEGER,
+        ts INTEGER,
+        captured_at INTEGER NOT NULL,
+        PRIMARY KEY (device_id, hex)
+      )
+    ''');
   // The PK is the frame hex, so a `ts` window (the timeline's day query, and
   // the retention prune) was a full table scan. Cheap to build — `events` is
   // pruned to the retention window.
@@ -149,17 +149,17 @@ Future<void> _ldbCreateEvents(Database db, String kPrimaryDeviceId) async {
 
 Future<void> _ldbCreateLegacyRawArchive(Database db, String kPrimaryDeviceId) async {
   await db.execute('''
-    CREATE TABLE IF NOT EXISTS raw_archive (
-      device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
-      hex TEXT NOT NULL,
-      counter INTEGER,
-      packet_type INTEGER NOT NULL,
-      rec_ts INTEGER,
-      captured_at INTEGER NOT NULL,
-      reason TEXT NOT NULL,
-      PRIMARY KEY (device_id, hex)
-    )
-  ''');
+      CREATE TABLE IF NOT EXISTS raw_archive (
+        device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
+        hex TEXT NOT NULL,
+        counter INTEGER,
+        packet_type INTEGER NOT NULL,
+        rec_ts INTEGER,
+        captured_at INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        PRIMARY KEY (device_id, hex)
+      )
+    ''');
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_raw_archive_captured '
     'ON raw_archive(captured_at DESC)',
@@ -168,19 +168,19 @@ Future<void> _ldbCreateLegacyRawArchive(Database db, String kPrimaryDeviceId) as
 
 Future<void> _ldbCreateRawArchiveFrames(Database db, String rawArchiveTable, String kPrimaryDeviceId) async {
   await db.execute('''
-    CREATE TABLE IF NOT EXISTS $rawArchiveTable (
-      device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
-      hash BLOB NOT NULL,
-      counter INTEGER,
-      packet_type INTEGER NOT NULL,
-      rec_ts INTEGER,
-      captured_at INTEGER NOT NULL,
-      reason TEXT NOT NULL,
-      hex TEXT,
-      frame BLOB,
-      UNIQUE (device_id, hash)
-    )
-  ''');
+      CREATE TABLE IF NOT EXISTS $rawArchiveTable (
+        device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
+        hash BLOB NOT NULL,
+        counter INTEGER,
+        packet_type INTEGER NOT NULL,
+        rec_ts INTEGER,
+        captured_at INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        hex TEXT,
+        frame BLOB,
+        UNIQUE (device_id, hash)
+      )
+    ''');
   // Same name as the old table's index. An older build opening this file
   // runs `CREATE INDEX IF NOT EXISTS idx_raw_archive_captured ON
   // raw_archive`, which the existing name turns into a no-op instead of an
@@ -234,23 +234,23 @@ Future<void> _ldbEnsureRawArchiveView(DatabaseExecutor db, String rawArchiveView
 
 Future<void> _ldbCreateSubstrateArchive(Database db) async {
   await db.execute('''
-    CREATE TABLE IF NOT EXISTS substrate_archive (
-      device_id     TEXT    NOT NULL DEFAULT '',
-      utc_day       INTEGER NOT NULL,
-      codec         INTEGER NOT NULL,
-      from_ts       INTEGER NOT NULL,
-      to_ts         INTEGER NOT NULL,
-      onehz_rows    INTEGER NOT NULL,
-      rr_rows       INTEGER NOT NULL,
-      raw_bytes     INTEGER NOT NULL,
-      fingerprint   INTEGER NOT NULL,
-      tz_offset_min INTEGER,
-      blob          BLOB    NOT NULL,
-      created_at    INTEGER NOT NULL,
-      updated_at    INTEGER NOT NULL,
-      PRIMARY KEY (device_id, utc_day)
-    )
-  ''');
+      CREATE TABLE IF NOT EXISTS substrate_archive (
+        device_id     TEXT    NOT NULL DEFAULT '',
+        utc_day       INTEGER NOT NULL,
+        codec         INTEGER NOT NULL,
+        from_ts       INTEGER NOT NULL,
+        to_ts         INTEGER NOT NULL,
+        onehz_rows    INTEGER NOT NULL,
+        rr_rows       INTEGER NOT NULL,
+        raw_bytes     INTEGER NOT NULL,
+        fingerprint   INTEGER NOT NULL,
+        tz_offset_min INTEGER,
+        blob          BLOB    NOT NULL,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL,
+        PRIMARY KEY (device_id, utc_day)
+      )
+    ''');
   await db.execute(
     'CREATE INDEX IF NOT EXISTS idx_substrate_archive_day '
     'ON substrate_archive(utc_day)',
