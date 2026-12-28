@@ -49,8 +49,10 @@ void main() {
   late Map<String, String> legacy;
   late Map<String, String> adopted;
   late MainNumbers numbers;
+  String? pushBase;
 
   setUp(() {
+    pushBase = null;
     final root = Directory.systemTemp.createTempSync('store-number-history-');
     addTearDown(() => root.deleteSync(recursive: true));
     final original = Process.runSync('git', [
@@ -83,7 +85,7 @@ void main() {
   });
 
   List<String> check() => guard.mainNumberProblems(
-    cwd: history.root.path, mainRef: 'main', numbers: numbers,
+    cwd: history.root.path, mainRef: 'main', baseRef: pushBase, numbers: numbers,
   );
 
   for(final axis in ['unchanged','schema','algo']) {
@@ -98,6 +100,7 @@ void main() {
       history.point('refs/heads/main',lastLegacy);
       expect(check().isNotEmpty,axis!='unchanged');
       history.point('refs/heads/main',merge);
+      pushBase = lastLegacy; // The same pre-push boundary supplied by CI.
       expect(check().isNotEmpty,axis!='unchanged');
     });
   }

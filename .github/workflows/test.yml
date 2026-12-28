@@ -89,7 +89,7 @@ jobs:
       - name: Check module borders and import inventory
         run: dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
       - name: Check folded main numbers
-        run: dart run tool/check_main_numbers.dart
+        run: dart run tool/check_main_numbers.dart --base "$BORDER_BASE"
 
       - name: Analyze
         run: flutter analyze

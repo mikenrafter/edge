@@ -29,6 +29,7 @@ Iterable<VariableDeclaration> declarations(String source) {
 List<String> mainNumberProblems({
   String cwd = '.',
   String mainRef = 'origin/main',
+  String? baseRef,
   MainNumbers numbers = kMainNumbers,
   int schemaVersion = kStoreSchemaVersion,
   int algoVersion = kAlgoVersion,
@@ -45,7 +46,9 @@ List<String> mainNumberProblems({
     throw StateError('Number checks require complete Git history');
   }
   git(['merge-base', '--is-ancestor', numbers.mergeBase, 'HEAD']);
-  final common = git(['merge-base', 'HEAD', mainRef]);
+  // On adoption pushes main already points at HEAD; the event's previous
+  // main tip is the authority for legacy changes that must be folded in.
+  final common = git(['merge-base', 'HEAD', baseRef ?? mainRef]);
   git(['merge-base', '--is-ancestor', numbers.mergeBase, common]);
   String source(String path) => git(['show', '$common:$path']);
   int value(String text, String name) {
@@ -106,22 +109,24 @@ List<String> mainNumberProblems({
 void main(List<String> args) {
   var cwd = '.';
   var mainRef = 'origin/main';
+  var baseRef = Platform.environment['BORDER_BASE'];
   for (var i = 0; i < args.length; i++) {
-    if (!['--repo', '--main'].contains(args[i]) || i + 1 == args.length) {
+    if (!['--repo', '--main', '--base'].contains(args[i]) || i + 1 == args.length) {
       stderr.writeln('Usage: dart run tool/check_main_numbers.dart '
-          '[--repo <dir>] [--main <ref>]');
+          '[--repo <dir>] [--main <ref>] [--base <pre-push-ref>]');
       exitCode = 2;
       return;
     }
     final flag = args[i++];
     if (flag == '--repo') cwd = args[i];
     if (flag == '--main') mainRef = args[i];
+    if (flag == '--base') baseRef = args[i];
   }
   try {
     final problems = [
       ...numberProblems(kMainNumbers,
           foldedSchema: kFoldedMainSchema, foldedAlgo: kFoldedMainAlgo),
-      ...mainNumberProblems(cwd: cwd, mainRef: mainRef),
+      ...mainNumberProblems(cwd: cwd, mainRef: mainRef, baseRef: baseRef),
     ];
     for (final problem in problems) {
       stderr.writeln(problem);
