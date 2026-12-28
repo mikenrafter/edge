@@ -60,6 +60,57 @@ void main() {
     await owners.close();
     await dir.delete(recursive: true);
   });
+  for (final damage in ['intact', 'empty', 'short', 'header']) {
+    test('R2 selected copy $damage is rechecked before restore note and reopen', () async {
+      await databaseFactory.deleteDatabase(copy);
+      LocalDb.dbName = p.basename(copy);
+      final backup = await LocalDb.instance;
+      await backup.insert('sync_cursor', {
+        'name': 'backup-proof', 'value': '42', 'updated_at': 1,
+      });
+      await LocalDb.close();
+      LocalDb.dbName = p.basename(live);
+      final newer = await file(live, 98, 160, 'newer-main');
+      await newer.rawQuery('PRAGMA journal_mode=WAL');
+      await newer.rawQuery('PRAGMA wal_autocheckpoint=0');
+      await newer.insert('proof', {'value': 'newer-wal-only'});
+      final triplet = {
+        for (final suffix in ['', '-wal', '-shm'])
+          suffix: File('$live$suffix').readAsBytesSync(),
+      };
+      await newer.close();
+      for (final e in triplet.entries) {
+        File('$live${e.key}').writeAsBytesSync(e.value, flush: true);
+      }
+      expect(await copyAvailability(copy), CopyAvailability.opensHere);
+      if (damage == 'empty') await File(copy).writeAsBytes([]);
+      if (damage == 'short') await File(copy).writeAsBytes([1, 2, 3]);
+      if (damage == 'header') await File(copy).writeAsBytes(List.filled(100, 0));
+      final steps = <String>[];
+      final restore = gate.restoreCopy(copy,
+          freeBytes: () async => 1 << 30, afterStep: (step) async { steps.add(step); });
+      if (damage == 'intact') {
+        await restore;
+        expect(await gate.open(), isA<StoreOpen>());
+        expect(await LocalDb.getCursorInt('backup-proof'), 42);
+      } else {
+        await expectLater(restore, throwsA(isA<StoreRefused>()
+            .having((e) => e.state, 'reason', isA<StoreUnknown>())));
+        expect(steps, ['room', 'staged']);
+        expect(File('$live.restore-note').existsSync(), isFalse);
+        for (final e in triplet.entries) {
+          expect(File('$live${e.key}').readAsBytesSync(), e.value);
+        }
+        expect(await gate.open(), isA<StoreNewer>());
+        expect(File('$live.restore-note').existsSync(), isFalse);
+        expect(File('$live.restoring').existsSync(), isFalse);
+        expect(dir.listSync().where((f) => f.path.contains('.newer-')), isEmpty);
+        for (final e in triplet.entries) {
+          expect(File('$live${e.key}').readAsBytesSync(), e.value);
+        }
+      }
+    });
+  }
   Future<void> expectRestoring() async {
     await expectLater(LocalDb.instance,throwsA(isA<StoreRefused>().having(
         (e)=>e.state.runtimeType.toString(),'typed refusal','StoreRestoring')));
