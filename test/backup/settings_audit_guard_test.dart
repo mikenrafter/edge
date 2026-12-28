@@ -138,7 +138,7 @@ const _indirectKeys = <String, List<String>>{
   'lib/ecg/ecg_guard_store.dart:wristKey(serial)': ['ecg.wrist.MG123'],
   'lib/ecg/ecg_guard_store.dart:maverickKey(serial)': ['ecg.maverick.MG123'],
   'lib/data/backup_extras.dart:key': [], // generic restore of backup_prefs
-  'lib/state/prefs.dart:key': [], // generic SharedPreferences facade
+  'lib/platform/prefs.dart:key': [], // generic SharedPreferences facade
   'lib/notify/device_alerts.dart:key': [
     'device_alerts.last_charge_event_ts', 'device_alerts.last_charge_wall_sec',
     'device_alerts.charge_shown_day', 'device_alerts.low_armed'],
@@ -179,7 +179,7 @@ String? _key(String expr, String text) {
   final literal = RegExp(r'''^['"]([^'"]+)['"]$''').firstMatch(expr);
   if (literal != null) return literal.group(1);
   if (expr.startsWith('Prefs.')) {
-    return _constants(File('lib/state/prefs.dart').readAsStringSync())[
+    return _constants(File('lib/platform/prefs.dart').readAsStringSync())[
         expr.substring('Prefs.'.length)];
   }
   return _constants(text)[expr];

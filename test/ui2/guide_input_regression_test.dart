@@ -1,6 +1,6 @@
 // Consolidated regressions; each group retains its own test lifecycle.
 import '../support/live_guide_focus.dart'; import 'package:flutter/material.dart'; import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/l10n/app_localizations.dart'; import 'package:openstrap_edge/state/prefs.dart';
+import 'package:openstrap_edge/l10n/app_localizations.dart'; import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/app_shell.dart'; import 'package:openstrap_edge/ui2/grammar.dart';
 import 'package:openstrap_edge/ui2/guides/guide.dart'; import 'package:openstrap_edge/ui2/guides/guide_dim.dart';
 import 'package:openstrap_edge/ui2/guides/guide_routes.dart'; import 'package:openstrap_edge/ui2/guides/guide_run.dart';
