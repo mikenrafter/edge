@@ -1,5 +1,6 @@
 // Data › Import carries "Import a food log (CSV)", and its result comes back
 // through the same report card as "Import a file".
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -99,15 +100,18 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('Import a food log (CSV)'), findsOneWidget);
-    await t.tap(find.text('Import a food log (CSV)'));
-    // The parse runs in an isolate and the write on the database: real async
-    // work, which only moves outside the fake clock.
-    for (var i = 0; i < 20 && find.text('mynetdiary.csv').evaluate().isEmpty;
-        i++) {
-      await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await t.pump();
+    final imported = Completer<void>();
+    void afterImport() {
+      if (!imported.isCompleted) imported.complete();
     }
+    app.insightsRevision.addListener(afterImport);
+    addTearDown(() => app.insightsRevision.removeListener(afterImport));
+    await t.tap(find.text('Import a food log (CSV)'));
+    // The notifier follows the committed import; fake frames cannot time it.
+    await t.runAsync(() => imported.future.timeout(const Duration(seconds: 30),
+        onTimeout: () => throw TimeoutException(
+            'Food CSV import did not publish its post-commit revision')));
+    await t.pump();
     await t.pumpAndSettle();
 
     expect(find.text('mynetdiary.csv'), findsOneWidget);
