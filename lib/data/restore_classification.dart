@@ -41,6 +41,7 @@ const kRestoreClassification = <String, RestoreClass>{
   'input_rev': RestoreClass.rebuildable,
   'day_checkpoint': RestoreClass.rebuildable,
   'store_identity': RestoreClass.localOnly,
+  'build_line': RestoreClass.localOnly,
   'session_ceiling_rev': RestoreClass.rebuildable,
   'sleep_nap': RestoreClass.merge,
   'sleep_override': RestoreClass.merge,
