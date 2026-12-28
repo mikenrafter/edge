@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/widget_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/state/prefs.dart';
@@ -40,6 +41,7 @@ void main() {
         'local_profile_json': '{"name":"Restored"}'});
       path = await LocalDb.exportCopy();
       await env.wipe();
+      await warmWidgetStore();
     });
     final app = AppState.forTesting();
     final theme = ThemeController.seed(AppThemeChoice.light, Brightness.light);
@@ -92,6 +94,7 @@ void main() {
         'local_profile_json': '{"name":"Restored"}'});
       path = await LocalDb.exportCopy();
       await env.wipe();
+      await warmWidgetStore();
     });
     final app = AppState.forTesting();
     final theme = ThemeController.seed(AppThemeChoice.light, Brightness.light);

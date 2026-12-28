@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/widget_store.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
@@ -523,6 +524,7 @@ void main() {
         backupPath = await LocalDb.exportCopy();
         await env.wipe();
         await Prefs.reload();
+        await warmWidgetStore();
       });
       addTearDown(() => t.runAsync(() => env.dispose()));
 
