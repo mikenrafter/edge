@@ -1,7 +1,28 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:openstrap_edge/store/core/derivation_identity.dart';
 import 'package:openstrap_edge/store/core/numbers.dart';
+
+class _Declarations extends RecursiveAstVisitor<void> {
+  final values = <VariableDeclaration>[];
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final parent = node.parent?.parent;
+    if (parent is TopLevelVariableDeclaration || parent is FieldDeclaration) {
+      values.add(node);
+    }
+    super.visitVariableDeclaration(node);
+  }
+}
+
+Iterable<VariableDeclaration> declarations(String source) {
+  final visitor = _Declarations();
+  parseString(content: source).unit.accept(visitor);
+  return visitor.values;
+}
 
 /// Checks the newest main ancestor, including main adopting this same lineage.
 /// Missing refs, shallow history and unavailable objects are errors, never skips.
@@ -28,10 +49,11 @@ List<String> mainNumberProblems({
   git(['merge-base', '--is-ancestor', numbers.mergeBase, common]);
   String source(String path) => git(['show', '$common:$path']);
   int value(String text, String name) {
-    final match = RegExp('const (?:int )?$name\\s*=\\s*(\\d+)\\s*;')
-        .firstMatch(text);
-    if (match == null) throw StateError('Cannot read $name at $common');
-    return int.parse(match.group(1)!);
+    final matches = declarations(text).where((d) => d.name.lexeme == name);
+    if (matches.length == 1 && matches.single.initializer is IntegerLiteral) {
+      return (matches.single.initializer as IntegerLiteral).value!;
+    }
+    throw StateError('Cannot read literal $name at $common');
   }
 
   final problems = numberProblems(numbers,
@@ -41,8 +63,22 @@ List<String> mainNumberProblems({
       workingDirectory: cwd);
   if (exists.exitCode == 0) {
     final metadata = source(path);
-    final anchor = RegExp("mergeBase:\\s*'([0-9a-f]{40})'")
-        .firstMatch(metadata)?.group(1);
+    String? anchor;
+    for (final declaration in declarations(metadata)) {
+      final initializer = declaration.initializer;
+      if (declaration.name.lexeme != 'kMainNumbers') continue;
+      final arguments = switch (initializer) {
+        InstanceCreationExpression() => initializer.argumentList.arguments,
+        MethodInvocation(target: null, methodName: final name)
+            when name.name == 'MainNumbers' => initializer.argumentList.arguments,
+        _ => throw StateError('Cannot read main numbering metadata at $common'),
+      };
+      for (final arg in arguments.whereType<NamedExpression>()) {
+        if (arg.name.label.name == 'mergeBase' && arg.expression is StringLiteral) {
+          anchor = (arg.expression as StringLiteral).stringValue;
+        }
+      }
+    }
     if (anchor != numbers.mergeBase) {
       return [...problems, 'main has a different lineage anchor'];
     }
