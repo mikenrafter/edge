@@ -6,9 +6,13 @@ import 'package:sqflite/sqflite.dart';
 import '../store/core/open_file.dart';
 import '../store/core/store_state.dart';
 
+bool _preflightsSwept = false;
+
 /// Older builds staged full copies here. Cache access and deletion can fail
-/// independently of the store, so neither should prevent a retry at startup.
+/// independently of the store. Attempt cleanup once in this isolate.
 Future<void> sweepStorePreflights() async {
+  if (_preflightsSwept) return;
+  _preflightsSwept = true;
   try {
     await for (final entry in Directory.systemTemp.list(followLinks: false)) {
       if (entry is Directory &&

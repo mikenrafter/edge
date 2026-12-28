@@ -894,9 +894,10 @@ class LocalDb {
     await sweepStorePreflights();
     try {
       await recoverStoreCopy(path);
-    } catch (_) {
+    } catch (error) {
       // An unfinished/conflicting restore is never evidence of corruption.
       // Keep the entire live/staged/newer set for recovery, outside quarantine.
+      if (error is FileSystemException) rethrow;
       throw const StoreRefused(StoreUnknown());
     }
     final refusal = await inspectStoreFile(path);
