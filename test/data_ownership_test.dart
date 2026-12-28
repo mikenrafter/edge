@@ -90,7 +90,7 @@ void main() {
 
       for (final t in tables) {
         final n = _count(await db.rawQuery('SELECT COUNT(*) AS n FROM $t'));
-        expect(n, t == 'store_identity' ? 1 : 0,
+        expect(n, const {'store_identity', 'build_line'}.contains(t) ? 1 : 0,
             reason: '$t survived "Delete everything"');
       }
     });

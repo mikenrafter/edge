@@ -42,6 +42,7 @@ enum SliceKeep {
 /// why. A table missing here falls back to [_fallback]; the test
 /// test/issue_report_test.dart fails when one is missing, so add it here.
 const Map<String, (SliceKeep, String?, String)> kSliceTables = {
+  'build_line': (SliceKeep.all, null, 'schema and algorithm lineage'),
   // Raw and per-second series: the size of the file.
   'decoded_onehz': (SliceKeep.highRate, 'rec_ts', '1 Hz samples, the bulk of the database'),
   'decoded_rr': (SliceKeep.highRate, 'rec_ts', 'beat-to-beat intervals'),

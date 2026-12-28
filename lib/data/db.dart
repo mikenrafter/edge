@@ -13345,6 +13345,7 @@ class LocalDb {
         if (t is String) deleted += await txn.delete(t);
       }
       await _rotateStoreIdentity(txn);
+      await markBuildLineIn(txn);
     });
     _markStoreReplaced();
     return deleted;
