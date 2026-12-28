@@ -86,6 +86,21 @@ void main() {
     cwd: history.root.path, mainRef: 'main', numbers: numbers,
   );
 
+  for(final axis in ['unchanged','schema','algo']) {
+    test('S4 adoption on push checks pre-push legacy $axis with main at merge', () {
+      final lastLegacy=history.commit({
+        ...legacy,
+        if(axis=='schema') 'lib/data/db.dart':'class LocalDb {static const int schemaVersion = 67;}',
+        if(axis=='algo') 'lib/compute/derivation_engine.dart':'const int kAlgoVersion = 159;',
+      },[anchor]);
+      final merge=history.commit(adopted,[lastLegacy,ours]);
+      history.point('refs/heads/rebuild',merge);
+      history.point('refs/heads/main',lastLegacy);
+      expect(check().isNotEmpty,axis!='unchanged');
+      history.point('refs/heads/main',merge);
+      expect(check().isNotEmpty,axis!='unchanged');
+    });
+  }
   test('D1 Git accepts the recorded legacy-main ancestor', () {
     expect(check(), isEmpty);
   });

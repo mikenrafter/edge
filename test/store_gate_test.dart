@@ -103,6 +103,42 @@ void main() {
     expect(await gate.open(),isA<StoreNewerThanApp>());
     expect(LocalDb.lastRebuild,isNull);
   });
+  for (final reset in [false,true]) {
+    test('S1 cold reopen after reset=$reset preserves fresh writes', () async {
+      expect(await gate.open(),isA<StoreOpen>());
+      final db=await LocalDb.instance;
+      if(reset) await LocalDb.wipeAll();
+      await db.insert('sync_cursor',{'name':'after-reset','value':'42','updated_at':1});
+      await LocalDb.close();
+      expect(await gate.open(),isA<StoreOpen>());
+      expect(await LocalDb.getCursorInt('after-reset'),42);
+      expect(await (await LocalDb.instance).query('build_line'),hasLength(1));
+    });
+  }
+  for(final changed in [false,true]) {
+    test('S3 unmarked schema67 changed day_result=$changed stays untouched', () async {
+      final db=await openDatabase(path,singleInstance:false);
+      await db.setVersion(67);
+      await db.execute('CREATE TABLE day_result (day_id TEXT, ${changed?"algorithm":"algo_version"} INTEGER)');
+      await db.execute("INSERT INTO day_result VALUES ('2026-12-27',159)");
+      await db.close();
+      final before=File(path).readAsBytesSync();
+      expect(await gate.open(),isA<StoreUnknown>());
+      expect(LocalDb.lastRebuild,isNull);
+      expect(File(path).readAsBytesSync(),before);
+    });
+  }
+  test('S3 incompatible day metadata types refuse without quarantine', () async {
+    final db=await openDatabase(path,singleInstance:false);
+    await db.setVersion(66);
+    await db.execute('CREATE TABLE day_result (algo_version TEXT)');
+    await db.insert('day_result',{'algo_version':'future-layout'});
+    await db.close();
+    final before=File(path).readAsBytesSync();
+    expect(await gate.open(),isA<StoreUnknown>());
+    expect(LocalDb.lastRebuild,isNull);
+    expect(File(path).readAsBytesSync(),before);
+  });
   test('D2 a new file gets our schema and build-line marker', () async {
     expect(await gate.open(), isA<StoreOpen>());
     final db = await LocalDb.instance;

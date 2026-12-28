@@ -56,6 +56,21 @@ void main() {
     await owners.close();
     await dir.delete(recursive: true);
   });
+  for(final overlap in [false,true]) {
+    test('S2 restore concurrent device read=$overlap preserves live file', () async {
+      await (await file(live,98,160,'newer')).close();
+      final original=File(live).readAsBytesSync();
+      await gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
+        if(overlap && step=='checked') {
+          try {await LocalDb.deviceRows();} on StoreRefused catch (_) {}
+        }
+      });
+      expect(File(live).existsSync(),isTrue);
+      final saved=dir.listSync().whereType<File>().where((f)=>f.path.contains('.newer-')).single;
+      expect(saved.readAsBytesSync(),original);
+      expect(File(live).readAsBytesSync(),File(copy).readAsBytesSync());
+    });
+  }
   for (final stop in [
     'room',
     'staged',
