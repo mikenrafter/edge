@@ -21,7 +21,11 @@ List<String> _tokens(AstNode node) {
       token = token.next!.next!;
       continue;
     }
-    result.add(token.lexeme);
+    result.add(switch (token.lexeme) {
+      '_rawArchiveLegacy' => 'rawArchiveLegacy',
+      '_rawArchiveHexSql' => 'rawArchiveHexSql',
+      _ => token.lexeme,
+    });
     if (token == node.endToken) break;
     token = token.next!;
   }

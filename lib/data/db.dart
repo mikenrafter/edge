@@ -81,6 +81,7 @@ import 'substrate_archive.dart';
 part 'db_input_revisions.dart';
 part 'db_session_ceiling_revisions.dart';
 part 'db_schema_decoded.dart';
+part 'db_schema_raw.dart';
 
 /// The outcome of a database rebuild: why the old file would not open, where it
 /// was parked, and how many rows came back per table.
@@ -2195,15 +2196,8 @@ class LocalDb {
   // The "safe-trim invariant" is: persist decoded+raw → persist this cursor →
   // ACK with-response. The band only trims its flash once the ACK is link-layer
   // confirmed, so a crash anywhere before the ACK re-delivers the batch.
-  static Future<void> _createSyncCursor(DatabaseExecutor db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS sync_cursor (
-        name TEXT PRIMARY KEY,
-        value TEXT,
-        updated_at INTEGER NOT NULL
-      )
-    ''');
-  }
+  static Future<void> _createSyncCursor(DatabaseExecutor db) =>
+      _ldbCreateSyncCursor(db);
 
   // ── SLEEP OVERRIDE (manual / confirmed sleep windows) ───────────────────────
   // The user's word on when they slept — either typed in manually (Approach 1)
@@ -6868,32 +6862,8 @@ class LocalDb {
   static Future<void> _createSessionCeilingRev(Database db) =>
       _ldbCreateSessionCeilingRev(db);
 
-  static Future<void> _createSyncState(DatabaseExecutor db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS sync_ledger (
-        chunk_id TEXT PRIMARY KEY,
-        kind TEXT NOT NULL,
-        status TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL,
-        acked_at INTEGER,
-        last_error TEXT,
-        meta_json TEXT NOT NULL DEFAULT '{}'
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS sync_quarantine (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        kind TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        reason TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_sync_quarantine_created ON sync_quarantine(created_at)',
-    );
-  }
+  static Future<void> _createSyncState(DatabaseExecutor db) =>
+      _ldbCreateSyncState(db);
 
   static Future<void> _createComputeState(Database db) async {
     await db.execute('''
@@ -6947,11 +6917,8 @@ class LocalDb {
     ''');
   }
 
-  static Future<void> _ensureSyncStateSchema(Database db) async {
-    await _ensureSyncCursorSchema(db);
-    await _ensureSyncLedgerSchema(db);
-    await _ensureSyncQuarantineSchema(db);
-  }
+  static Future<void> _ensureSyncStateSchema(Database db) =>
+      _ldbEnsureSyncStateSchema(db);
 
   static Future<void> _dropRawStore(Database db) async {
     await db.execute('DROP TABLE IF EXISTS raw_records');
@@ -7402,136 +7369,20 @@ class LocalDb {
     bool copyOnlyIntoEmpty = false,
   }) async {
     final legacy = '${table}_legacy';
-    await db.scopedTransaction((txn) async {
-      Future<bool> exists(String t) async => (await txn.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-        [t],
-      )).isNotEmpty;
-      Future<Set<String>> columnsOf(String t) async {
-        final info = await txn.rawQuery('PRAGMA table_info($t)');
-        return {
-          for (final c in info)
-            if (c['name'] is String) c['name'] as String,
-        };
-      }
-
-      if (!await exists(legacy)) {
-        // Normal path.
-        if (!await exists(table)) {
-          await create(txn);
-          return;
-        }
-        if (isCurrent(await columnsOf(table))) return;
-        await txn.execute('ALTER TABLE $table RENAME TO $legacy');
-      }
-      // From here on `<table>_legacy` holds the rows of record. `<table>` is
-      // either absent (crash between RENAME and CREATE) or the new shape
-      // (possibly half-copied, or fully copied by an older build that then
-      // died before the DROP) — create it if needed and re-copy; the copy is
-      // idempotent, so a repeat is a no-op rather than a duplication.
-      if (!await exists(table)) await create(txn);
-      final skipCopy =
-          copyOnlyIntoEmpty &&
-          (Sqflite.firstIntValue(
-                    await txn.rawQuery('SELECT COUNT(*) FROM $table'),
-                  ) ??
-                  0) >
-              0;
-      if (!skipCopy) {
-        await copy(
-          txn,
-          await txn.query(legacy),
-          DateTime.now().millisecondsSinceEpoch,
-        );
-      }
-      await txn.execute('DROP TABLE $legacy');
-    });
+    await db.scopedTransaction((txn) => _ldbMigrateLegacyTable(
+      txn, table: table, legacy: legacy, isCurrent: isCurrent,
+      create: create, copy: copy, copyOnlyIntoEmpty: copyOnlyIntoEmpty,
+    ));
   }
 
   static Future<void> _ensureSyncCursorSchema(Database db) =>
-      _migrateLegacyTable(
-        db,
-        table: 'sync_cursor',
-        isCurrent: (c) =>
-            c.contains('name') &&
-            c.contains('value') &&
-            c.contains('updated_at'),
-        create: _createSyncCursor,
-        copy: (ex, legacyRows, now) async {
-          for (final row in legacyRows) {
-            final name = row['name'] as String?;
-            if (name == null || name.isEmpty) continue;
-            await ex.insert('sync_cursor', {
-              'name': name,
-              'value': row['value']?.toString(),
-              'updated_at': (row['updated_at'] as num?)?.toInt() ?? now,
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-          }
-        },
-      );
+      _ldbEnsureSyncCursorSchema(db);
 
   static Future<void> _ensureSyncLedgerSchema(Database db) =>
-      _migrateLegacyTable(
-        db,
-        table: 'sync_ledger',
-        isCurrent: (c) => c.contains('chunk_id'),
-        create: _createSyncState,
-        copy: (ex, legacyRows, now) async {
-          for (final row in legacyRows) {
-            final meta = <String, dynamic>{
-              'last_batch_token': row['last_batch_token'],
-              'last_batch_id': row['last_batch_id'],
-              'last_batch_records': row['last_batch_records'],
-              'last_history_complete_at': row['last_history_complete_at'],
-              'last_trim_cutoff_ms': row['last_trim_cutoff_ms'],
-              'last_trimmed_at': row['last_trimmed_at'],
-              if (row['note'] != null) 'legacy_note': row['note'],
-            };
-            await ex.insert('sync_ledger', {
-              'chunk_id': (row['id'] as String?) ?? 'capture',
-              'kind': 'historical',
-              'status': row['last_history_complete_at'] != null
-                  ? 'complete'
-                  : row['last_batch_acked_at'] != null
-                  ? 'acknowledged'
-                  : 'legacy',
-              'created_at': (row['updated_at'] as num?)?.toInt() ?? now,
-              'updated_at': (row['updated_at'] as num?)?.toInt() ?? now,
-              'acked_at': (row['last_batch_acked_at'] as num?)?.toInt(),
-              'last_error': null,
-              'meta_json': jsonEncode(meta),
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-          }
-        },
-      );
+      _ldbEnsureSyncLedgerSchema(db);
 
   static Future<void> _ensureSyncQuarantineSchema(Database db) =>
-      _migrateLegacyTable(
-        db,
-        table: 'sync_quarantine',
-        isCurrent: (c) => c.contains('payload_json'),
-        create: _createSyncState,
-        // `id INTEGER PRIMARY KEY AUTOINCREMENT` — no natural key to REPLACE
-        // on, so a resume must not re-copy into a destination that already has
-        // rows or the quarantine log would double on every retry.
-        copyOnlyIntoEmpty: true,
-        copy: (ex, legacyRows, now) async {
-          for (final row in legacyRows) {
-            await ex.insert('sync_quarantine', {
-              'kind': (row['source_role'] as String?) ?? 'legacy',
-              'payload_json': jsonEncode({
-                'fingerprint': row['fingerprint'],
-                'packet_type': row['packet_type'],
-                'hex': row['hex'],
-                'counter': row['counter'],
-                'captured_at': row['captured_at'],
-              }),
-              'reason': (row['reason'] as String?) ?? 'legacy_migrated',
-              'created_at': (row['created_at'] as num?)?.toInt() ?? now,
-            });
-          }
-        },
-      );
+      _ldbEnsureSyncQuarantineSchema(db);
 
   // samples — LEGACY header-only record index (counter, ts, hr). Retained only
   // so pre-v11 databases stay readable if decoded_onehz backfill was partial.
@@ -8326,22 +8177,8 @@ class LocalDb {
   // Events (wrist on/off, charging, battery, double-tap, …) — live OR from sync.
   // Keyed by the full frame hex so re-delivered identical events dedupe. Retained
   // until uploaded, then deleted (same guarantee as raw_records).
-  static Future<void> _createEvents(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS events (
-        device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
-        hex TEXT NOT NULL,
-        event_id INTEGER,
-        ts INTEGER,
-        captured_at INTEGER NOT NULL,
-        PRIMARY KEY (device_id, hex)
-      )
-    ''');
-    // The PK is the frame hex, so a `ts` window (the timeline's day query, and
-    // the retention prune) was a full table scan. Cheap to build — `events` is
-    // pruned to the retention window.
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)');
-  }
+  static Future<void> _createEvents(Database db) =>
+      _ldbCreateEvents(db, kPrimaryDeviceId);
 
   // band_events / band_battery — structured local history for device-state
   // signals that were previously only ephemeral or raw-only. Additive beside
@@ -8548,24 +8385,8 @@ class LocalDb {
   /// The `(device_id, hex)`-keyed table the ladder rungs below v58 build and
   /// re-key ([_rekeyByDeviceIdV51]). Only the ladder creates it now; the open
   /// pass converts it into [rawArchiveTable] ([_ensureRawArchiveStore]).
-  static Future<void> _createLegacyRawArchive(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS raw_archive (
-        device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
-        hex TEXT NOT NULL,
-        counter INTEGER,
-        packet_type INTEGER NOT NULL,
-        rec_ts INTEGER,
-        captured_at INTEGER NOT NULL,
-        reason TEXT NOT NULL,
-        PRIMARY KEY (device_id, hex)
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_raw_archive_captured '
-      'ON raw_archive(captured_at DESC)',
-    );
-  }
+  static Future<void> _createLegacyRawArchive(Database db) =>
+      _ldbCreateLegacyRawArchive(db, kPrimaryDeviceId);
 
   /// Where archived frames are stored: [_createRawArchiveFrames]. Readers keep
   /// reading the `raw_archive` view, which gives the frame back as `hex`.
@@ -8618,36 +8439,8 @@ class LocalDb {
   /// `hex` keeps the text verbatim, with `frame` NULL, when it is not the
   /// canonical lowercase hex of some bytes — so nothing is ever rewritten on
   /// the way in, whatever a caller handed over.
-  static Future<void> _createRawArchiveFrames(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS $rawArchiveTable (
-        device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId',
-        hash BLOB NOT NULL,
-        counter INTEGER,
-        packet_type INTEGER NOT NULL,
-        rec_ts INTEGER,
-        captured_at INTEGER NOT NULL,
-        reason TEXT NOT NULL,
-        hex TEXT,
-        frame BLOB,
-        UNIQUE (device_id, hash)
-      )
-    ''');
-    // Same name as the old table's index. An older build opening this file
-    // runs `CREATE INDEX IF NOT EXISTS idx_raw_archive_captured ON
-    // raw_archive`, which the existing name turns into a no-op instead of an
-    // attempt to index a view (which fails the open).
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_raw_archive_captured '
-      'ON $rawArchiveTable(captured_at DESC)',
-    );
-    // Every reader filters on reason (the re-drive, the vendor inputs, the
-    // thinning) and most on device too.
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_raw_archive_reason '
-      'ON $rawArchiveTable(reason, device_id)',
-    );
-  }
+  static Future<void> _createRawArchiveFrames(Database db) =>
+      _ldbCreateRawArchiveFrames(db, rawArchiveTable, kPrimaryDeviceId);
 
   /// `raw_archive` as every reader has always seen it, over [rawArchiveTable]
   /// (and the legacy table while [migrateLegacyRawArchive] is still moving
@@ -8655,40 +8448,8 @@ class LocalDb {
   /// old name working — an older build after a rollback, a test fixture —
   /// with the text itself as the key: correct, just without the size saving.
   /// Everything in this build writes through [rawArchiveRow] instead.
-  static Future<void> _ensureRawArchiveView(DatabaseExecutor db) async {
-    final legacy = await _objectType(db, _rawArchiveLegacy) == 'table';
-    await db.execute('DROP TRIGGER IF EXISTS raw_archive_insert');
-    await db.execute('DROP TRIGGER IF EXISTS raw_archive_delete');
-    // The view's old name, from a build of this layout before the rename.
-    if (await _objectType(db, 'raw_archive') == 'view') {
-      await db.execute('DROP VIEW raw_archive');
-    }
-    await db.execute('DROP VIEW IF EXISTS $rawArchiveView');
-    await db.execute(
-      'CREATE VIEW $rawArchiveView AS '
-      'SELECT device_id, $_rawArchiveHexSql AS hex, counter, packet_type, '
-      'rec_ts, captured_at, reason FROM $rawArchiveTable'
-      '${legacy ? ' UNION ALL SELECT device_id, hex, counter, packet_type, '
-          'rec_ts, captured_at, reason FROM $_rawArchiveLegacy' : ''}',
-    );
-    await db.execute(
-      'CREATE TRIGGER IF NOT EXISTS raw_archive_insert '
-      'INSTEAD OF INSERT ON $rawArchiveView BEGIN '
-      'INSERT OR IGNORE INTO $rawArchiveTable '
-      '(device_id, hash, counter, packet_type, rec_ts, captured_at, reason, hex) '
-      "VALUES (COALESCE(NEW.device_id, '$kPrimaryDeviceId'), "
-      "CAST('text:' || NEW.hex AS BLOB), NEW.counter, NEW.packet_type, "
-      'NEW.rec_ts, NEW.captured_at, NEW.reason, NEW.hex); END',
-    );
-    await db.execute(
-      'CREATE TRIGGER IF NOT EXISTS raw_archive_delete '
-      'INSTEAD OF DELETE ON $rawArchiveView BEGIN '
-      'DELETE FROM $rawArchiveTable WHERE device_id = OLD.device_id '
-      'AND $_rawArchiveHexSql = OLD.hex; '
-      '${legacy ? 'DELETE FROM $_rawArchiveLegacy WHERE device_id = '
-          'OLD.device_id AND hex = OLD.hex; ' : ''}END',
-    );
-  }
+  static Future<void> _ensureRawArchiveView(DatabaseExecutor db) =>
+      _ldbEnsureRawArchiveView(db, rawArchiveView, _rawArchiveLegacy, _rawArchiveHexSql, rawArchiveTable, kPrimaryDeviceId);
 
   /// `'table'`, `'view'`, … for [name] in sqlite_master, or null.
   static Future<String?> _objectType(DatabaseExecutor db, String name) async {
@@ -8709,33 +8470,8 @@ class LocalDb {
       // One transaction: a crash between the rename and the index drop would
       // leave the frames table without its captured_at index until the
       // legacy table is gone, because the index name is still taken.
-      await db.scopedTransaction((txn) async {
-        // A build from before the v51 rekey, rolled back to, makes this table
-        // without device_id; the view and the move both read it. Filled the
-        // way the v51 rekey filled it: the primary device.
-        if (!(await _columnsOf(txn, 'raw_archive')).contains('device_id')) {
-          await txn.execute(
-            'ALTER TABLE raw_archive ADD COLUMN device_id TEXT NOT NULL '
-            "DEFAULT '$kPrimaryDeviceId'",
-          );
-        }
-        if (await _objectType(txn, _rawArchiveLegacy) == 'table') {
-          // Only reachable if a file was hand-assembled with both; fold the
-          // newer table into the aside one rather than lose either.
-          await txn.execute(
-            'INSERT OR IGNORE INTO $_rawArchiveLegacy '
-            '(device_id, hex, counter, packet_type, rec_ts, captured_at, '
-            'reason) SELECT device_id, hex, counter, packet_type, rec_ts, '
-            'captured_at, reason FROM raw_archive',
-          );
-          await txn.execute('DROP TABLE raw_archive');
-        } else {
-          await txn
-              .execute('ALTER TABLE raw_archive RENAME TO $_rawArchiveLegacy');
-        }
-        // Frees the name for [rawArchiveTable]'s index (see there).
-        await txn.execute('DROP INDEX IF EXISTS idx_raw_archive_captured');
-      });
+      await db.scopedTransaction((txn) =>
+        _ldbMigrateRawArchiveStore(txn, _rawArchiveLegacy, kPrimaryDeviceId));
     }
     await _createRawArchiveFrames(db);
     if (await _objectType(db, rawArchiveView) != 'view' ||
@@ -8881,30 +8617,8 @@ class LocalDb {
   ///
   /// A rowid table on purpose (not WITHOUT ROWID): [_mergeFromDbFile] pages
   /// every restored table by rowid.
-  static Future<void> _createSubstrateArchive(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS substrate_archive (
-        device_id     TEXT    NOT NULL DEFAULT '',
-        utc_day       INTEGER NOT NULL,
-        codec         INTEGER NOT NULL,
-        from_ts       INTEGER NOT NULL,
-        to_ts         INTEGER NOT NULL,
-        onehz_rows    INTEGER NOT NULL,
-        rr_rows       INTEGER NOT NULL,
-        raw_bytes     INTEGER NOT NULL,
-        fingerprint   INTEGER NOT NULL,
-        tz_offset_min INTEGER,
-        blob          BLOB    NOT NULL,
-        created_at    INTEGER NOT NULL,
-        updated_at    INTEGER NOT NULL,
-        PRIMARY KEY (device_id, utc_day)
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_substrate_archive_day '
-      'ON substrate_archive(utc_day)',
-    );
-  }
+  static Future<void> _createSubstrateArchive(Database db) =>
+      _ldbCreateSubstrateArchive(db);
 
   /// [deviceId] is required, not defaulted — a default here is exactly how a
   /// second device's events would silently keep landing on the primary's key.
