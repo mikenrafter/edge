@@ -30,7 +30,6 @@ import 'package:flutter/foundation.dart'
     show debugPrint, visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import '../compute/inputs/canonical.dart' show pairedRowOf;
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import 'adapters/_registry.dart';
@@ -59,7 +58,7 @@ class PebbleLink {
 
   /// The `device` row for the paired watch, or null.
   static Future<Map<String, Object?>?> pairedWatchRow() =>
-      pairedRowOf(kPebble.id);
+      LocalDb.pairedRowOf(kPebble.id);
 
   /// Forget a paired Pebble: tear down a live session if this is it, drop the
   /// `device` row. No key to drop — see this file's header.

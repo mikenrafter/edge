@@ -39,7 +39,6 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
-import '../compute/inputs/canonical.dart' show pairedRowOf;
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import '../sync/reset_gate.dart';
@@ -66,7 +65,7 @@ class UltrahumanLink {
   /// `id` is MINTED at pairing (`HrsLink.mintDeviceId`), never the BLE remote
   /// id — see `oura_link.dart`'s identical doc for why.
   static Future<Map<String, Object?>?> pairedRingRow() =>
-      pairedRowOf(kUltrahuman.id);
+      LocalDb.pairedRowOf(kUltrahuman.id);
 
   /// Stop this ring's live session (if it is the one running) and forget it.
   /// No secret to drop — this protocol has none — so, unlike

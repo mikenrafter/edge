@@ -16,6 +16,7 @@ import 'package:openstrap_edge/ble/adapters/helio_strap.dart'
     show kHelioStrapSecureStorageKey;
 import 'package:openstrap_edge/ble/helio_strap_link.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';
+import 'package:openstrap_edge/compute/inputs/canonical.dart' show rederiveAroundWearableChange;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -32,11 +33,14 @@ void main() {
 
   test('a key that is not 32 hex characters is rejected before any BLE call',
       () async {
-    expect(await pairHelioStrapWithTypedKey(device, 'too short'),
+    expect(await pairHelioStrapWithTypedKey(device, 'too short',
+            aroundChange: rederiveAroundWearableChange),
         contains('32 hex characters'));
-    expect(await pairHelioStrapWithTypedKey(device, 'x' * 32),
+    expect(await pairHelioStrapWithTypedKey(device, 'x' * 32,
+            aroundChange: rederiveAroundWearableChange),
         contains('32 hex characters'));
-    expect(await pairHelioStrapWithTypedKey(device, 'a' * 31),
+    expect(await pairHelioStrapWithTypedKey(device, 'a' * 31,
+            aroundChange: rederiveAroundWearableChange),
         contains('32 hex characters'));
   });
 
@@ -44,7 +48,8 @@ void main() {
       'fails on the real BLE call, which is expected without a strap)',
       () async {
     final result =
-        await pairHelioStrapWithTypedKey(device, '0x${'ab' * 16}');
+        await pairHelioStrapWithTypedKey(device, '0x${'ab' * 16}',
+            aroundChange: rederiveAroundWearableChange);
     // Validation passed (no "32 hex characters" complaint); whatever comes
     // back is from the real connect attempt, which has nothing to connect
     // to here.
@@ -55,7 +60,8 @@ void main() {
       () async {
     ResetGate.enter();
     try {
-      expect(await pairHelioStrapWithTypedKey(device, 'ab' * 16),
+      expect(await pairHelioStrapWithTypedKey(device, 'ab' * 16,
+            aroundChange: rederiveAroundWearableChange),
           kHelioPairResetText);
     } finally {
       ResetGate.leave();
@@ -67,7 +73,8 @@ void main() {
     await LocalDb.upsertDevice(
         id: 'helio-a', adapterId: 'helio_strap', remoteId: 'AA:AA:AA:AA:AA:AA');
     try {
-      expect(await pairHelioStrapWithTypedKey(device, 'ab' * 16),
+      expect(await pairHelioStrapWithTypedKey(device, 'ab' * 16,
+            aroundChange: rederiveAroundWearableChange),
           contains('Another Helio Strap'));
     } finally {
       await LocalDb.deleteDevice('helio-a');
@@ -77,6 +84,7 @@ void main() {
   group('persisting an accepted key', () {
     Future<Map<String, Object?>?> row() => LocalDb.deviceRow('helio-test');
     Future<String?> persist({String remoteId = 'AA:BB'}) => persistHelioPairing(
+          aroundChange: rederiveAroundWearableChange,
           deviceId: 'helio-test',
           remoteId: remoteId,
           hex: 'ab' * 16,
@@ -93,6 +101,26 @@ void main() {
       expect(await row(), isNotNull);
     });
 
+    test('a failed adoption still leaves a successfully paired strap', () async {
+      final store = <String, String>{};
+      FlutterSecureStorage.setMockInitialValues(store);
+      var calls = 0;
+      final result = await persistHelioPairing(
+        aroundChange: (change) async {
+          calls++;
+          throw StateError('rederive unavailable');
+        },
+        deviceId: 'helio-test',
+        remoteId: 'AA:BB',
+        hex: 'ab' * 16,
+        resetGen: ResetGate.generation,
+      );
+      expect(result, isNull);
+      expect(calls, 1);
+      expect((await row())!['remote_id'], 'AA:BB');
+      expect(store[kHelioStrapSecureStorageKey], 'ab' * 16);
+    });
+
     test('a reset since the pairing began: nothing is written', () async {
       final store = <String, String>{};
       FlutterSecureStorage.setMockInitialValues(store);
@@ -101,6 +129,7 @@ void main() {
       ResetGate.leave();
       expect(
           await persistHelioPairing(
+              aroundChange: rederiveAroundWearableChange,
               deviceId: 'helio-test',
               remoteId: 'AA:BB',
               hex: 'ab' * 16,
@@ -117,6 +146,7 @@ void main() {
       await HelioStrapLink.forgetStrap('helio-test'); // from its device page
       expect(
           await persistHelioPairing(
+              aroundChange: rederiveAroundWearableChange,
               deviceId: 'helio-test',
               remoteId: 'AA:BB',
               hex: 'ab' * 16,
@@ -157,6 +187,7 @@ void main() {
       // bring the strap back.
       expect(
           await persistHelioPairing(
+              aroundChange: rederiveAroundWearableChange,
               deviceId: 'helio-test',
               remoteId: 'AA:BB',
               hex: 'ab' * 16,

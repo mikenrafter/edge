@@ -71,7 +71,6 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'pairing_key_store.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
-import '../compute/inputs/canonical.dart' show adoptPairedWearable, pairedRowOf;
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import '../sync/paired_device.dart' show cleanDeviceLabel;
@@ -288,7 +287,7 @@ class OuraLink {
   /// Android, and letting one become the storage key fragments one ring into N
   /// identities. `remote_id` is the column that may change under the same row.
   static Future<Map<String, Object?>?> pairedRingRow() =>
-      pairedRowOf(kOura.id);
+      LocalDb.pairedRowOf(kOura.id);
 
   /// Every stored pairing key, for "delete everything", which removes the
   /// `device` rows [forgetRing] would need and so must drop the keys itself.
@@ -1443,8 +1442,9 @@ String _existingKeyRefusal(int? result) => switch (result) {
 /// that only checks the first hands the user a device row that can never sync.
 ///
 /// STILL HARDWARE-UNVERIFIED, like everything else on this path (R6).
-Future<String?> pairOuraRing(BluetoothDevice device) =>
-    _pairOuraRing(device, existingKeys: null);
+Future<String?> pairOuraRing(BluetoothDevice device,
+    {required WearableChange aroundChange}) =>
+    _pairOuraRing(device, aroundChange: aroundChange, existingKeys: null);
 
 /// Pair [device] with the 16-byte key the ring ALREADY holds — no factory
 /// reset, nothing written to the ring. Null on success, or a sentence the user
@@ -1464,8 +1464,9 @@ Future<String?> pairOuraRing(BluetoothDevice device) =>
 ///
 /// [key] is the vendor app's key, which is a credential for the user's own
 /// ring: it is kept in the keychain like ours and never leaves the phone.
-Future<String?> pairOuraRingWithKey(BluetoothDevice device, List<int> key) =>
-    pairOuraRingWithKeys(device, [key]);
+Future<String?> pairOuraRingWithKey(BluetoothDevice device, List<int> key,
+    {required WearableChange aroundChange}) =>
+    pairOuraRingWithKeys(device, [key], aroundChange: aroundChange);
 
 /// [pairOuraRingWithKey] for up to [kOuraMaxCandidateKeys] candidates: try each
 /// in the order given and keep the first the ring accepts. Null on success, or
@@ -1495,8 +1496,9 @@ Future<String?> pairOuraRingWithKey(BluetoothDevice device, List<int> key) =>
 /// five.
 Future<String?> pairOuraRingWithKeys(
   BluetoothDevice device,
-  List<List<int>> keys,
-) {
+  List<List<int>> keys, {
+  required WearableChange aroundChange,
+}) {
   final draft = <List<int>>[];
   final seen = <String>{};
   for (final k in keys) {
@@ -1511,7 +1513,7 @@ Future<String?> pairOuraRingWithKeys(
   if (draft.isEmpty) {
     return Future.value('No key to try.');
   }
-  return _pairOuraRing(device, existingKeys: draft);
+  return _pairOuraRing(device, aroundChange: aroundChange, existingKeys: draft);
 }
 
 /// What one candidate key's handshake came to.
@@ -1652,7 +1654,8 @@ Future<OuraPairAttempt> ouraPairHandshake(
 
 /// [pairOuraRingWithKey] for a key as the user typed or pasted it — the shape
 /// a pairing screen's text field hands over. See [parseOuraKey].
-Future<String?> pairOuraRingWithTypedKey(BluetoothDevice device, String raw) {
+Future<String?> pairOuraRingWithTypedKey(BluetoothDevice device, String raw,
+    {required WearableChange aroundChange}) {
   final draft = parseOuraKeys(raw);
   if (draft.isEmpty) {
     // Counts, never the characters. A key that fails to parse is refused before
@@ -1675,6 +1678,7 @@ Future<String?> pairOuraRingWithTypedKey(BluetoothDevice device, String raw) {
           "$kOuraMaxCandidateKeys-key limit not tried" : ""}');
   return _pairOuraRing(
     device,
+    aroundChange: aroundChange,
     existingKeys: draft.keys,
     skipped: draft.malformed,
     overflow: draft.overflow,
@@ -1689,6 +1693,7 @@ Future<String?> pairOuraRingWithTypedKey(BluetoothDevice device, String raw) {
 /// 2 keys matched" when they pasted 4 lines is being told something false.
 Future<String?> _pairOuraRing(
   BluetoothDevice device, {
+  required WearableChange aroundChange,
   required List<List<int>>? existingKeys,
   int skipped = 0,
   int overflow = 0,
@@ -1891,7 +1896,8 @@ Future<String?> _pairOuraRing(
               // been checked against a real ring (rule R6), so there is no
               // quality to rank yet. NULL is a refusal, not a default.
             );
-            await adoptPairedWearable(deviceId, kOura.id);
+            await LocalDb.adoptPairedWearable(deviceId, kOura.id,
+                aroundChange: aroundChange);
             paired = true;
             return null;
           } finally {

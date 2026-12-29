@@ -81,7 +81,7 @@ import '../../ble/session_link.dart' show SessionLink;
 import '../../ble/ultrahuman_link.dart' show UltrahumanLink;
 import '../../ble/band_status_l10n.dart' show localizedBandStatus;
 import '../../ble/ble_state.dart' show BandStatus, kMaxConcurrentSecondaryLinks;
-import '../../compute/inputs/canonical.dart' show columnFor, flagOnOrPrimary;
+import '../../compute/inputs/canonical.dart' show columnFor, flagOnOrPrimary, rederiveAroundWearableChange;
 import '../../data/db.dart' show LocalDb;
 import '../../data/step_calibration.dart';
 import '../../l10n/app_localizations.dart';
@@ -1338,7 +1338,8 @@ final List<({BandEntry entry, String blurb, Future<String?> Function(BluetoothDe
         'Oura app already uses and pair without a reset. Pairing with a new '
         'key replaces the Oura app\'s key, so that app stops working with the '
         'ring. Close the Oura app before pairing here.',
-    pick: pairOuraRing,
+    pick: (device) => pairOuraRing(device,
+        aroundChange: rederiveAroundWearableChange),
   ),
   (
     entry: kPolarPmd,
@@ -1408,7 +1409,8 @@ final List<({BandEntry entry, String blurb, Future<String?> Function(BluetoothDe
         'while pairing, tap it to confirm. Syncs its stored heart '
         'rate, steps and sleep. (Mi Band 4 needs the vendor pairing and is '
         'not supported.)',
-    pick: pairMiBand234,
+    pick: (device) => pairMiBand234(device,
+        aroundChange: rederiveAroundWearableChange),
   ),
   (
     entry: kHelioStrap,

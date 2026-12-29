@@ -66,7 +66,7 @@ import '../../ble/ios_ble_restore.dart';
 import '../../ble/helio_strap_link.dart' show pairHelioStrapWithTypedKey;
 import '../../ble/oura_link.dart' show pairOuraRingWithTypedKey;
 import '../../data/db.dart' show LocalDb;
-import '../../compute/inputs/canonical.dart' show heldByMainDevice;
+import '../../compute/inputs/canonical.dart' show heldByMainDevice, rederiveAroundWearableChange;
 import '../../l10n/app_localizations.dart';
 import '../onboarding/pairing.dart' show PairingScreen;
 import '../pairing/add_device_flow.dart';
@@ -415,6 +415,7 @@ class _PairSensorScreenState extends State<PairSensorScreen>
     final outcome = widget.debugPair != null
         ? await widget.debugPair!(device)
         : await HrsLink.pairNotifySensor(widget.entry, device,
+            aroundChange: rederiveAroundWearableChange,
             label: label, earlierBand: earlierBand);
     if (outcome.isBand == null || !mounted) return pairOutcomeText(l, outcome);
     final cand = (
@@ -463,6 +464,7 @@ class _PairSensorScreenState extends State<PairSensorScreen>
     }
     try {
       return await pairRegisteredEntry(entry, cand.device,
+          aroundChange: rederiveAroundWearableChange,
           label: cand.label,
           earlierBand: cand.alsoBand,
           confirmation: confirmation);
@@ -505,8 +507,12 @@ class _PairSensorScreenState extends State<PairSensorScreen>
           returnOnPair: true,
           onPicked: sensor.pick,
           onPickedWithKey: switch (band.id) {
-            final id when id == kOura.id => pairOuraRingWithTypedKey,
-            final id when id == kHelioStrap.id => pairHelioStrapWithTypedKey,
+            final id when id == kOura.id => (device, raw) =>
+                pairOuraRingWithTypedKey(device, raw,
+                    aroundChange: rederiveAroundWearableChange),
+            final id when id == kHelioStrap.id => (device, raw) =>
+                pairHelioStrapWithTypedKey(device, raw,
+                    aroundChange: rederiveAroundWearableChange),
             _ => null,
           },
         ),

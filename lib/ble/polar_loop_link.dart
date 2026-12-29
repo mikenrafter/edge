@@ -25,8 +25,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart' show PftpSex;
 
-import '../compute/inputs/canonical.dart'
-    show pairedRowOf, wearableEnabledCursor;
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import '../sync/file_log.dart';
@@ -63,7 +61,7 @@ class PolarLoopLink {
 
   /// The `device` row for the paired Loop, or null.
   static Future<Map<String, Object?>?> pairedLoopRow() =>
-      pairedRowOf(kPolarLoop.id);
+      LocalDb.pairedRowOf(kPolarLoop.id);
 
   /// Forget a paired Loop: tear down a live session if this is it, drop the
   /// `device` row. The device itself keeps its pairing; handing it back to its
@@ -113,7 +111,7 @@ class PolarLoopLink {
     if (row == null) return null;
     final id = row['id'] as String;
     return {
-      'flagOn': await LocalDb.getCursor(wearableEnabledCursor(kPolarLoop.id)) == '1',
+      'flagOn': await LocalDb.getCursor(LocalDb.wearableEnabledCursor(kPolarLoop.id)) == '1',
       'lastSyncAt': lastSyncAt?.toUtc().toIso8601String(),
       'lastSyncOutcome': lastSyncOutcome,
       'heard': lastSyncHeard,

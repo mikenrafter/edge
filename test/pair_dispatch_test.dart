@@ -8,6 +8,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart' show BluetoothDevice;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/adapters/_registry.dart' show kBleHrs, kOura;
 import 'package:openstrap_edge/ble/band_identity.dart' show PairOutcome;
+import 'package:openstrap_edge/compute/inputs/canonical.dart' show rederiveAroundWearableChange;
 import 'package:openstrap_edge/ui2/pairing/pair_dispatch.dart';
 
 void main() {
@@ -19,13 +20,14 @@ void main() {
     final outcome = await pairRegisteredEntry(
       kOura,
       device,
+      aroundChange: rederiveAroundWearableChange,
       pickFor: (e) => e.id == kOura.id
           ? (d) async {
               picked++;
               return null;
             }
           : null,
-      plain: (e, d, {label, earlierBand, confirmation}) async {
+      plain: (e, d, {required aroundChange, label, earlierBand, confirmation}) async {
         plainCalls++;
         return const PairOutcome.saved();
       },
@@ -41,8 +43,9 @@ void main() {
     final outcome = await pairRegisteredEntry(
       kOura,
       device,
+      aroundChange: rederiveAroundWearableChange,
       pickFor: (e) => (d) async => 'Wrong key',
-      plain: (e, d, {label, earlierBand, confirmation}) async =>
+      plain: (e, d, {required aroundChange, label, earlierBand, confirmation}) async =>
           const PairOutcome.saved(),
     );
     expect(outcome.saved, isFalse);
@@ -55,10 +58,12 @@ void main() {
     final outcome = await pairRegisteredEntry(
       kBleHrs,
       device,
+      aroundChange: rederiveAroundWearableChange,
       label: 'Strap',
       pickFor: (e) => null,
-      plain: (e, d, {label, earlierBand, confirmation}) async {
+      plain: (e, d, {required aroundChange, label, earlierBand, confirmation}) async {
         plainCalls++;
+        expect(aroundChange, rederiveAroundWearableChange);
         expect(e.id, kBleHrs.id);
         expect(label, 'Strap');
         return const PairOutcome.saved();

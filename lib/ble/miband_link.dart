@@ -39,7 +39,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'pairing_key_store.dart';
 
-import '../compute/inputs/canonical.dart' show adoptPairedWearable, pairedRowOf;
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import '../sync/paired_device.dart' show cleanDeviceLabel;
@@ -101,7 +100,7 @@ class MiBand234Link {
 
   /// The `device` row for the paired band, or null.
   static Future<Map<String, Object?>?> pairedRow() =>
-      pairedRowOf(kMiBand234.id);
+      LocalDb.pairedRowOf(kMiBand234.id);
 
   /// Every stored pairing key, for "delete everything", which removes the
   /// `device` rows [forgetBand] would need and so must drop the keys itself.
@@ -528,7 +527,8 @@ List<String> staleMiBandRowIds(
 /// commits; this function is the point of no return, not the warning.
 ///
 /// STILL HARDWARE-UNVERIFIED, like everything else on this path (R6).
-Future<String?> pairMiBand234(BluetoothDevice device) async {
+Future<String?> pairMiBand234(BluetoothDevice device,
+    {required WearableChange aroundChange}) async {
   final rnd = Random.secure();
   final key = List<int>.generate(16, (_) => rnd.nextInt(256));
   final reusedId =
@@ -690,7 +690,8 @@ Future<String?> pairMiBand234(BluetoothDevice device) async {
             // the default-off `wearable_enabled:miband234` flag), so there is
             // no quality to rank. NULL is a refusal, not a default.
           );
-          await adoptPairedWearable(deviceId, kMiBand234.id);
+          await LocalDb.adoptPairedWearable(deviceId, kMiBand234.id,
+              aroundChange: aroundChange);
           paired = true;
           // Any other Mi Band row: one an older pairing left behind, or the
           // band this one replaces (one Mi Band syncs at a time). Best effort:

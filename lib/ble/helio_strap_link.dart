@@ -20,7 +20,6 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import '../compute/inputs/canonical.dart' show adoptPairedWearable, pairedRowOf;
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import 'adapters/_registry.dart';
@@ -74,7 +73,7 @@ Future<bool> _awaitAdapterOn() async {
 /// would fork one physical strap into N identities with the earlier one's
 /// history orphaned under an id nothing reads.
 Future<String?> pairHelioStrapWithTypedKey(
-    BluetoothDevice device, String raw) async {
+    BluetoothDevice device, String raw, {required WearableChange aroundChange}) async {
   final hex = raw.trim().replaceFirst(RegExp('^0x', caseSensitive: false), '');
   if (hex.length != 32 || !RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(hex)) {
     return 'That is not a strap key: it must be exactly 32 hex characters.';
@@ -143,6 +142,7 @@ Future<String?> pairHelioStrapWithTypedKey(
         }
 
         return await persistHelioPairing(
+          aroundChange: aroundChange,
           remoteId: device.remoteId.str,
           hex: hex,
           resetGen: resetGen,
@@ -219,6 +219,7 @@ String? _anotherStrap(Map<String, Object?>? priorRow, String remoteId) =>
 /// gets [deviceId] (tests) or a fresh random id. The keychain's prior value
 /// is read here too, so a failed row write restores exactly what was there.
 Future<String?> persistHelioPairing({
+  required WearableChange aroundChange,
   String? deviceId,
   required String remoteId,
   required String hex,
@@ -226,6 +227,7 @@ Future<String?> persistHelioPairing({
   int? forgets,
 }) =>
     _pairingLock.run(() => _persistHeld(
+        aroundChange: aroundChange,
         deviceId: deviceId,
         remoteId: remoteId,
         hex: hex,
@@ -233,6 +235,7 @@ Future<String?> persistHelioPairing({
         forgets: forgets));
 
 Future<String?> _persistHeld({
+  required WearableChange aroundChange,
   required String? deviceId,
   required String remoteId,
   required String hex,
@@ -302,7 +305,8 @@ Future<String?> _persistHeld({
       remoteId: remoteId,
       label: kHelioStrap.label,
     );
-    await adoptPairedWearable(id, kHelioStrap.id);
+    await LocalDb.adoptPairedWearable(id, kHelioStrap.id,
+        aroundChange: aroundChange);
   } catch (e) {
     // The row never landed. Restore what the keychain held before this
     // attempt, unless a reset wiped it meanwhile: then it stays wiped.
@@ -347,7 +351,7 @@ class HelioStrapLink {
 
   /// The `device` row for the paired strap, or null.
   static Future<Map<String, Object?>?> pairedHelioStrapRow() =>
-      pairedRowOf(kHelioStrap.id);
+      LocalDb.pairedRowOf(kHelioStrap.id);
 
   /// Forget a paired strap: stop any live session, drop its `device` row.
   /// No stored pairing-key row to drop here — the auth key lives in secure

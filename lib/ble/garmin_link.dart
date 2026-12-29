@@ -30,7 +30,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import '../compute/inputs/canonical.dart' show pairedRowOf;
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import 'adapters/_registry.dart';
@@ -78,7 +77,7 @@ class GarminLink {
 
   /// The `device` row for the paired watch, or null.
   static Future<Map<String, Object?>?> pairedRow() =>
-      pairedRowOf(kGarmin.id);
+      LocalDb.pairedRowOf(kGarmin.id);
 
   /// Forget a paired watch: drop its `device` row. No key to drop — this
   /// family's session has no pairing-time credential this app installs.

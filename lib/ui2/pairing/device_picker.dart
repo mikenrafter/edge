@@ -49,7 +49,7 @@ import '../../ble/ble_state.dart'
 import '../../ble/hrs_link.dart';
 import '../../ble/helio_strap_link.dart' show pairHelioStrapWithTypedKey;
 import '../../ble/oura_link.dart' show pairOuraRingWithTypedKey;
-import '../../compute/inputs/canonical.dart' show heldByMainDevice;
+import '../../compute/inputs/canonical.dart' show heldByMainDevice, rederiveAroundWearableChange;
 import '../../data/db.dart' show LocalDb;
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
@@ -382,6 +382,7 @@ class _DevicePickerScreenState extends State<DevicePickerScreen>
     PairOutcome outcome;
     try {
       outcome = await pairRegisteredEntry(sensor.entry, cand.device,
+          aroundChange: rederiveAroundWearableChange,
           label: cand.label,
           earlierBand: cand.alsoBand,
           confirmation: confirmation);
@@ -461,8 +462,12 @@ class _DevicePickerScreenState extends State<DevicePickerScreen>
         // `pairOuraRingWithKey`. The strap has no keyless path at all, so
         // its typed-key function is the only way it pairs.
         onPickedWithKey: switch (sensor.entry.id) {
-          final id when id == kOura.id => pairOuraRingWithTypedKey,
-          final id when id == kHelioStrap.id => pairHelioStrapWithTypedKey,
+          final id when id == kOura.id => (device, raw) =>
+              pairOuraRingWithTypedKey(device, raw,
+                  aroundChange: rederiveAroundWearableChange),
+          final id when id == kHelioStrap.id => (device, raw) =>
+              pairHelioStrapWithTypedKey(device, raw,
+                  aroundChange: rederiveAroundWearableChange),
           _ => null,
         },
         ),

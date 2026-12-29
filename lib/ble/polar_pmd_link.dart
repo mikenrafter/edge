@@ -28,8 +28,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart' show polarPmdStopPpi;
 
-import '../compute/inputs/canonical.dart'
-    show pairedRowOf, wearableEnabled;
 import '../data/db.dart';
 import 'adapters/_registry.dart' show kPolarPmdControlChar;
 import 'adapters/gatt_link.dart';
@@ -73,7 +71,7 @@ class PolarPmdLink {
 
   /// The `device` row for the paired sensor, or null.
   static Future<Map<String, Object?>?> pairedSensorRow() =>
-      pairedRowOf(kPolarPmdAdapter.id);
+      LocalDb.pairedRowOf(kPolarPmdAdapter.id);
 
   Future<bool>? _arming;
 
@@ -150,7 +148,7 @@ class PolarPmdLink {
     final resetGen = ResetGate.generation;
     // Rule R6: a sensor whose flag is off is never armed, so nothing it
     // reads reaches a live trace, a workout's score or the day.
-    if (!await wearableEnabled(kPolarPmdAdapter.id)) return false;
+    if (!await LocalDb.wearableEnabled(kPolarPmdAdapter.id)) return false;
     final row = await pairedSensorRow();
     await afterRowReadForTest?.call();
     if (row == null) return false;

@@ -57,8 +57,6 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart'
     show polarPmdSupportsPpi;
 
-import '../compute/inputs/canonical.dart'
-    show adoptPairedWearable, pairedRowOf, wearableEnabled;
 import '../data/db.dart';
 import '../sync/file_log.dart';
 import '../sync/paired_device.dart' show cleanDeviceLabel, kBandSourceTier;
@@ -197,7 +195,7 @@ class HrsLink {
   /// into N identities. `remote_id` is the column that may change under the
   /// same row, and that is what this reads to connect.
   static Future<Map<String, Object?>?> pairedSensorRow() =>
-      pairedRowOf(kBleHrsAdapter.id);
+      LocalDb.pairedRowOf(kBleHrsAdapter.id);
 
   // ── pairing: scan ─────────────────────────────────────────────────────────
 
@@ -870,6 +868,7 @@ class HrsLink {
   static Future<PairOutcome> pairNotifySensor(
     BandEntry entry,
     BluetoothDevice device, {
+    required WearableChange aroundChange,
     String? label,
     String? tier,
     BandIdentity? earlierBand,
@@ -885,7 +884,7 @@ class HrsLink {
           'That sensor did not answer. It may have gone back to sleep, or it '
           'may already be connected to another phone or app.');
     }
-    final io = _DevicePairingIo(entry, device);
+    final io = _DevicePairingIo(entry, device, aroundChange: aroundChange);
     try {
       final outcome = await pairNotifyDevice(
         entry: entry,
@@ -1165,7 +1164,7 @@ class HrsLink {
     final resetGen = ResetGate.generation;
     // Rule R6: a sensor whose flag is off is never armed, so nothing it
     // reads reaches a live trace, a workout's score or the day.
-    if (!await wearableEnabled(kBleHrsAdapter.id)) return false;
+    if (!await LocalDb.wearableEnabled(kBleHrsAdapter.id)) return false;
     final row = await pairedSensorRow();
     await afterRowReadForTest?.call();
     if (row == null) return false;
@@ -1480,7 +1479,8 @@ class HrsLink {
 /// [PairingIo] over a connected [BluetoothDevice] and [LocalDb]. Holds the GATT
 /// link discovery builds so the PMD read and the bond write reuse it.
 class _DevicePairingIo implements PairingIo {
-  _DevicePairingIo(this.entry, this.device);
+  _DevicePairingIo(this.entry, this.device, {required this.aroundChange});
+  final WearableChange aroundChange;
   final BandEntry entry;
   final BluetoothDevice device;
   GattBandLink? _link;
@@ -1527,7 +1527,8 @@ class _DevicePairingIo implements PairingIo {
       label: d.label,
       tier: d.tier,
     );
-    await adoptPairedWearable(d.id, d.adapterId);
+    await LocalDb.adoptPairedWearable(d.id, d.adapterId,
+        aroundChange: aroundChange);
   }
 
   void close() => _link?.close();
