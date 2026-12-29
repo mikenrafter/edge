@@ -1,14 +1,14 @@
 part of 'app_state.dart';
 
-/// Owns workout writes and the set of settled windows for one repository.
-/// Confirmation supplies its transaction and retiming supplies the Health lock.
+/// Owns activity writes, their external effects and the settled workout
+/// windows for one repository. The repository supplies confirmation transactions.
 final class _ManualActivityCommands implements ManualActivityCommands {
   _ManualActivityCommands(this.data);
 
   final ManualSessionData data;
 
   @override
-  Future<String> confirmWorkout({
+  Future<void> confirmWorkout({
     required int startTs,
     required int endTs,
     required String suggestionId,
@@ -25,7 +25,54 @@ final class _ManualActivityCommands implements ManualActivityCommands {
       sessionId: id,
       confirm: confirm,
     );
-    return id;
+    // The row is committed. Confirmation must not wait on a queued Health write.
+    unawaited(HealthExporter.exportWorkoutId(id));
+  }
+
+  @override
+  Future<void> confirmNap({
+    required int startTs,
+    required int endTs,
+    required Future<void> Function() confirm,
+  }) => HealthExporter.confirmNap(
+    startTs: startTs,
+    endTs: endTs,
+    confirm: confirm,
+  );
+
+  @override
+  Future<void> deleteWorkout(String id) async {
+    // Tombstone first: a failed delete then only leaves a row the importer
+    // already skips, while the other order's failure brings it back.
+    if (id.startsWith(WhoopImporter.workoutIdPrefix)) {
+      await WhoopImporter.rememberDeletedWorkout(
+        id,
+        startTs: ((await LocalDb.session(id))?['start_ts'] as num?)?.toInt(),
+      );
+    }
+    await LocalDb.deleteSession(id);
+  }
+
+  @override
+  Future<void> setWorkoutPrivate(String id, bool private) async {
+    await LocalDb.setSessionPrivate(id, private);
+    // The workout was already exported when it stopped, before this flag
+    // landed. Re-export: a private row clears its window and writes nothing.
+    unawaited(HealthExporter.exportWorkoutId(id));
+  }
+
+  @override
+  Future<Map<String, dynamic>> endWorkout(String workoutId) async {
+    // Coach calls can bypass AppState.stopWorkout. Only a live-to-done
+    // transition needs an export. A repeated stop must leave the window alone.
+    final ended = await LocalDb.endLiveSession(
+      workoutId,
+      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    );
+    if (ended > 0) {
+      unawaited(HealthExporter.exportWorkoutId(workoutId));
+    }
+    return {'workout_id': workoutId};
   }
 
   @override
@@ -81,7 +128,6 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     String id, {
     required int startTs,
     required int endTs,
-    required RetimeWorkout retime,
   }) async {
     final existing = await LocalDb.session(id);
     if (existing == null) {
@@ -159,7 +205,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     final oldStart = (existing['start_ts'] as num?)?.toInt();
     final oldEnd = (existing['end_ts'] as num?)?.toInt();
     if (oldStart != null && oldEnd != null) {
-      return retime(oldStart, oldEnd, write);
+      return HealthExporter.retimeWorkout(oldStart, oldEnd, write);
     }
     return write();
   }

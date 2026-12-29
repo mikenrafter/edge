@@ -680,6 +680,22 @@ class HealthExporter {
     }
   }
 
+  /// Hold the nap lock so a day export cannot read the pre-confirmation row.
+  /// A queued edit or removal wins when the exporter rechecks the row.
+  /// Confirmation errors propagate. The platform write never blocks review.
+  static Future<void> confirmNap({
+    required int startTs,
+    required int endTs,
+    required Future<void> Function() confirm,
+  }) async {
+    await HealthNapExporter.shared.synchronized(confirm);
+    unawaited(HealthNapExporter.exportConfirmedNap(
+      dayId: dayLabelOf(DateTime.fromMillisecondsSinceEpoch(startTs * 1000)),
+      startTs: startTs,
+      endTs: endTs,
+    ));
+  }
+
   /// [deleteWorkoutWindow] then [write], under ONE hold of the workout lock.
   /// Releasing the lock between the two let a queued [exportWorkoutId] read the
   /// still-old row and write the old sample back after the delete, where

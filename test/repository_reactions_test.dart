@@ -94,7 +94,9 @@ void main() {
     final release = Completer<void>();
     final hold = HealthExporter.shared.debugRunLocked(() => release.future);
     try {
-      await repo.confirmActivity(suggestion).timeout(const Duration(seconds: 5));
+      await repo
+          .confirmActivity(suggestion)
+          .timeout(const Duration(seconds: 5));
       expect((await LocalDb.session(id))!['end_ts'], end);
       expect(refreshes, 1);
       expect(calls, isEmpty);
@@ -199,26 +201,31 @@ void main() {
     expect(refreshes, 1);
   });
 
-  test('retime_refusal_keeps_old_sample_and_write_failure_releases_lock', () async {
-    await repo.logManualWorkout(startTs: start, endTs: end, type: 'run');
-    final id = 'manual:$start';
-    final row = await LocalDb.session(id);
-    await edSession(id: 'other', start: end + 60, end: end + 600);
-    await expectLater(
-      repo.setWorkoutWindow(id, startTs: start, endTs: end + 300),
-      throwsA(isA<ManualWindowException>()),
-    );
-    expect(calls, isEmpty);
-    await reject('INSERT ON sessions');
-    await rejected(repo.setWorkoutWindow(id, startTs: start, endTs: end - 60));
-    expect(await LocalDb.session(id), row);
-    // A local rollback does not put back the old platform sample.
-    expect(calls, [deletion(start, end)]);
-    await allow();
-    expect(await HealthExporter.exportWorkoutId(id), isTrue);
-    expect(calls, [deletion(start, end), deletion(start, end), 'write']);
-    expect(refreshes, 0);
-  });
+  test(
+    'retime_refusal_keeps_old_sample_and_write_failure_releases_lock',
+    () async {
+      await repo.logManualWorkout(startTs: start, endTs: end, type: 'run');
+      final id = 'manual:$start';
+      final row = await LocalDb.session(id);
+      await edSession(id: 'other', start: end + 60, end: end + 600);
+      await expectLater(
+        repo.setWorkoutWindow(id, startTs: start, endTs: end + 300),
+        throwsA(isA<ManualWindowException>()),
+      );
+      expect(calls, isEmpty);
+      await reject('INSERT ON sessions');
+      await rejected(
+        repo.setWorkoutWindow(id, startTs: start, endTs: end - 60),
+      );
+      expect(await LocalDb.session(id), row);
+      // A local rollback does not put back the old platform sample.
+      expect(calls, [deletion(start, end)]);
+      await allow();
+      expect(await HealthExporter.exportWorkoutId(id), isTrue);
+      expect(calls, [deletion(start, end), deletion(start, end), 'write']);
+      expect(refreshes, 0);
+    },
+  );
 
   test('deleted_whoop_workout_stays_suppressed', () async {
     final at = DateTime.utc(2024, 3, 12, 9).millisecondsSinceEpoch ~/ 1000;
@@ -226,7 +233,9 @@ void main() {
     await edSession(id: id, start: at, end: at + 3600);
     final row = await LocalDb.session(id);
     // A malformed preference makes the importer refuse to read its list.
-    SharedPreferences.setMockInitialValues({'whoop_import_deleted_workouts': 7});
+    SharedPreferences.setMockInitialValues({
+      'whoop_import_deleted_workouts': 7,
+    });
     await expectLater(repo.deleteWorkout(id), throwsA(isA<TypeError>()));
     expect(await LocalDb.session(id), row);
     await edSession(id: 'ordinary');

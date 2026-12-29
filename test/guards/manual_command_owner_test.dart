@@ -56,7 +56,7 @@ void main() {
     );
     expect(
       _method(repo, 'setWorkoutWindow'),
-      '=>_commands.setWorkoutWindow(id,startTs:startTs,endTs:endTs,retime:HealthExporter.retimeWorkout);',
+      '=>_commands.setWorkoutWindow(id,startTs:startTs,endTs:endTs);',
     );
     expect(
       _method(repo, 'confirmActivity'),
@@ -81,7 +81,7 @@ void main() {
       retime,
       matches(
         RegExp(
-          r'validateManualWindow\(.+throwManualWindowException\(invalid\);.+returnretime\(oldStart,oldEnd,write\);',
+          r'validateManualWindow\(.+throwManualWindowException\(invalid\);.+returnHealthExporter\.retimeWorkout\(oldStart,oldEnd,write\);',
         ),
       ),
     );

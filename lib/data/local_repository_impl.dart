@@ -43,9 +43,6 @@ import 'db.dart';
 import 'json_fallback.dart' show crossdayInputFirstDateOf;
 import 'activity_store.dart';
 import '../models/activity_suggestion.dart';
-import '../health/health_export.dart';
-import '../health/health_nap_export.dart';
-import '../import/whoop_import.dart' show WhoopImporter;
 import 'journal_fields.dart';
 import '../band/core/device_catalogue.dart' show deviceLabel;
 import 'local_repository.dart';
@@ -139,7 +136,7 @@ class LocalRepositoryImpl extends LocalRepository {
     final start = startTs ?? suggestion.startTs;
     final end = endTs ?? suggestion.endTs;
     if (suggestion.kind == ActivityKind.workout) {
-      final id = await _commands.confirmWorkout(
+      await _commands.confirmWorkout(
         startTs: start,
         endTs: end,
         suggestionId: suggestion.id,
@@ -153,28 +150,16 @@ class LocalRepositoryImpl extends LocalRepository {
           mergeWith: mergeWith,
         ),
       );
-      // Best-effort and never throws; the session row is committed above. Not
-      // awaited: on iOS it queues behind any HealthKit write already holding
-      // the workout lock, and the confirm must not wait on that (#1173).
-      unawaited(HealthExporter.exportWorkoutId(id));
     } else {
-      // The DB write stays inside the nap Health lock: a concurrently running
-      // per-day export must not read the pre-confirm state.
-      await HealthNapExporter.shared.synchronized(() async {
-        await ActivityStore(await LocalDb.instance).confirm(suggestion,
-          startTs: start, endTs: end,
-          edited: start != suggestion.startTs || end != suggestion.endTs);
-      });
-      // A nap the user just confirmed goes to Apple Health right away (iOS),
-      // but the confirm does not wait for the HealthKit write (#1174 review).
-      // exportNap takes the same lock and re-reads the row, its end and the
-      // main-sleep overlap at write time, so a removal or edit that lands
-      // first wins; a failed write is queued for the per-day pass to retry.
-      unawaited(HealthNapExporter.exportConfirmedNap(
-        dayId: dayLabelOf(DateTime.fromMillisecondsSinceEpoch(start * 1000)),
+      await _commands.confirmNap(
         startTs: start,
         endTs: end,
-      ));
+        confirm: () async {
+          await ActivityStore(await LocalDb.instance).confirm(suggestion,
+            startTs: start, endTs: end,
+            edited: start != suggestion.startTs || end != suggestion.endTs);
+        },
+      );
     }
     _activitiesChangedInBackground();
   }
@@ -3222,23 +3207,11 @@ class LocalRepositoryImpl extends LocalRepository {
   int? _profileAge() => (getProfileMap()?['age'] as num?)?.round();
 
   @override
-  Future<void> deleteWorkout(String id) async {
-    // Tombstone first: a failed delete then only leaves a row the importer
-    // already skips, while the other order's failure brings it back.
-    if (id.startsWith(WhoopImporter.workoutIdPrefix)) {
-      await WhoopImporter.rememberDeletedWorkout(id,
-          startTs: ((await LocalDb.session(id))?['start_ts'] as num?)?.toInt());
-    }
-    await LocalDb.deleteSession(id);
-  }
+  Future<void> deleteWorkout(String id) => _commands.deleteWorkout(id);
 
   @override
-  Future<void> setWorkoutPrivate(String id, bool private) async {
-    await LocalDb.setSessionPrivate(id, private);
-    // The workout was already exported when it stopped, before this flag
-    // landed. Re-export: a private row clears its window and writes nothing.
-    unawaited(HealthExporter.exportWorkoutId(id));
-  }
+  Future<void> setWorkoutPrivate(String id, bool private) =>
+      _commands.setWorkoutPrivate(id, private);
 
   @override
   Future<Map<String, dynamic>> startWorkout(
@@ -3260,24 +3233,8 @@ class LocalRepositoryImpl extends LocalRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> endWorkout(String workoutId) async {
-    // Mark done + stamp end_ts; final stats (calories/strain/etc) are written by
-    // app_state.stopWorkout from the LiveWorkoutState (it has the live tallies).
-    // Only a LIVE row is ended: a stale or repeated id (the coach tool, the
-    // gesture path after stopWorkout) must not stretch a finished workout to
-    // now.
-    final ended = await LocalDb.endLiveSession(
-        workoutId, DateTime.now().millisecondsSinceEpoch ~/ 1000);
-    if (ended > 0) {
-      // This is the choke point the AI coach's `end_workout` tool reaches
-      // directly (bypassing AppState.stopWorkout, the only other place this
-      // used to happen) — without it a coach-ended workout never reached
-      // Apple Health / Health Connect (edge#277). Idempotent + best-effort;
-      // exportWorkoutId re-reads the row and no-ops if sync is off.
-      unawaited(HealthExporter.exportWorkoutId(workoutId));
-    }
-    return {'workout_id': workoutId};
-  }
+  Future<Map<String, dynamic>> endWorkout(String workoutId) =>
+      _commands.endWorkout(workoutId);
 
   @override
   Future<List<SessionSpan>> savedSessionSpans() async {
@@ -3321,7 +3278,6 @@ class LocalRepositoryImpl extends LocalRepository {
     id,
     startTs: startTs,
     endTs: endTs,
-    retime: HealthExporter.retimeWorkout,
   );
 
   @override
@@ -4602,13 +4558,6 @@ class LocalRepositoryImpl extends LocalRepository {
 /// in the same transaction as the session row.
 typedef ConfirmWorkout = Future<bool> Function(Map<String, dynamic> row);
 
-/// The Health delete and the local write must share a single lock hold.
-typedef RetimeWorkout = Future<Map<String, dynamic>> Function(
-  int oldStart,
-  int oldEnd,
-  Future<Map<String, dynamic>> Function() write,
-);
-
 /// The detail reader can reuse the exact rows that produced this score.
 /// Null rows mean the window changed, was unavailable or could not be read.
 typedef SessionRescore = ({
@@ -4633,10 +4582,21 @@ abstract interface class ManualActivityCommands {
     String id, {
     required int startTs,
     required int endTs,
-    required RetimeWorkout retime,
   });
 
-  Future<String> confirmWorkout({
+  Future<void> deleteWorkout(String id);
+
+  Future<void> setWorkoutPrivate(String id, bool private);
+
+  Future<Map<String, dynamic>> endWorkout(String workoutId);
+
+  Future<void> confirmNap({
+    required int startTs,
+    required int endTs,
+    required Future<void> Function() confirm,
+  });
+
+  Future<void> confirmWorkout({
     required int startTs,
     required int endTs,
     required String suggestionId,
