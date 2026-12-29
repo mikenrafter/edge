@@ -107,8 +107,8 @@ ana.HeartRateZoneSet? trainingZones({
 /// consults it there) but every caller of [trainingZones] still rounds it
 /// for display, so it cannot be `double.infinity` — `.round()` on that
 /// throws. [kHrHardCeilBpm] (no human sustains a heart rate above it) is the
-/// same hard ceiling already used to bound implausible samples elsewhere in
-/// this file, so it is not a new number being invented here.
+/// same hard ceiling already used to bound implausible samples in
+/// `days/core/hr_max.dart`.
 ana.HeartRateZoneSet _manualZones(List<int> lowerBpm) {
   final z5Upper = math.max(
     lowerBpm[4] + 1,
