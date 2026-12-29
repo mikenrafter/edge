@@ -32,8 +32,17 @@ const mainLeaves = {
   'lib/platform/vitals_only.dart',
   // U37 portable leaves: scope.md:202/315 and the approved placement decision.
   'lib/data/transfer_types.dart',
+  'lib/data/transfer_container.dart',
   'lib/data/csv_parser.dart',
   'lib/platform/coach_defaults.dart',
+};
+// Owner U37-TRANSFER-ADMISSION: "Allow listed data files"; scope.md:202/315.
+// These collaborators are private imports of this adapter, never public exports.
+const mainLeafImports = {
+  'lib/data/transfer_container.dart': {
+    'lib/data/disk_space.dart',
+    'lib/data/storage_operation.dart',
+  },
 };
 const mainOwnerUsers = {'lib/app_owners.dart': 'D0', 'lib/main.dart': 'D0'};
 const assembly = 'lib/app_owners.dart';
@@ -358,7 +367,9 @@ class BorderEngine {
       if (direct &&
           mainLeaves.contains(origin.path) &&
           target.local &&
-          !mainLeaves.contains(edge.to)) {
+          !mainLeaves.contains(edge.to) &&
+          !(edge.kind == 'import' &&
+              (mainLeafImports[origin.path]?.contains(edge.to) ?? false))) {
         fail('signed leaf reaches app');
       }
       if (direct && coreMain.contains(origin.path) && target.local) {
