@@ -20,7 +20,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
-import '../compute/staging_provenance.dart';
+import '../days/core/staging_provenance.dart';
 import '../store/core/sampling.dart';
 import '../compute/derivation_engine.dart' hide kAlgoVersion;
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
@@ -32,7 +32,7 @@ import '../compute/manual_session.dart'
     show buildManualSessionRow, computeManualSessionStats, manualSessionId,
         reconcileSessionScore, supersededSuggestionIds;
 import '../days/core/manual_window.dart';
-import '../compute/onehz_pipeline.dart'
+import '../days/core/absence_notes.dart'
     show kUnknownAbsenceNote, needInputNote, skinTempAbsentNote;
 import '../compute/profile.dart';
 import '../compute/quiet_level.dart';
