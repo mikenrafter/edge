@@ -25,7 +25,12 @@ void main() {
           "import '../../import/import_container.dart'; Transfer value()=>Transfer();",
       'import/import_container.dart': "export '../data/transfer_container.dart';",
       'data/transfer_container.dart': 'class Transfer {}',
-    }, false);
+    }, false, baseline: {
+      // This first hop already exists at the immutable pin; only the leaf hop is new.
+      'edges': {
+        'lib/ui2/onboarding/welcome.dart': ['lib/import/import_container.dart'],
+      },
+    });
   });
 
   // why: only the adapter may import the two storage collaborators.
