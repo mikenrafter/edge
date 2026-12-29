@@ -96,7 +96,9 @@ _ldbInspectRestore(String path) async {
   try {
     final refusal = await judgeDatabase(src);
     if (refusal != null) throw StoreRefused(refusal);
-    algorithms = await LocalDb._objectType(src, 'build_line') == 'table' ? const [] : kMainNumbers.algo;
+    algorithms = await LocalDb._objectType(src, 'build_line') == 'table'
+        ? const []
+        : kMainNumbers.algo;
     hasSettings = await LocalDb._objectType(src, 'backup_prefs') == 'table';
     final hasLegacySchedule =
         await LocalDb._objectType(src, 'alarm_schedule') == 'table' &&
@@ -278,3 +280,40 @@ Map<String, (List<String>, String?)> _ldbRestoreEditedKeys() => const {
   'sessions': (['id'], null),
   'strength_set': (['session_id'], null),
 };
+
+// A day has many versioned bundles but only one set of trend values. Once
+// the bundles have merged, keep local trends if the backup lost on version
+// or calculation time. Read only keys and timestamps, never bundle payloads.
+Future<Set<String>> _ldbKeepLocalSeries(Database db, Database src, Map<int, int> mapping) async {
+  final best = <String, (int, int)>{};
+  for (final row in await src.query(
+    'day_result',
+    columns: ['day_id', 'algo_version', 'computed_at'],
+  )) {
+    final id = row['day_id'] as String;
+    final value = row['algo_version'] as int;
+    final version = mapping[value] ?? value;
+    final time = row['computed_at'] as int;
+    final old = best[id];
+    if (old == null || version > old.$1 || (version == old.$1 && time > old.$2)) {
+      best[id] = (version, time);
+    }
+  }
+  if (best.isEmpty) return {};
+  final keep = <String>{};
+  final rows = await db.rawQuery(
+    'SELECT r.day_id, r.algo_version, r.computed_at, m.v '
+    'FROM day_result r LEFT JOIN (${LocalDb._servedVersions}) m ON m.day_id = r.day_id',
+  );
+  for (final row in rows) {
+    final id = row['day_id'] as String;
+    final incoming = best[id];
+    if (incoming == null) continue;
+    final served = row['v'] as int?;
+    if ((served != null && served > incoming.$1) ||
+        (row['algo_version'] == incoming.$1 && (row['computed_at'] as int) > incoming.$2)) {
+      keep.add(id);
+    }
+  }
+  return keep;
+}

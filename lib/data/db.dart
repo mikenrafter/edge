@@ -12438,6 +12438,9 @@ class LocalDb {
     await deleteComputeFreshness(kNapReviewQueueKey);
     final src = await openDatabase(path, readOnly: true);
     final tables = _ldbRestoreTables();
+    final mapping = {for (final pair in algorithms) pair.main: pair.ours};
+    bool mapsVersion(String t) =>
+        mapping.isNotEmpty && (t == 'day_result' || t == 'metric_series_version');
     const bulkTables = {
       'decoded_onehz',
       'decoded_rr',
@@ -12498,6 +12501,7 @@ class LocalDb {
     // get the same protection, or trends and the rolling baselines would be
     // rebuilt from the other export's numbers while day detail serves ours.
     final finalizedDays = <String>{};
+    var staleSeries = const <String>{};
     // A LOCAL race wins over an OLDER snapshot, but a NEWER backup must be
     // able to advance it (e.g. the final boundaries recorded on another
     // phone). `discarded` is an explicit local decision and always wins.
@@ -12761,6 +12765,13 @@ class LocalDb {
           expressions[column] = sourceColumn(column);
         }
       }
+      // Remap the source expression once. Identity checks, change counts
+      // and the insert must all see the same version, even on replay.
+      if (mapsVersion(t) && expressions.containsKey('algo_version')) {
+        final version = expressions['algo_version']!;
+        final cases = mapping.entries.map((e) => 'WHEN ${e.key} THEN ${e.value}').join(' ');
+        expressions['algo_version'] = 'CASE $version $cases ELSE $version END';
+      }
       if (t == 'decoded_onehz') {
         if (destColumns.contains('on_wrist')) expressions['on_wrist'] = 'NULL';
         if (destColumns.contains('hr_valid')) expressions['hr_valid'] = 'NULL';
@@ -12800,9 +12811,13 @@ class LocalDb {
       if (t == 'day_result') {
         // The oracle compares interpolated strings, before destination
         // affinity can coerce a foreign TEXT version such as '0100' to 100.
+        final newer = !tolerant && expressions.containsKey('computed_at')
+            ? ' OR p.computed_at > ${sourceColumn('computed_at')}'
+            : '';
         filters.add('NOT EXISTS (SELECT 1 FROM temp._restore_protected_day_results p '
-            'WHERE CAST(p.day_id AS TEXT) = CAST(${sourceColumn('day_id')} AS TEXT) AND '
-            'CAST(p.algo_version AS TEXT) = CAST(${sourceColumn('algo_version')} AS TEXT))');
+            'WHERE p.day_id = CAST(${sourceColumn('day_id')} AS TEXT) AND '
+            'p.algo_version = CAST(${expressions['algo_version']} AS TEXT) '
+            'AND (p.finalized = 1$newer))');
       }
       if (t == 'metric_series' ||
           t == 'metric_series_version' ||
@@ -12917,8 +12932,11 @@ class LocalDb {
                   'DROP TABLE IF EXISTS temp._restore_protected_day_results');
               await txn.execute(
                   'CREATE TEMP TABLE _restore_protected_day_results AS '
-                  'SELECT day_id, algo_version FROM main.day_result '
-                  'WHERE finalized = 1');
+                  'SELECT CAST(day_id AS TEXT) AS day_id, '
+                  'CAST(algo_version AS TEXT) AS algo_version, finalized, computed_at '
+                  'FROM main.day_result');
+              await txn.execute('CREATE INDEX temp._restore_day_key '
+                  'ON _restore_protected_day_results(day_id, algo_version)');
             }
             if (t == 'day_result') {
               final days = await txn.rawQuery(
@@ -13084,6 +13102,16 @@ class LocalDb {
           // first, so a still-stuck attach fails THIS table's turn instead of
           // its `src` reads running exposed to the lock.
           await detachImp();
+          if (t == 'metric_series' && !tolerant && importedDays != null) {
+            staleSeries = await _ldbKeepLocalSeries(db, src, mapping);
+            if (bulkAvailable && staleSeries.isNotEmpty) {
+              final batch = db.batch();
+              for (final day in staleSeries) {
+                batch.rawInsert('INSERT INTO temp._restore_finalized_days VALUES (?)', [day]);
+              }
+              await batch.commit(noResult: true);
+            }
+          }
           if (await mergeBulkTable(t)) continue;
           // The bulk copy can decline after it attached, and its own detach
           // may have failed: retry before the per-row reader touches `src`.
@@ -13150,21 +13178,18 @@ class LocalDb {
               (await src.query('sqlite_master', columns: ['name'],
                 where: "type = 'table' AND name = 'activity_suggestions'"))
                   .isNotEmpty;
-          // FINALIZED-DAY PROTECTION: a local day_result row with finalized=1 is
-          // LOCKED (this device's own fully-derived history — the long-term
-          // system of record). A foreign export merged with REPLACE must never
-          // clobber it on a (day_id, algo_version) collision; non-finalized rows
-          // keep the plain REPLACE behavior (the import may well be fresher).
-          var protectedKeys = const <String>{};
+          // Snapshot the same keys as the attached copy before any
+          // replacements. A frozen key is protected regardless of age.
+          final protectedKeys = <String, (bool, int)>{};
           if (t == 'day_result') {
-            final fin = await db.query(
+            final local = await db.query(
               'day_result',
-              columns: ['day_id', 'algo_version'],
-              where: 'finalized = 1',
+              columns: ['day_id', 'algo_version', 'finalized', 'computed_at'],
             );
-            protectedKeys = {
-              for (final r in fin) '${r['day_id']}|${r['algo_version']}',
-            };
+            for (final r in local) {
+              protectedKeys['${r['day_id']}|${r['algo_version']}'] =
+                  (r['finalized'] == 1, r['computed_at'] as int);
+            }
           }
           // v63 dropped skinTempRaw coverage built from skin_temp_raw (u16@68).
           // A backup from before decoded_onehz had skin_temp_cand carries
@@ -13349,6 +13374,9 @@ class LocalDb {
                     if (cols.contains(e.key)) e.key: e.value,
                 };
                 if (row.isEmpty) continue;
+                if (mapsVersion(t) && row.containsKey('algo_version')) {
+                  row['algo_version'] = mapping[row['algo_version']] ?? row['algo_version'];
+                }
                 // An external backup's estimate may predate the running-pace
                 // guard and cannot be told apart (see
                 // clearPreGuardVo2maxEstimates); a rebuild of this phone's own
@@ -13643,17 +13671,18 @@ class LocalDb {
                   continue;
                 }
                 if (t == 'day_result') {
-                  if (protectedKeys.contains(
-                    '${row['day_id']}|${row['algo_version']}',
-                  )) {
-                    continue; // locally finalized — never overwritten by import
+                  final local = protectedKeys['${row['day_id']}|${row['algo_version']}'];
+                  if (local != null &&
+                      (local.$1 || (!tolerant && local.$2 > (row['computed_at'] as int)))) {
+                    continue;
                   }
                   importedDays?.add('${row['day_id']}');
                 }
                 if ((t == 'metric_series' ||
                         t == 'metric_series_version' ||
                         t == 'metric_method') &&
-                    finalizedDays.contains('${row['date']}')) {
+                    (finalizedDays.contains('${row['date']}') ||
+                        staleSeries.contains('${row['date']}'))) {
                   continue;
                 }
                 if (t == 'live_coverage') {
