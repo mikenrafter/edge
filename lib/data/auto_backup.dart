@@ -371,6 +371,7 @@ Future<BackupOutcome> runBackup({
 }
 
 Future<BackupOutcome> _runBackup({
+  StorageRingWindow Function()? ringWindow,
   DateTime? now,
   // Test seam. A failing export is otherwise unreachable from a test, which
   // left the queue-recovery case unverifiable.
@@ -378,7 +379,8 @@ Future<BackupOutcome> _runBackup({
   BackupStorage? storage,
   SoundFiles? sounds,
 }) async {
-  if (ResetGate.active) return const BackupOutcome(skipped: true);
+  bool pause() => ringWindow?.call().shouldYield ?? false;
+  if (ResetGate.active || pause()) return const BackupOutcome(skipped: true);
   final when = now ?? DateTime.now();
   try {
     final destination = storage ?? await _storage();
@@ -386,7 +388,9 @@ Future<BackupOutcome> _runBackup({
     // not a file copy of a database that may be mid-write.
     // Destination FIRST. Exporting before checking meant a failure here left a
     // full copy of the database sitting in temp, once per attempt.
+    if (pause()) return const BackupOutcome(skipped: true);
     final name = _uniqueName(await destination.list(), when);
+    if (pause()) return const BackupOutcome(skipped: true);
     if (name == null) {
       return const BackupOutcome(
         error: 'no free backup filename for this second',
@@ -403,14 +407,15 @@ Future<BackupOutcome> _runBackup({
     BackupFile? staging;
     late BackupFile published;
     try {
+      if (pause()) return const BackupOutcome(skipped: true);
       staging = await destination.write(tmp, '$name$kBackupStagingSuffix');
+      if (pause()) return const BackupOutcome(skipped: true);
       published = await destination.rename(staging, name);
-    } catch (_) {
+      staging = null;
+    } finally {
       try {
         if (staging != null) await destination.delete(staging);
       } catch (_) {}
-      rethrow;
-    } finally {
       try {
         if (await tmp.exists()) await tmp.delete();
       } catch (_) {}
@@ -423,6 +428,7 @@ Future<BackupOutcome> _runBackup({
       destination,
       keep: kBackupsKept,
       current: published.name,
+      pause: pause,
     );
     // A document URI means nothing to a person; show the folder they chose.
     return BackupOutcome(
@@ -466,8 +472,12 @@ Future<void> _pruneStorage(
   BackupStorage storage, {
   required int keep,
   required String current,
+  required bool Function() pause,
 }) async {
   try {
+    // Publication is durable. Skip remaining retention work without losing
+    // the successful run stamp. The next backup resumes with a fresh listing.
+    if (pause()) return;
     final entries = await storage.list();
     final backups =
         entries
@@ -478,9 +488,11 @@ Future<void> _pruneStorage(
     // Reserve a slot for the current backup only if it is actually listed.
     final reserve = entries.any((f) => f.name == current) ? 1 : 0;
     for (final file in backups.skip(keep - reserve)) {
+      if (pause()) return;
       await storage.delete(file);
     }
     for (final file in entries.where((f) => _isOurStagingFile(f.name))) {
+      if (pause()) return;
       await storage.delete(file);
     }
   } catch (_) {
@@ -545,6 +557,7 @@ DateTime? _lastAutoFailure;
 /// Returns a skipped outcome when nothing was due, so the caller can tell
 /// "not yet" from "it broke".
 Future<BackupOutcome> runBackupIfDue({
+  StorageRingWindow Function()? ringWindow,
   required BackupCadence Function() cadence,
   required DateTime? Function() lastRun,
   required Future<void> Function(DateTime) markRun,
@@ -574,6 +587,7 @@ Future<BackupOutcome> runBackupIfDue({
         return const BackupOutcome(skipped: true);
       }
       final outcome = await _runBackup(
+        ringWindow: ringWindow,
         now: when,
         exportSnapshot: exportSnapshot,
         storage: storage,

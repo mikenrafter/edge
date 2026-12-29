@@ -44,3 +44,31 @@ Future<T> tryStorageOperation<T>(T busy, Future<T> Function() action) {
   if (_pending > 0 && !_ownsStorage) return Future<T>.value(busy);
   return withStorageOperation(action);
 }
+
+/// A synchronous snapshot of alarm facts. Never wait on storage to get it.
+/// A strictly future schedule cannot tell us when a ring has ended.
+final class StorageRingWindow {
+  const StorageRingWindow({this.untilRing, this.ringing});
+
+  final Duration? untilRing;
+  final bool? ringing;
+
+  bool _within(Duration lead) {
+    final remaining = untilRing;
+    return ringing == true ||
+        (remaining != null && !remaining.isNegative && remaining <= lead);
+  }
+
+  bool get shouldYield => _within(const Duration(minutes: 2));
+  bool get shouldRefuse => _within(const Duration(minutes: 15));
+
+  void checkStart() {
+    if (shouldRefuse) throw StorageRingRefusal();
+  }
+}
+
+final class StorageRingRefusal extends StateError {
+  StorageRingRefusal()
+      : super('An alarm is ringing or due within 15 minutes. '
+            'Try again after the alarm ends.');
+}

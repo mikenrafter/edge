@@ -125,7 +125,8 @@ import '../ui2/activity/favorites.dart' show FavoriteActivities;
 import '../ui2/profile/devices.dart' show liveSources, rankSources;
 import '../data/db.dart';
 import '../data/disk_space.dart' show freeDiskBytes;
-import '../data/storage_operation.dart' show withStorageOperation;
+import '../data/storage_operation.dart'
+    show StorageRingWindow, StorageRingRefusal, withStorageOperation;
 import '../data/substrate_archive.dart' show SubstrateArchivePolicy;
 import '../data/export_retention.dart' show purgeSharedHealthCopies;
 import '../ecg/ble_ecg_transport.dart';
@@ -377,6 +378,7 @@ class AppState extends ChangeNotifier {
     log: _log,
     background: _background,
     offloadActive: () => _deriveScheduler.offloadActive,
+    ringWindow: _storageRingWindow,
   );
   late final DeriveCoordinator _deriveCoordinator = DeriveCoordinator(
     derive: () => _derive,
@@ -938,7 +940,12 @@ class AppState extends ChangeNotifier {
     final progress = RestoreProgress();
     ImportSummary counts;
     try {
-      counts = await LocalDb.importFromDbFile(path, progress: progress, resetGeneration: resetGeneration);
+      _storageRingWindow().checkStart();
+      counts = await LocalDb.importFromDbFile(path, progress: progress,
+          resetGeneration: resetGeneration, ringWindow: _storageRingWindow);
+    } on StorageRingRefusal {
+      // Nothing started. Avoid the failure path's schedule reload and re-arm.
+      rethrow;
     } catch (e) {
       if (!progress.committed && progress.keysWritten.isEmpty) {
         // Nothing committed to report: the caller's zero-count error path.
@@ -1802,6 +1809,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _runBackupIfDue() async {
     final outcome = await backup.runBackupIfDue(
+      ringWindow: _storageRingWindow,
       // Re-read inside the lock, not captured here: a call that waits behind a
       // running export would otherwise act on the setting as it was when it
       // queued, and someone who switched backup off in the meantime would
@@ -2009,6 +2017,7 @@ class AppState extends ChangeNotifier {
   /// Returns a cleanup error if backup copies or folder access remain;
   /// [resetLeftPairingKeys] says whether a sensor pairing key may.
   Future<String?> resetAllData() async {
+    _storageRingWindow().checkStart();
     // First, before any await: stop an app-lock enable that is mid-prompt and
     // refuse new ones until the reset is over, however it ends.
     AppLock.instance.beginReset();
@@ -2023,6 +2032,7 @@ class AppState extends ChangeNotifier {
     // rather than wiping the rows and leaving keys behind that nothing can
     // find again.
     final secondaryIds = await _secondaryDeviceIdsForReset();
+    _storageRingWindow().checkStart();
     // A wipe ends any armed watch: it must not keep buzzing a user who just
     // asked for everything to be erased. Keep the fallible sensor lookup first
     // so a failed preflight still leaves the current session untouched.
@@ -2040,6 +2050,7 @@ class AppState extends ChangeNotifier {
 
   /// Runs only after reset owns the backup and storage queues.
   Future<String?> _resetAllDataLocked(List<String> secondaryIds) async {
+    _storageRingWindow().checkStart();
     // And any derive pass: one running now read the store before the wipe and
     // would write its results after it, and its writes are not refused by the
     // gate. Held until the gate lowers. A pass that will not finish in time
@@ -2059,6 +2070,7 @@ class AppState extends ChangeNotifier {
     var gateEntered = false;
     try {
       await HelioStrapLink.exclusive(() async {
+        _storageRingWindow().checkStart();
         ResetGate.enter();
         gateEntered = true;
       });
@@ -2097,11 +2109,15 @@ class AppState extends ChangeNotifier {
       // sessions so nothing is left running against the emptied store.
       await _stopSecondaryLinksForReset();
 
-      // 2 · every row in every table (see LocalDb.wipeAll for why it is not a
-      // hand-written table list, and for the sync_cursor decision). The reset
+      // 2 · owned rows and set-aside copies (see LocalDb.wipeAll). Reset
       // holds the derive latch from before the gate went up, so no pass that
       // read the substrate before the wipe can write its days back after it.
-      await LocalDb.wipeAll();
+      try {
+        await LocalDb.wipeAll();
+      } on WipeCleanupIncomplete catch (e) {
+        backupCleanupError ??= e.toString();
+        _log('[reset] $e');
+      }
       SensorFirmware.clear();
       // The rows are gone; the cached fit is not. Without this a walk banked
       // after a data reset would still be corrected by the pre-reset gain.
@@ -3312,7 +3328,7 @@ class AppState extends ChangeNotifier {
   /// Never on the sync/ACK path, never backgrounded, and at most once a launch
   /// — steady state has nothing left to reclaim on a second pass.
   Future<void> _maybeReclaimDiskSpace() async {
-    if (_vacuumedThisLaunch || _disposed) return;
+    if (_vacuumedThisLaunch || _disposed || _storageRingWindow().shouldRefuse) return;
     if (_background || busy || _liveSessionActive) return;
     _vacuumedThisLaunch = true;
     try {
@@ -3805,6 +3821,7 @@ class AppState extends ChangeNotifier {
         syncingNow ||
         _liveSessionActive ||
         _deriveScheduler.offloadActive;
+    _storageRingWindow().checkStart();
     if (writerRunning()) return null;
     final result = await _derive.compactStorage(
       freeDiskBytes: freeDiskBytes,
@@ -6532,6 +6549,18 @@ class AppState extends ChangeNotifier {
 
   List<AlarmItem> _alarms = const [];
   List<AlarmItem> get alarms => _alarms;
+
+  StorageRingWindow _storageRingWindow() {
+    final now = DateTime.now();
+    // Both helpers search strictly ahead. Include a hit at this exact instant.
+    // Neither a fired event nor an armed epoch says the alarm is still ringing.
+    final after = now.subtract(const Duration(microseconds: 1));
+    final current = alarms;
+    final next = current.isEmpty
+        ? nextAlarmOccurrence(alarmSchedule, after, once: _onceAlarms)
+        : nextAlarmHit(current, after)?.at;
+    return StorageRingWindow(untilRing: next?.difference(now));
+  }
 
   /// One-time alarms still ahead (unix seconds, ascending), kept beside the
   /// weekly schedule; see [kOnceAlarmsKey].

@@ -1385,7 +1385,12 @@ ana.SleepNightObservation? observationOfNight(
 }
 
 class DerivationEngine {
-  DerivationEngine({this.log, this.background = false, this.offloadActive});
+  DerivationEngine({this.log, this.background = false, this.offloadActive,
+      this.ringWindow});
+
+  final StorageRingWindow Function()? ringWindow;
+  bool get _pauseCleanup => ringWindow?.call().shouldYield ?? false;
+  bool _yieldStorage() => _pauseCleanup || (offloadActive?.call() ?? false);
   final void Function(String)? log;
 
   // ED-2b observations of the worker-owned caches and checkpoint path.
@@ -1732,7 +1737,7 @@ class DerivationEngine {
   /// tries to start meanwhile takes the ordinary busy skip.
   ///
   /// Bounded: a pass still running after [bound] is not waited for, and the
-  /// reset goes ahead without the lock (false). Each day already has its own
+  /// reset aborts without deleting anything (false). Each day already has its own
   /// timeout, so that is a wedged pass, not a slow one.
   static Future<bool> acquireForReset(
       {Duration bound = const Duration(seconds: 120)}) async {
@@ -1820,6 +1825,8 @@ class DerivationEngine {
     bool Function()? busy,
   }) =>
       whileIdle(() async {
+        // Recheck after both the storage queue and the calculation latch.
+        ringWindow?.call().checkStart();
         final before = await LocalDb.databaseBytesOnDisk();
         onStep?.call(CompactStep.prune);
         try {
@@ -7868,6 +7875,7 @@ class DerivationEngine {
   ///     why a workout's average HR is written into the bundle (it was once
   ///     re-derived lazily and vanished the moment its substrate aged out).
   Future<void> _pruneOldDecoded(List<String> rawDayIds, int dataNowSec) async {
+    if (_pauseCleanup) return;
     final cutoffSec = rawPruneCutoffSec(
       dataNowSec: dataNowSec,
       rawDayIds: rawDayIds,
@@ -7887,7 +7895,7 @@ class DerivationEngine {
       cutoffSec,
       cursorName: _prunedBeforeCursor,
       log: _log,
-      shouldYield: offloadActive,
+      shouldYield: _yieldStorage,
       // A background engine runs on a short, throttled budget in its own
       // isolate, where the foreground offload flag is not visible: one bucket
       // per pass bounds how long it can hold the write lock.
@@ -7899,6 +7907,7 @@ class DerivationEngine {
     // Superseded generations of the recomputable per-day intermediates. Runs
     // here rather than inside the decoded prune so it stays off the path to a
     // durable commit.
+    if (_pauseCleanup) return;
     final stale = await LocalDb.pruneSupersededIntermediates();
     if (stale > 0) {
       _log('pruned $stale superseded intermediate rows');
@@ -7941,7 +7950,7 @@ class DerivationEngine {
       // started: never in a background window (a kill rolls it back and it
       // retries on every wake), never while an offload needs the write lock
       // for its pre-ACK commit.
-      if (!background && !(offloadActive?.call() ?? false)) {
+      if (!background && !_yieldStorage()) {
         await LocalDb.ensureRawArchiveTimeIndex();
       }
     } catch (e) {
@@ -7952,27 +7961,29 @@ class DerivationEngine {
       // bounded slice at a time (see LocalDb.migrateLegacyRawArchive). A
       // WHOOP MG's is ~500 MB of hex, so a background or light pass takes
       // little.
+      if (_pauseCleanup) return;
       final moved = await LocalDb.migrateLegacyRawArchive(
         budget: Duration(seconds: long && !background ? 15 : 3),
-        shouldStop: offloadActive,
+        shouldStop: _yieldStorage,
       );
       if (moved > 0) _log('moved $moved archived frame(s) to the frame store');
     } catch (e) {
       _log('raw archive move skipped (will retry): $e');
     }
     try {
+      if (_pauseCleanup) return;
       final reencoded = await LocalDb.reencodeLegacyDayResults();
       if (reencoded > 0) {
         _log('re-encoded $reencoded legacy day bundles');
       }
       // Substrate archive retention, measured against the data edge like the
       // live prune. Off the commit path; vacuumIfBloated reclaims the pages.
+      if (_pauseCleanup) return;
       final edge = await LocalDb.substrateArchiveEdge();
       if (edge != null) {
-        final evicted = await LocalDb.evictSubstrateArchive(
-          await LocalDb.substrateArchivePolicy(),
-          edge,
-        );
+        final policy = await LocalDb.substrateArchivePolicy();
+        if (_pauseCleanup) return;
+        final evicted = await LocalDb.evictSubstrateArchive(policy, edge);
         if (evicted > 0) _log('evicted $evicted substrate archive buckets');
       }
     } catch (e) {

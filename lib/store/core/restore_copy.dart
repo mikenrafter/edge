@@ -145,3 +145,23 @@ Future<void> installStoreCopy(
   await note.delete();
   await step('cleared');
 }
+
+/// Explicit reset only, after recovery and a successful wipe. A retry finds
+/// orphan sidecars even if the previous pass already removed their main file.
+Future<void> deleteSetAsideCopies(String path) async {
+  final live = File(path);
+  final family = RegExp(
+    '^${RegExp.escape(live.path)}'
+    r'\.newer-[0-9]+-[0-9]+(?:-wal|-shm|-journal)?$',
+  );
+  FileSystemException? failure;
+  await for (final entry in live.parent.list(followLinks: false)) {
+    if (entry is! File || !family.hasMatch(entry.path)) continue;
+    try {
+      await entry.delete();
+    } on FileSystemException catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure != null) throw failure;
+}

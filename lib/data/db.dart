@@ -1,5 +1,6 @@
 import 'transaction_hooks.dart';
 import 'open_schema.dart';
+import 'restore_classification.dart' show kRestoreClassification;
 import 'store_open.dart';
 import '../store/core/numbers.dart';
 import '../store/core/open_file.dart';
@@ -95,6 +96,14 @@ part 'db_schema_raw.dart';
 part 'db_schema_devices.dart';
 part 'db_coach_views.dart';
 part 'db_schema_features.dart';
+
+/// The database reset committed. The caller must finish clearing settings
+/// and closing the links even when a saved copy could not be removed.
+final class WipeCleanupIncomplete implements Exception {
+  const WipeCleanupIncomplete();
+  @override
+  String toString() => 'Some set-aside files could not be deleted.';
+}
 
 /// The two backfills can create a sibling but cannot override a lock.
 /// Readiness calibration also updates its trend without taking ownership
@@ -10677,14 +10686,9 @@ class LocalDb {
         whereArgs: [dayId],
       );
 
-  /// Empty EVERY table — the honest reading of "Delete everything".
-  ///
-  /// Enumerated from `sqlite_master`, never from a hand-written list. The
-  /// hand-written list is exactly how the old reset missed about twenty tables
-  /// (labs, nutrition, medication, breathing sessions, strength sets, the
-  /// rolling baselines) while telling the user it had deleted them: a table
-  /// added later has to be REMEMBERED here, and it never is. This way a new
-  /// table cannot escape the wipe by being forgotten.
+  /// Clear every described kind and legacy table except the raw archive.
+  /// Only the app's inventory authorizes deletion. An unknown table in
+  /// sqlite_master is not a declaration of ownership.
   ///
   /// `sync_cursor` IS cleared, deliberately. It is the band's "you already have
   /// everything up to here" mark, and the band trims its flash as we ACK — so
@@ -10714,6 +10718,13 @@ class LocalDb {
       await markBuildLineIn(txn);
     });
     _markStoreReplaced();
+    // Opening the writer completed any pending restore. Keep that writer's
+    // gate until cleanup ends so a concurrent swap cannot add another family.
+    try {
+      await deleteSetAsideCopies(db.path);
+    } on FileSystemException {
+      throw const WipeCleanupIncomplete();
+    }
     return deleted;
   }
 
@@ -10955,7 +10966,8 @@ class LocalDb {
   /// [progress], when given, is filled as the merge runs so a caller that
   /// catches an error can say how much was already committed.
   static Future<ImportSummary> importFromDbFile(String path,
-      {RestoreProgress? progress, int? resetGeneration, SoundFiles? sounds}) {
+      {RestoreProgress? progress, int? resetGeneration, SoundFiles? sounds,
+      StorageRingWindow Function()? ringWindow}) {
     final gen = resetGeneration ?? ResetGate.generation;
     final acceptedBeforeReset = !ResetGate.active && !ResetGate.changedSince(gen);
     return withStorageOperation(() {
@@ -10965,6 +10977,7 @@ class LocalDb {
         throw StateError(
             'The restore was cancelled because app data was reset.');
       }
+      ringWindow?.call().checkStart();
       return _importFromDbFile(path, progress: progress, sounds: sounds);
     });
   }
@@ -11229,7 +11242,12 @@ class LocalDb {
           await debugBeforePageCommit?.call(txn);
         },
         onPageCommitted: () {
-          pageCommitted = true;
+          // Publish synchronously, before progress or another page can
+          // expose a durable change under the old generation.
+          if (!pageCommitted) {
+            pageCommitted = true;
+            _markStoreReplaced();
+          }
           if (progress != null) {
             progress.committed = true;
             progress.days = progress.daysProbe?.call() ?? progress.days;
@@ -11237,11 +11255,9 @@ class LocalDb {
         },
       );
     } finally {
-      // A later page, source close or follow-up write can fail after a durable
-      // replacement. Invalidate on every such exit, but never on a rolled-back
-      // first page. Keep the flag local so concurrent merges cannot share it.
+      // The reader barrier stays up through cleanup on every exit, including
+      // source-close errors. A rolled-back first page keeps its checkpoints.
       if (pageCommitted) {
-        _markStoreReplaced();
         await (await instance).delete('day_checkpoint');
       }
     }

@@ -440,12 +440,22 @@ Future<int> _ldbDeleteDays(
   return deleted;
 }
 
-Future<List<Map<String, Object?>>> _ldbWipeTables(Database db) => db.rawQuery(
-  "SELECT name FROM sqlite_master WHERE type = 'table' "
-  "AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata' "
-  // Clear revisions after the decoded/session DELETE triggers have finished.
-  "ORDER BY name IN ('input_rev', 'session_ceiling_rev')",
-);
+Future<List<Map<String, Object?>>> _ldbWipeTables(Database db) {
+  final names = {
+    ...kRestoreClassification.keys,
+    ...LocalDb._backupTables.entries.keys,
+  }..removeAll({'raw_archive', LocalDb.rawArchiveTable, LocalDb._rawArchiveLegacy});
+  // At most one row per owned table, in a single schema snapshot. Refuse
+  // before deletion if the inventory ever outgrows this working set.
+  if (names.length > 400) throw StateError('Reset inventory exceeds one page');
+  final slots = List.filled(names.length, '?').join(',');
+  return db.rawQuery(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ($slots) "
+    // Clear revisions after the decoded/session DELETE triggers have finished.
+    "ORDER BY name IN ('input_rev', 'session_ceiling_rev') LIMIT 400",
+    names.toList(),
+  );
+}
 
 Future<int> _ldbWipeRows(
   Transaction txn,
