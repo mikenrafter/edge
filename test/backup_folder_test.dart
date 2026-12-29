@@ -400,8 +400,15 @@ void main() {
         final app = _CapturedFolderApp();
         try {
           final db = await LocalDb.instance;
+          // The legacy journal belongs to the app. An undeclared table does
+          // not become ours simply by sharing the file.
+          await db.insert('journal', {
+            'date': '2026-10-01',
+            'note': 'private data',
+            'updated_at': 1,
+          });
           await db.execute('CREATE TABLE reset_probe (value TEXT)');
-          await db.insert('reset_probe', {'value': 'private data'});
+          await db.insert('reset_probe', {'value': 'other owner'});
           await prefs.setString('reset_probe', 'private preference');
           final directory = await backupDirectory();
           final copy = File(p.join(directory.path, backupFileName(when)));
@@ -427,7 +434,8 @@ void main() {
 
           expect(cleanupError, unavailable ? isNotNull : isNull);
           expect(app.capturedFolder?.uri, folder.uri);
-          expect(await db.query('reset_probe'), isEmpty);
+          expect(await db.query('journal'), isEmpty);
+          expect((await db.query('reset_probe')).single['value'], 'other owner');
           expect(prefs.getString('reset_probe'), isNull);
           expect(await copy.exists(), unavailable);
           expect(ResetGate.active, isFalse);
