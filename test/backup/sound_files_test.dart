@@ -40,8 +40,11 @@ void main() {
   late SoundFiles sender, receiver;
 
   File file(Directory dir, String name) => File('${dir.path}/$name');
-  Future<String> settings({bool include = true}) =>
-      exportSettingsCopy(into: env.root, sounds: sender, includeSounds: include);
+  Future<String> settings({bool include = true}) => exportSettingsCopy(
+    into: env.root,
+    sounds: sender,
+    includeSounds: include,
+  );
   Future<ImportSummary> restore(String path, {bool fresh = true}) =>
       restoreBackupPrefs(path, {}, freshInstall: fresh, sounds: receiver);
   Future<void> edit(String path, List<String> sql) async {
@@ -79,51 +82,72 @@ void main() {
       LocalDb.debugForceAttachExport = attach;
       final path = await LocalDb.exportCopy(sounds: sender);
       expectNoSecretIn(path, ['unused.wav', 'unselected fixture bytes']);
-      final db = await openDatabase(path, readOnly: true, singleInstance: false);
+      final db = await openDatabase(
+        path,
+        readOnly: true,
+        singleInstance: false,
+      );
       try {
         final metadata = (await db.query('backup_sounds')).single;
         expect(metadata['version'], 1);
         expect(metadata['bytes'], _payload.length);
         expect(metadata['name'], _name);
         final parts = await db.query('backup_sound_chunks', orderBy: 'seq');
-        expect(parts.map((r) => (r['data'] as List).length), [65536,65536,31]);
+        expect(parts.map((r) => (r['data'] as List).length), [
+          65536,
+          65536,
+          31,
+        ]);
       } finally {
         await db.close();
       }
-      expect(await tablesOf(await LocalDb.exportCopy(
-          sounds: sender, includePrefs: false)), isNot(contains('backup_sounds')));
+      expect(
+        await tablesOf(
+          await LocalDb.exportCopy(sounds: sender, includePrefs: false),
+        ),
+        isNot(contains('backup_sounds')),
+      );
     }
   });
 
   for (final mode in ['settings', 'encrypted', 'automatic', 'full']) {
-    test('$mode restores the verified sound before changing preferences', () async {
-      var path = switch (mode) {
-        'automatic' => (await runBackup(sounds: sender)).path!,
-        'full' => await LocalDb.exportCopy(sounds: sender),
-        _ => await settings(),
-      };
-      if (mode == 'encrypted') {
-        final enc = '${env.root.path}/encrypted.osbk';
-        await encryptBackupFile(path, enc, 'fixture', iterations: 1000);
-        path = '${env.root.path}/plain.sqlite';
-        await decryptBackupFile(enc, path, 'fixture');
-      }
-      await env.wipe();
-      LocalDb.debugRowByRowMerge = mode == 'full';
-      final p = RestoreProgress();
-      final summary = await LocalDb.importFromDbFile(path, sounds: receiver, progress: p);
-      expect(summary.report.sounds, {_key: SoundStatus.included});
-      expect(summary.report.filesOmitted, false);
-      expect(summary.report.missingFiles, isEmpty);
-      expect(summary.keysWritten, {_key, 'theme_choice'});
-      expect(summary.report.restored, {'settings': 2});
-      expect(p.report.sounds, summary.report.sounds);
-      expect((await allPrefs())[_key], _name);
-      expect(await file(dst, _name).readAsBytes(), _payload);
-      expect(await dst.list().length, 1);
-      expect(await tablesOf((await LocalDb.instance).path),
-          isNot(contains('backup_sound_chunks')));
-    });
+    test(
+      '$mode restores the verified sound before changing preferences',
+      () async {
+        var path = switch (mode) {
+          'automatic' => (await runBackup(sounds: sender)).path!,
+          'full' => await LocalDb.exportCopy(sounds: sender),
+          _ => await settings(),
+        };
+        if (mode == 'encrypted') {
+          final enc = '${env.root.path}/encrypted.osbk';
+          await encryptBackupFile(path, enc, 'fixture', iterations: 1000);
+          path = '${env.root.path}/plain.sqlite';
+          await decryptBackupFile(enc, path, 'fixture');
+        }
+        await env.wipe();
+        LocalDb.debugRowByRowMerge = mode == 'full';
+        final p = RestoreProgress();
+        final summary = await LocalDb.importFromDbFile(
+          path,
+          sounds: receiver,
+          progress: p,
+        );
+        expect(summary.report.sounds, {_key: SoundStatus.included});
+        expect(summary.report.filesOmitted, false);
+        expect(summary.report.missingFiles, isEmpty);
+        expect(summary.keysWritten, {_key, 'theme_choice'});
+        expect(summary.report.restored, {'settings': 2});
+        expect(p.report.sounds, summary.report.sounds);
+        expect((await allPrefs())[_key], _name);
+        expect(await file(dst, _name).readAsBytes(), _payload);
+        expect(await dst.list().length, 1);
+        expect(
+          await tablesOf((await LocalDb.instance).path),
+          isNot(contains('backup_sound_chunks')),
+        );
+      },
+    );
   }
 
   for (final mode in ['full', 'settings']) {
@@ -165,27 +189,36 @@ void main() {
     expect(blank.report.filesOmitted, false);
   });
 
-  test('legacy unknown never replaces a working selection with a dangling name', () async {
-    final legacy = await exportSettingsCopy(into: env.root);
-    await setPrefs({_key: 'mine.wav'});
-    await file(dst, 'mine.wav').writeAsBytes(_old);
-    final result = await restore(legacy);
-    expect(result.report.sounds, {_key: SoundStatus.legacy});
-    expect(result.report.filesOmitted, isNull);
-    expect(result.report.missingFiles, [_key]);
-    expect((await allPrefs())[_key], 'mine.wav');
-    await setPrefs({});
-    await file(dst, _name).writeAsBytes(_payload);
-    expect((await restore(legacy)).report.missingFiles, isEmpty);
-    expect((await allPrefs())[_key], _name);
-  });
+  test(
+    'legacy unknown never replaces a working selection with a dangling name',
+    () async {
+      final legacy = await exportSettingsCopy(into: env.root);
+      await setPrefs({_key: 'mine.wav'});
+      await file(dst, 'mine.wav').writeAsBytes(_old);
+      final result = await restore(legacy);
+      expect(result.report.sounds, {_key: SoundStatus.legacy});
+      expect(result.report.filesOmitted, isNull);
+      expect(result.report.missingFiles, [_key]);
+      expect((await allPrefs())[_key], 'mine.wav');
+      await setPrefs({});
+      await file(dst, _name).writeAsBytes(_payload);
+      expect((await restore(legacy)).report.missingFiles, isEmpty);
+      expect((await allPrefs())[_key], _name);
+    },
+  );
 
-  for (final entry in <String,List<String>>{
+  for (final entry in <String, List<String>>{
     'wrong digest': ["UPDATE backup_sounds SET digest='wrong'"],
-    'payload damage': ['UPDATE backup_sound_chunks SET data=zeroblob(31) WHERE seq=2'],
+    'payload damage': [
+      'UPDATE backup_sound_chunks SET data=zeroblob(31) WHERE seq=2',
+    ],
     'missing chunk': ['DELETE FROM backup_sound_chunks WHERE seq=0'],
-    'extra chunk': ["INSERT INTO backup_sound_chunks(name,seq,data) VALUES('$_name',3,x'01')"],
-    'too long': ['UPDATE backup_sound_chunks SET data=zeroblob(65537) WHERE seq=0'],
+    'extra chunk': [
+      "INSERT INTO backup_sound_chunks(name,seq,data) VALUES('$_name',3,x'01')",
+    ],
+    'too long': [
+      'UPDATE backup_sound_chunks SET data=zeroblob(65537) WHERE seq=0',
+    ],
     'short': ['UPDATE backup_sounds SET bytes=1'],
     'oversize': ['UPDATE backup_sounds SET bytes=2147483647'],
     'unsupported version': ['UPDATE backup_sounds SET version=999'],
@@ -221,9 +254,21 @@ void main() {
     final outside = file(env.root, 'outside.wav');
     await outside.writeAsBytes(_old);
     final path = await settings();
-    for (final name in ['../outside.wav', outside.path, r'..\outside.wav', '.', 'a/../b', 'a\u0000.wav']) {
+    for (final name in [
+      '../outside.wav',
+      outside.path,
+      r'..\outside.wav',
+      '.',
+      'a/../b',
+      'a\u0000.wav',
+    ]) {
       final db = await openDatabase(path, singleInstance: false);
-      await db.update('backup_prefs', {'value': name}, where: 'key=?', whereArgs: [_key]);
+      await db.update(
+        'backup_prefs',
+        {'value': name},
+        where: 'key=?',
+        whereArgs: [_key],
+      );
       await db.update('backup_sounds', {'name': name});
       await db.update('backup_sound_chunks', {'name': name});
       await db.close();
@@ -237,7 +282,10 @@ void main() {
     await Link(file(src, _name).path).create(outside.path);
     final unsafe = await settings();
     await setPrefs({});
-    expect((await restore(unsafe)).report.sounds[_key], SoundStatus.unavailable);
+    expect(
+      (await restore(unsafe)).report.sounds[_key],
+      SoundStatus.unavailable,
+    );
     await Link(file(dst, _name).path).create(outside.path);
     expect((await restore(safe)).keysWritten, isNot(contains(_key)));
     expect(await outside.readAsBytes(), _old);
@@ -248,20 +296,28 @@ void main() {
     expect(await outside.readAsBytes(), _old);
   });
 
-  test('local winners and erased selections cause no file write or missing warning', () async {
-    final path = await settings();
-    await setPrefs({_key: 'mine.wav'});
-    final kept = await restore(path, fresh: false);
-    expect(kept.report.missingFiles, isEmpty);
-    expect(kept.keysWritten, {'theme_choice'});
-    final skipped = await restoreBackupPrefs(path, {}, freshInstall: true,
-        sounds: receiver, acceptSelection: (key, value) async => key != _key);
-    expect(skipped.report.missingFiles, isEmpty);
-    expect(await dst.list().length, 0);
-    expect((await allPrefs())[_key], 'mine.wav');
-    await setPrefs({});
-    expect((await restore(path)).report.sounds[_key], SoundStatus.included);
-  });
+  test(
+    'local winners and erased selections cause no file write or missing warning',
+    () async {
+      final path = await settings();
+      await setPrefs({_key: 'mine.wav'});
+      final kept = await restore(path, fresh: false);
+      expect(kept.report.missingFiles, isEmpty);
+      expect(kept.keysWritten, {'theme_choice'});
+      final skipped = await restoreBackupPrefs(
+        path,
+        {},
+        freshInstall: true,
+        sounds: receiver,
+        acceptSelection: (key, value) async => key != _key,
+      );
+      expect(skipped.report.missingFiles, isEmpty);
+      expect(await dst.list().length, 0);
+      expect((await allPrefs())[_key], 'mine.wav');
+      await setPrefs({});
+      expect((await restore(path)).report.sounds[_key], SoundStatus.included);
+    },
+  );
 
   test('file_restore_handles_collisions_and_interrupted_publication', () async {
     final path = await settings();
@@ -277,7 +333,10 @@ void main() {
       await expectLater(restore(path), throwsStateError);
       await LocalDb.close();
       final selected = (await allPrefs())[_key] as String;
-      expect(await file(dst, selected).readAsBytes(), stop == 7 ? _payload : _old);
+      expect(
+        await file(dst, selected).readAsBytes(),
+        stop == 7 ? _payload : _old,
+      );
       receiver = SoundFiles(dst, _settings);
       final result = await restore(path);
       expect(result.keysWritten, contains(_key));
@@ -306,19 +365,167 @@ void main() {
     expect(await dst.list().length, 1);
   });
 
-  test('preference refusal keeps the working choice in cache and on disk', () async {
+  test(
+    'preference refusal keeps the working choice in cache and on disk',
+    () async {
+      final path = await settings();
+      final store = _Refuse();
+      SharedPreferencesStorePlatform.instance = store;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_key, 'mine.wav');
+      await file(dst, 'mine.wav').writeAsBytes(_old);
+      store.refuse = true;
+      await expectLater(restore(path), throwsStateError);
+      expect(prefs.getString(_key), 'mine.wav');
+      expect((await allPrefs())[_key], 'mine.wav');
+      store.refuse = false;
+      expect((await restore(path)).keysWritten, contains(_key));
+      expect(await dst.list().length, 2);
+    },
+  );
+
+  test(
+    'diagnostic and replacement copies strip both backup-only tables',
+    () async {
+      final db = await LocalDb.instance;
+      for (final name in ['backup_sounds', 'backup_sound_chunks']) {
+        await db.execute('CREATE TABLE $name (payload TEXT)');
+        await db.insert(name, {'payload': 'private fixture sound bytes'});
+      }
+      for (final attach in [false, true]) {
+        LocalDb.debugForceAttachExport = attach;
+        final path = await LocalDb.exportCopy(
+          includePrefs: false,
+          sounds: sender,
+        );
+        expect(
+          (await tablesOf(path)).where((t) => t.startsWith('backup_sound')),
+          isEmpty,
+        );
+        expectNoSecretIn(path, ['private fixture sound bytes']);
+      }
+      final path = await LocalDb.exportCopy(sounds: sender);
+      await db.setVersion(98);
+      await LocalDb.close();
+      await LocalDb.restoreStoreCopy(path, freeBytes: () async => 1 << 30);
+      final live = File(db.path);
+      addTearDown(() async {
+        for (final item in live.parent.listSync().whereType<File>()) {
+          if (item.path.startsWith('${live.path}.newer-')) await item.delete();
+        }
+      });
+      expect(
+        (await tablesOf(live.path)).where((t) => t.startsWith('backup_sound')),
+        isEmpty,
+      );
+      expect(
+        await tablesOf(path),
+        containsAll(['backup_sounds', 'backup_sound_chunks']),
+      );
+    },
+  );
+
+  test(
+    'committed pages still restore settings and sounds on merge failure',
+    () async {
+      await env.seedData();
+      final db = await LocalDb.instance;
+      await db.insert('baselines', {
+        'key': 'movement_floor',
+        'payload_json': '{}',
+        'updated_at': 1,
+      });
+      final path = await LocalDb.exportCopy(sounds: sender);
+      await env.wipe();
+      final progress = RestoreProgress();
+      LocalDb.debugBeforePageCommit = (_) async {
+        if (progress.phase == 'baselines') throw StateError('stop');
+      };
+      await expectLater(
+        LocalDb.importFromDbFile(path, sounds: receiver, progress: progress),
+        throwsStateError,
+      );
+      expect(progress.committed, isTrue);
+      expect(progress.settings?.report.sounds, {_key: SoundStatus.included});
+      expect(progress.settingsError, isNull);
+      expect(await file(dst, _name).readAsBytes(), _payload);
+      expect((await allPrefs())[_key], _name);
+    },
+  );
+
+  test('a retry removes only a reserved regular staging file', () async {
     final path = await settings();
-    final store = _Refuse();
-    SharedPreferencesStorePlatform.instance = store;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, 'mine.wav');
-    await file(dst, 'mine.wav').writeAsBytes(_old);
-    store.refuse = true;
-    await expectLater(restore(path), throwsStateError);
-    expect(prefs.getString(_key), 'mine.wav');
-    expect((await allPrefs())[_key], 'mine.wav');
-    store.refuse = false;
-    expect((await restore(path)).keysWritten, contains(_key));
-    expect(await dst.list().length, 2);
+    await setPrefs({});
+    final stale = file(dst, '.openstrap-sound.part');
+    final decoy = file(dst, '.openstrap-sound.part.extra');
+    await stale.writeAsBytes(_old);
+    await decoy.writeAsBytes(_old);
+    await restore(path);
+    expect(await stale.exists(), isFalse);
+    expect(await decoy.readAsBytes(), _old);
+    expect(await file(dst, _name).readAsBytes(), _payload);
   });
+
+  test('identical bytes are reused with no publication', () async {
+    final path = await settings();
+    await setPrefs({});
+    await file(dst, _name).writeAsBytes(_payload);
+    final events = <String>[];
+    receiver.debugAfterWrite = events.add;
+    final result = await restore(path);
+    expect(result.report.sounds, {_key: SoundStatus.included});
+    expect(events, ['preference']);
+    expect((await allPrefs())[_key], _name);
+  });
+
+  test('only D6 travelling file selections can name a sound', () async {
+    for (final bad in [
+      const StoredSetting('nonfile', StoredKind.choice, _id, _id),
+      const StoredSetting(
+        'local',
+        StoredKind.running,
+        _id,
+        _id,
+        pointsAtFile: true,
+      ),
+      const StoredSetting(
+        'coach_base_url',
+        StoredKind.choice,
+        _id,
+        _id,
+        pointsAtFile: true,
+      ),
+    ]) {
+      expect(() => SoundFiles(src, [bad]), throwsArgumentError);
+    }
+    expect(
+      () => SoundFiles(src, [..._settings, _settings.first]),
+      throwsArgumentError,
+    );
+  });
+
+  test(
+    'an oversize selection is unavailable even on a scheduled backup',
+    () async {
+      final handle = await file(src, _name).open(mode: FileMode.write);
+      await handle.truncate(16 * 1024 * 1024 + 1);
+      await handle.close();
+      final outcome = await runBackupIfDue(
+        cadence: () => BackupCadence.daily,
+        lastRun: () => null,
+        markRun: (_) async {},
+        sounds: sender,
+      );
+      expect(outcome.succeeded, isTrue, reason: outcome.error);
+      await env.wipe();
+      final result = await LocalDb.importFromDbFile(
+        outcome.path!,
+        sounds: receiver,
+      );
+      expect(result.report.filesOmitted, false);
+      expect(result.report.missingFiles, [_key]);
+      expect(result.report.sounds, {_key: SoundStatus.unavailable});
+      expect(await dst.list().length, 0);
+    },
+  );
 }
