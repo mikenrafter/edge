@@ -139,15 +139,15 @@ void main() {
     }
   });
 
-  test('the CLI applies both signed private import decisions', () async {
-    final root = await Directory.systemTemp.createTemp('main-entry-cli-');
-    addTearDown(() => root.delete(recursive: true));
-    final baseline = File('${root.path}/empty.json')..writeAsStringSync('[]');
-    const locale = 'lib/l10n/locale_controller.dart';
-    const generated = 'lib/l10n/app_localizations.dart';
-    const adapter = 'lib/data/transfer_container.dart';
-    const space = 'lib/data/disk_space.dart';
-    for (final kind in ['import', 'export']) {
+  for (final kind in ['import', 'export']) {
+    test('the CLI checks $kind for both signed private dependencies', () async {
+      final root = await Directory.systemTemp.createTemp('main-entry-cli-');
+      addTearDown(() => root.delete(recursive: true));
+      final baseline = File('${root.path}/empty.json')..writeAsStringSync('[]');
+      const locale = 'lib/l10n/locale_controller.dart';
+      const generated = 'lib/l10n/app_localizations.dart';
+      const adapter = 'lib/data/transfer_container.dart';
+      const space = 'lib/data/disk_space.dart';
       final files = {
         locale: "$kind 'app_localizations.dart';",
         generated: "import 'generated_en.dart'; class Translation {}",
@@ -188,8 +188,8 @@ void main() {
           ],
         ]),
       );
-    }
-  });
+    });
+  }
 
   test('u37_migration_keeps_the_existing_decisions', () async {
     const adapter = 'lib/data/transfer_container.dart';
