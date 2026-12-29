@@ -158,6 +158,48 @@ void main() {
         payload: _snapshot), isA<Refused>());
   });
 
+  Future<DayResultWriteResult> rewrite(String payload, {
+    String window = '{"onset_ms":1,"offset_ms":2}',
+    bool finalized = true,
+    bool skipped = false,
+    bool partial = false,
+    double? rhr,
+    double? rmssd,
+    double? readiness,
+    Map<String, double?> series = const {},
+  }) => LocalDb.putDayResult(
+    dayId: edDay,
+    algoVersion: kAlgoVersion,
+    reason: DayResultWrite.valueIdenticalReencode,
+    payloadJson: payload,
+    windowJson: window,
+    finalized: finalized,
+    skipped: skipped,
+    partial: partial,
+    rhr: rhr ?? _old['rhr'],
+    rmssd: rmssd ?? _old['rmssd'],
+    readiness: readiness ?? _old['readiness'],
+    series: series,
+  );
+
+  final payload = jsonEncode({'scalars': _old});
+  for (final (field, attempt) in [
+    ('window', () => rewrite(payload, window: '{"onset_ms":1,"offset_ms":3}')),
+    ('skipped', () => rewrite(payload, skipped: true)),
+    ('partial', () => rewrite(payload, partial: true)),
+    ('RHR', () => rewrite(payload, rhr: 57)),
+    ('RMSSD', () => rewrite(payload, rmssd: 43)),
+  ]) {
+    test('re-encode refuses a change to $field alone', () async {
+      expect(await _scored(_old), isA<DayResultStored>());
+      final before = await _storedBytes();
+      final result = await attempt();
+      expect(result, isA<Refused>());
+      expect((result as Refused).reason, DayResultRefusal.changedValues);
+      expect(await _storedBytes(), before);
+    });
+  }
+
   test('a lossless re-encode preserves populated scalars, flags and trends', () async {
     final legacy = jsonEncode({
       'scalars': _old,
@@ -170,22 +212,6 @@ void main() {
     await db.update('day_result', {'payload_json': legacy, 'computed_at': 42});
     final encoded = SeriesCodec.encodePayloadJson(legacy);
     expect(encoded, isNot(legacy));
-    Future<DayResultWriteResult> rewrite(String payload, {
-      bool finalized = true,
-      double? readiness,
-      Map<String, double?> series = const {},
-    }) => LocalDb.putDayResult(
-      dayId: edDay,
-      algoVersion: kAlgoVersion,
-      reason: DayResultWrite.valueIdenticalReencode,
-      payloadJson: payload,
-      windowJson: '{"onset_ms":1,"offset_ms":2}',
-      finalized: finalized,
-      rhr: _old['rhr'],
-      rmssd: _old['rmssd'],
-      readiness: readiness ?? _old['readiness'],
-      series: series,
-    );
 
     expect(await rewrite(encoded), isA<DayResultStored>());
     final after = (await LocalDb.dayResult(edDay))!;
