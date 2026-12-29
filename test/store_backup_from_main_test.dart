@@ -32,6 +32,14 @@ Map<String, Object?> _row(int version, int time, String tag, {bool frozen = fals
   'finalized': frozen ? 1 : 0,
 };
 
+class _RestoringApp extends AppState {
+  _RestoringApp() : super.forTesting();
+
+  @override
+  Future<int> importEdgeBackup(String path, {int? resetGeneration}) async =>
+      throw const StoreRefused(StoreRestoring());
+}
+
 void main() {
   late BackupEnv env;
   var sequence = 0;
@@ -245,6 +253,23 @@ void main() {
       expect(card.fix, message == newer ? 'Update the app' : 'Try another file');
     });
   }
+
+  testWidgets('runImport explains a restore already in progress', (tester) async {
+    final report = (await tester.runAsync(() async {
+      final file = await source(version: 158);
+      return runImport(_RestoringApp(), [file.path]);
+    }))!;
+    expect(report.files.single.summary, 'A restore is already in progress.');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: ImportReport(report))),
+      ),
+    );
+    expect(
+      tester.widget<StatusCard>(find.byType(StatusCard).first).fix,
+      'Try again when the restore finishes.',
+    );
+  });
 
   test('settings_only_zero_schema_stays_accepted', () async {
     final settings = await source(schema: 0, settings: true);
