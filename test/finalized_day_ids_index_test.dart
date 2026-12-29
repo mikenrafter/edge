@@ -34,9 +34,13 @@ Future<bool> _indexed(Database db) async => (await db.rawQuery(
   "AND name = 'idx_day_result_finalized'",
 )).isNotEmpty;
 
-Future<void> _put(String day, String payload, {bool finalized = true}) =>
+Future<void> _put(String day, String payload, {
+  bool finalized = true,
+  DayResultWrite reason = DayResultWrite.ordinary,
+}) =>
     LocalDb.putDayResult(
       dayId: day,
+      reason: reason,
       algoVersion: _algo,
       payloadJson: payload,
       windowJson: '{}',
@@ -63,10 +67,12 @@ void main() {
     expect(await LocalDb.finalizedDayIds(_algo), {'2026-01-01', '2026-01-04'});
     expect(await _indexed(db), isTrue);
 
-    // A measured re-derive replacing the import, and an import replacing a
-    // measured row, both flip the flag.
-    await _put('2026-01-02', '{"scalars":{"rhr":50}}');
-    await _put('2026-01-04', '{"imported":true}');
+    // Exercise both trigger directions. Only a deliberate override can
+    // flip a finalized measured row back to the imported fixture.
+    await _put('2026-01-02', '{"scalars":{"rhr":50}}',
+        reason: DayResultWrite.importSnapshotReplace);
+    await _put('2026-01-04', '{"imported":true}',
+        reason: DayResultWrite.userRederive);
     // A raw payload rewrite (the shape `_scrubImportedSkinTempZ` uses).
     await db.rawUpdate(
       "UPDATE day_result SET payload_json = '{\"imported\":true}' "

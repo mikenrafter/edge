@@ -2270,6 +2270,11 @@ class DerivationEngine {
       }
 
       Future<void> processDay(String dayId) async {
+        // A routine pass may supersede an imported snapshot only. The
+        // writer checks the actual prior row after taking its transaction.
+        final writeReason = force || overrideDays.contains(dayId)
+            ? DayResultWrite.userRederive
+            : DayResultWrite.importSnapshotReplace;
         activeDays.add(dayId);
         _diag['active_days'] = activeDays.toList();
         try {
@@ -2298,7 +2303,7 @@ class DerivationEngine {
             _diag['prepared_days'] = (_diag['prepared_days'] as int) + 1;
             final complete = await _derivePreparedDay(
                 prepared, profile, dataNowSec, history,
-                allowSessionReuse: !heavy && !force);
+                writeReason: writeReason, allowSessionReuse: !heavy && !force);
             done++;
             if (!complete &&
                 (_secondHalfFailed.contains(dayId) ||
@@ -2325,6 +2330,7 @@ class DerivationEngine {
               dayId,
               _localNextDayLabelToSec(dayId),
               dataNowSec,
+              writeReason: writeReason,
               reason: 'no_bounded_window_payload',
             );
             _diag['skipped_days'] = (_diag['skipped_days'] as int) + 1;
@@ -2338,6 +2344,7 @@ class DerivationEngine {
             dayId,
             dayEndSec,
             dataNowSec,
+            writeReason: writeReason,
             reason: _skipReasonForError(e),
             detail: _skipDetail(e),
           );
@@ -2628,7 +2635,10 @@ class DerivationEngine {
           if (prepared != null) {
             _diag['prepared_days'] = (_diag['prepared_days'] as int) + 1;
             final complete =
-                await _derivePreparedDay(prepared, profile, dataNowSec, history);
+                await _derivePreparedDay(prepared, profile, dataNowSec, history,
+                    writeReason: force
+                        ? DayResultWrite.userRederive
+                        : DayResultWrite.importSnapshotReplace);
             done++;
             if (!complete &&
                 (_secondHalfFailed.contains(dayId) ||
@@ -4573,7 +4583,8 @@ class DerivationEngine {
           await debugQuietRepassHook?.call(dayId);
           final prepared = await _prepareTargetDay(dayId);
           if (prepared != null && !prepared.daySub.isEmpty) {
-            await _derivePreparedDay(prepared, profile, dataNowSec, after);
+            await _derivePreparedDay(prepared, profile, dataNowSec, after,
+                writeReason: DayResultWrite.baselineRescan);
             done++;
           }
         } catch (e) {
@@ -4710,7 +4721,8 @@ class DerivationEngine {
           final prepared = await _prepareTargetDay(dayId);
           if (prepared != null) {
             final ok = await _derivePreparedDay(
-                prepared, profile, dataNowSec, history);
+                prepared, profile, dataNowSec, history,
+                writeReason: DayResultWrite.baselineRescan);
             done++;
             // false also covers declines and a tonight hold, which are not
             // failures; a second half that did not run is, even when the
@@ -5366,6 +5378,7 @@ class DerivationEngine {
       profile,
       dataNowSec,
       await _BaselineHistoryCache.load(),
+      writeReason: DayResultWrite.importSnapshotReplace,
       forceFinalize: forceFinalize,
       suppliedSubstrate: true,
     );
@@ -5380,12 +5393,14 @@ class DerivationEngine {
     Profile profile,
     int dataNowSec,
     _BaselineHistoryCache history, {
+    required DayResultWrite writeReason,
     bool forceFinalize = false,
     bool suppliedSubstrate = false,
     bool allowSessionReuse = false,
   }) async {
     try {
       return await _derivePreparedDayPayload(day, profile, dataNowSec, history,
+          writeReason: writeReason,
           forceFinalize: forceFinalize, suppliedSubstrate: suppliedSubstrate,
           allowSessionReuse: allowSessionReuse);
     } catch (_) {
@@ -5399,6 +5414,7 @@ class DerivationEngine {
     Profile profile,
     int dataNowSec,
     _BaselineHistoryCache history, {
+    required DayResultWrite writeReason,
     bool forceFinalize = false,
     bool suppliedSubstrate = false,
     bool allowSessionReuse = false,
@@ -6318,7 +6334,8 @@ class DerivationEngine {
         : null;
     final strapNight = ring != null &&
         await ouraStrapOwnsNight(ring, day.sleepJson['window']);
-    await LocalDb.putDayResult(
+    final write = await LocalDb.putDayResult(
+      reason: writeReason,
       dayId: day.date,
       algoVersion: kAlgoVersion,
       // The data edge this row was derived against. The cross-day settled
@@ -6479,6 +6496,12 @@ class DerivationEngine {
         'hr_ceiling_bpm': sc('hr_ceiling_bpm'),
       },
     );
+    if (write is Refused) {
+      _log('derive ${day.date} kept the stored row: ${write.reason}');
+      _dropRetainedDay(day.date);
+      _keptExistingDay.add(day.date);
+      return false;
+    }
     if (effectiveFinalized || effectivePartial) _dropRetainedDay(day.date);
     if (!debugCheckpoints.disabled && !suppliedSubstrate) {
       try {
@@ -6948,7 +6971,7 @@ class DerivationEngine {
     String? detail,
   }) =>
       _markDaySkipped(dayId, dayEndSec, dataNowSec,
-          reason: reason, detail: detail);
+          writeReason: DayResultWrite.ordinary, reason: reason, detail: detail);
 
   /// Persist a minimal skip marker so a pathological day isn't retried forever.
   ///
@@ -6966,6 +6989,7 @@ class DerivationEngine {
     String dayId,
     int dayEndSec,
     int dataNowSec, {
+    required DayResultWrite writeReason,
     required String reason,
     String? detail,
   }) async {
@@ -6976,7 +7000,8 @@ class DerivationEngine {
             'with a skip marker)');
         return;
       }
-      await LocalDb.putDayResult(
+      final write = await LocalDb.putDayResult(
+        reason: writeReason,
         dayId: dayId,
         algoVersion: kAlgoVersion,
         // `detail` is the exception text: a bare "error" hid the cause of #912.
@@ -6994,6 +7019,9 @@ class DerivationEngine {
             (dayEndSec + _finalizationSec) < dataNowSec,
         skipped: true,
       );
+      if (write is Refused) {
+        _log('skip marker for $dayId refused: ${write.reason}');
+      }
     } catch (_) {
       /* best-effort */
     }
@@ -7521,13 +7549,8 @@ class DerivationEngine {
   /// finish it. The same file again, or an older shorter one, reaches no
   /// further and keeps the row. A band-derived row never carries the marker.
   @visibleForTesting
-  static bool importReachesFurther(Map<String, dynamic>? row, int edgeSec) {
-    if (row == null) return false;
-    final p = _decodeBundle(row['payload_json']);
-    if (p == null || p['import_snapshot'] != true) return false;
-    final prevEdge = (p['data_edge_sec'] as num?)?.toInt();
-    return prevEdge != null && edgeSec > prevEdge;
-  }
+  static bool importReachesFurther(Map<String, dynamic>? row, int edgeSec) =>
+      LocalDb.importReachesFurther(row, edgeSec);
 
   /// One `day_result` row as a cross-day input record, with the per-day
   /// masks the rollup needs. Static and pure so it runs in the isolate.

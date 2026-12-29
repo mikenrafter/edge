@@ -224,7 +224,8 @@ Future<StrainBackfillResult> backfillStrainScale({
     if (series is Map) series.remove('strain_curve');
 
     final partial = (row['partial'] as num?)?.toInt() == 1;
-    await LocalDb.putDayResult(
+    final write = await LocalDb.putDayResult(
+      reason: DayResultWrite.ordinary,
       dayId: day,
       algoVersion: kAlgoVersion,
       payloadJson: jsonEncode(payload),
@@ -244,6 +245,10 @@ Future<StrainBackfillResult> backfillStrainScale({
       dropSeries:
           legacyTemp ? {'skin_temp_adc', 'skin_temp_z'} : const {},
     );
+    if (write is Refused) {
+      skipped++;
+      continue;
+    }
     bundleDays++;
     if (!partial) seriesDays++;
   }

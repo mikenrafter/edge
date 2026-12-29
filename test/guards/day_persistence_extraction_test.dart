@@ -86,13 +86,21 @@ void main() {
           continue;
         }
         final wrapper = after[name]!;
-        expect(wrapper.parameters!.toSource(), original.parameters!.toSource());
-        expect(wrapper.returnType!.toSource(), original.returnType!.toSource());
+        final writer = name == 'putDayResult';
+        final oldParams = original.parameters!.parameters.map((p) => p.toSource());
+        final params = wrapper.parameters!.parameters;
+        if (writer) {
+          expect(params.first.toSource(), 'DayResultWrite reason = DayResultWrite.ordinary');
+          expect(params.skip(1).map((p) => p.toSource()), oldParams);
+          expect(wrapper.returnType!.toSource(), 'Future<DayResultWriteResult>');
+        } else {
+          expect(wrapper.parameters!.toSource(), original.parameters!.toSource());
+          expect(wrapper.returnType!.toSource(), original.returnType!.toSource());
+        }
         final visitor = _Calls(helper);
         wrapper.accept(visitor);
         final call = visitor.calls.single;
         final parameters = moved.parameters!.parameters;
-        final writer = name == 'putDayResult';
         final forwarded = [
           if (writer) ...['txn', 'now'] else 'db',
           for (final p in original.parameters!.parameters)
@@ -104,6 +112,25 @@ void main() {
             if (p.isNamed) '${p.name!.lexeme}: ${p.name!.lexeme}' else p.name!.lexeme,
         ], reason: name);
 
+        if (writer) {
+          // S04c gates admission inside the original transaction. The admitted
+          // write still runs every original statement between its two hooks.
+          List<Statement> transaction(MethodDeclaration method) {
+            final calls = _Calls('scopedTransaction');
+            method.accept(calls);
+            final action = calls.calls.single.argumentList.arguments.single as FunctionExpression;
+            return (action.body as BlockFunctionBody).block.statements;
+          }
+          final old = transaction(original);
+          final current = transaction(wrapper);
+          expect(body.block.statements.map((s) => s.toSource()),
+              old.sublist(1, old.length - 1).map((s) => s.toSource()));
+          expect(current.first.toSource(), old.first.toSource());
+          expect(current[current.length - 2].toSource(), old.last.toSource());
+          expect(call.offset, greaterThan(current.first.end));
+          expect(call.end, lessThan(current[current.length - 2].offset));
+          continue;
+        }
         // Splice the SQL back at its call site. This also checks the order
         // of validation, executor selection, transaction and both hooks.
         final statement = call.thisOrAncestorOfType<Statement>()!;

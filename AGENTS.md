@@ -81,9 +81,12 @@ are deleted once their RECEIVE time (`captured_at`) falls behind the same
 cutoff (a NULL counter is kept). `raw_records` no longer exists (dropped at v19
 and by `_repairOpenSchema` on every open). `events`/`samples` prune at the cutoff;
 `band_events` keeps wear/charge transitions. Derived output: versioned
-**immutable** `day_result` (PK `day_id, algo_version`) and `metric_series`
-(PK `date,key`, REPLACE). Consequence: a `kAlgoVersion` bump re-derives only
-days whose substrate is still on disk; older days keep their version.
+`day_result` (PK `day_id, algo_version`) and `metric_series` (PK `date,key`,
+REPLACE). `LocalDb.putDayResult` replaces provisional rows. Once finalized,
+the only same-version exceptions are `DayResultWrite.userRederive`,
+`baselineRescan`, `importSnapshotReplace` and `valueIdenticalReencode`.
+A new algorithm version creates a sibling row. Older days keep their version
+when their substrate has aged out.
 
 **Bug-density hotspots** (fix-titled commit churn, last 300 commits):
 `state/app_state.dart` 30 · `data/db.dart` 25 · `compute/derivation_engine.dart`
@@ -120,9 +123,14 @@ a hotspot.
    imputation, no substituted defaults, no deriving one metric from another as a
    fallback. Most-violated rule in the repo (§4.1).
 4. **Bump `kAlgoVersion`** (`store/core/derivation_identity.dart`) whenever any
-   analytics *output* changes, including via a sibling re-pin. Rows are immutable
-   per version; without a bump nothing recomputes. Add a changelog entry above
-   the constant.
+   analytics *output* changes, including via a sibling re-pin. Add a changelog
+   entry above the constant. Each version has its own finalized lock.
+   `putDayResult` returns `Refused(reason)` for a finalized collision unless
+   the caller requests a forced run or user edit (`userRederive`), a baseline
+   or quiet-level rescan (`baselineRescan`), a replaceable import snapshot
+   (`importSnapshotReplace`), or a verified lossless payload rewrite
+   (`valueIdenticalReencode`). Imports keep measured rows. A raw export can
+   extend its own earlier snapshot only if its data edge advances.
 5. **A bump citing a sibling change must be backed by the pin.** Verify the SHA
    in `pubspec.yaml` actually contains the cited change. v43's changelog
    described an analytics fix its pin never contained; the bug stayed live three

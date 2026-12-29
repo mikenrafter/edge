@@ -648,7 +648,8 @@ class WhoopImporter {
     };
 
     double? d(num? v) => v?.toDouble();
-    await LocalDb.putDayResult(
+    final write = await LocalDb.putDayResult(
+      reason: DayResultWrite.importSnapshotReplace,
       dayId: date,
       algoVersion: kAlgoVersion,
       payloadJson: jsonEncode(bundle),
@@ -684,7 +685,7 @@ class WhoopImporter {
         'efficiency': d(effPct),
       },
     );
-    return _DayWrite.written;
+    return write is Refused ? _DayWrite.keptExisting : _DayWrite.written;
   }
 
   static Future<bool> _writeWorkout(_Row row, Set<String> deleted) async {

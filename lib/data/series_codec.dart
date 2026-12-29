@@ -264,6 +264,14 @@ class SeriesCodec {
     }
   }
 
+  /// Compare what readers will actually see after the proposed rewrite.
+  /// Two undecodable payloads cannot establish identity.
+  static bool samePayloadValues(Object? stored, String proposed) {
+    final original = decodePayloadJson(stored);
+    return original != null &&
+        _deepEquals(original, decodePayloadJson(encodePayloadJson(proposed)));
+  }
+
   /// True when re-encoding [payloadJson] provably loses nothing: the encoded
   /// form decodes back to exactly what the original decodes to.
   ///

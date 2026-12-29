@@ -15,3 +15,8 @@
 ## Loading
 
 - Refresh outcome: how one `DetailLoad.refresh` call ended. Loaded: this read published its value. Superseded: a newer request replaced it, or the screen's model was disposed, so it published nothing. Failed: this read failed and published the failure. Code after the await acts only on the outcome it needs.
+
+## Day persistence
+
+- Finalized day result means a stored day and algorithm version protected from ordinary replacement. The lock belongs to that pair. The writer checks the requested exception in the same transaction as the write.
+- Import snapshot means a vendor summary or a day derived from a raw export. A measured band day survives import. A later raw export can complete a prior raw snapshot when its data extends further.

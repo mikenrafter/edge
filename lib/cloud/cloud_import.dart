@@ -241,7 +241,8 @@ class CloudImporter {
     };
 
     double? f(num? v) => v?.toDouble();
-    await LocalDb.putDayResult(
+    final write = await LocalDb.putDayResult(
+      reason: DayResultWrite.importSnapshotReplace,
       dayId: date,
       algoVersion: kAlgoVersion,
       payloadJson: jsonEncode(bundle),
@@ -271,7 +272,7 @@ class CloudImporter {
         'spo2': f(n(d['spo2_idx'])),
       },
     );
-    return true;
+    return write is DayResultStored;
   }
 
   /// Test seam for [_writeSession] — the malformed-row skip is a data-integrity

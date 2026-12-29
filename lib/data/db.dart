@@ -86,6 +86,33 @@ part 'db_session_ceiling_revisions.dart';
 part 'db_schema_decoded.dart';
 part 'db_schema_raw.dart';
 
+/// The two backfills can create a sibling but cannot override a lock.
+/// Readiness calibration also updates its trend without taking ownership
+/// of the original device's metric provenance.
+enum DayResultWrite {
+  ordinary,
+  readinessBackfill,
+  userRederive,
+  baselineRescan,
+  importSnapshotReplace,
+  valueIdenticalReencode,
+}
+
+enum DayResultRefusal { finalized, measured, changedValues }
+
+sealed class DayResultWriteResult {
+  const DayResultWriteResult();
+}
+
+final class DayResultStored extends DayResultWriteResult {
+  const DayResultStored();
+}
+
+final class Refused extends DayResultWriteResult {
+  const Refused(this.reason);
+  final DayResultRefusal reason;
+}
+
 /// The outcome of a database rebuild: why the old file would not open, where it
 /// was parked, and how many rows came back per table.
 typedef DbRebuild = ({
@@ -10157,10 +10184,11 @@ class LocalDb {
 
   // ── VERSIONED DERIVED STORE I/O (day_result; main isolate only) ─────────────
 
-  /// Upsert one (day_id, algo_version) result + its indexed scalars in one
-  /// transaction. Immutable PER VERSION: a version bump writes a new row. The
-  /// `finalized` flag locks a day from further recompute (~48 h after wake).
-  static Future<void> putDayResult({
+  /// Commit one version and its indexed scalars. A finalized collision
+  /// returns [Refused] before any mutation. A missing hook, SQL error or
+  /// throwing hook propagates and rolls back the transaction.
+  static Future<DayResultWriteResult> putDayResult({
+    DayResultWrite reason = DayResultWrite.ordinary,
     required String dayId,
     required int algoVersion,
     required String payloadJson,
@@ -10174,7 +10202,7 @@ class LocalDb {
     // raw-pruning guard (see dayResultIds). Callers should also avoid passing
     // `finalized: true` alongside `partial: true` unless there genuinely is
     // no raw substrate to ever retry from (e.g. the force-finalized import
-    // path), since a finalized row is never revisited on a version bump.
+    // path), since normal same-version passes skip finalized rows.
     bool partial = false,
     double? rhr,
     double? rmssd,
@@ -10214,36 +10242,70 @@ class LocalDb {
   }) async {
     final db = await instance;
     final now = DateTime.now().millisecondsSinceEpoch;
-    // THE write seam for the compact curve format. All four callers
-    // (DerivationEngine x2, cloud_import, whoop_import) funnel through here, so
-    // no producer needs to know the wire format exists — upstream code keeps
-    // merging and patching plain [{t,v}] lists in memory. Lossless or no-op:
-    // SeriesCodec leaves anything it cannot encode exactly as it found it.
-    await db.scopedTransaction((txn) async {
+    return db.scopedTransaction<DayResultWriteResult>((txn) async {
       final hook = MainTransactionHooks.require(MainTransactionHooks.dayStored, 'dayStored');
-      await _ldbPutDayResult(
-        txn,
-        now,
-        dayId: dayId,
-        algoVersion: algoVersion,
-        payloadJson: payloadJson,
-        windowJson: windowJson,
-        finalized: finalized,
-        skipped: skipped,
-        partial: partial,
-        rhr: rhr,
-        rmssd: rmssd,
-        readiness: readiness,
-        series: series,
-        clearIfAbsent: clearIfAbsent,
-        dropSeries: dropSeries,
-        source: source,
-        seriesMethod: seriesMethod,
-        deviceFamily: deviceFamily,
-        coverageDevices: coverageDevices,
-        priorityHash: priorityHash,
-      );
+      // Recheck here, even for importers that already looked before preparing
+      // their payload. Another writer may have finalized the key meanwhile.
+      final frozen = await _ldbFinalizedDay(txn, dayId, algoVersion);
+      if (frozen != null) {
+        switch (reason) {
+          case DayResultWrite.ordinary:
+          case DayResultWrite.readinessBackfill:
+            return const Refused(DayResultRefusal.finalized);
+          case DayResultWrite.userRederive:
+          case DayResultWrite.baselineRescan:
+            break;
+          case DayResultWrite.importSnapshotReplace:
+            if (isMeasuredDayRow(frozen) &&
+                !_ldbAdvancesRawSnapshot(frozen, source, payloadJson)) {
+              return const Refused(DayResultRefusal.measured);
+            }
+          case DayResultWrite.valueIdenticalReencode:
+            if (!finalized ||
+                frozen['window_json'] != windowJson ||
+                frozen['skipped'] != (skipped ? 1 : 0) ||
+                frozen['partial'] != (partial ? 1 : 0) ||
+                frozen['rhr'] != rhr || frozen['rmssd'] != rmssd ||
+                frozen['readiness'] != readiness ||
+                series.isNotEmpty || dropSeries.isNotEmpty || clearIfAbsent.isNotEmpty ||
+                !SeriesCodec.samePayloadValues(frozen['payload_json'], payloadJson)) {
+              return const Refused(DayResultRefusal.changedValues);
+            }
+        }
+      }
+      if (frozen != null && reason == DayResultWrite.valueIdenticalReencode) {
+        // Preserve computed_at and every side table, even for a band row.
+        await _ldbRewriteDayPayload(txn, dayId, algoVersion,
+            SeriesCodec.encodePayloadJson(payloadJson));
+      } else {
+        if (reason == DayResultWrite.readinessBackfill) {
+          await _ldbPutMetricSeriesValue(txn, dayId, 'readiness', readiness);
+        }
+        await _ldbPutDayResult(
+          txn,
+          now,
+          dayId: dayId,
+          algoVersion: algoVersion,
+          payloadJson: payloadJson,
+          windowJson: windowJson,
+          finalized: finalized,
+          skipped: skipped,
+          partial: partial,
+          rhr: rhr,
+          rmssd: rmssd,
+          readiness: readiness,
+          series: series,
+          clearIfAbsent: clearIfAbsent,
+          dropSeries: dropSeries,
+          source: source,
+          seriesMethod: seriesMethod,
+          deviceFamily: deviceFamily,
+          coverageDevices: coverageDevices,
+          priorityHash: priorityHash,
+        );
+      }
       await hook(txn, dayId);
+      return const DayResultStored();
     });
   }
 
@@ -10940,8 +11002,8 @@ class LocalDb {
     );
   }
 
-  /// The set of day_id labels that are FINALIZED at [algoVersion] (locked). A
-  /// finalized day is never recomputed even on a version bump.
+  /// Days the ordinary scheduler skips at [algoVersion]. A new version
+  /// gets its own row and its own set of locks.
   ///
   /// An imported snapshot never locks: importers finalize a date the band has
   /// no rows for yet, and band rows for it arriving later must still derive
@@ -12007,6 +12069,16 @@ class LocalDb {
       'ORDER BY name',
     );
     return [for (final r in rows) r['name'] as String];
+  }
+
+  /// A longer raw export may finish an earlier partial-day snapshot.
+  /// Both the preflight and the transaction must compare the same edges.
+  static bool importReachesFurther(Map<String, dynamic>? row, int edgeSec) {
+    if (row == null) return false;
+    final p = SeriesCodec.decodePayloadJson(row['payload_json']);
+    if (p == null || p['import_snapshot'] != true) return false;
+    final prevEdge = (p['data_edge_sec'] as num?)?.toInt();
+    return prevEdge != null && edgeSec > prevEdge;
   }
 
   /// True when [dayId] holds a day this device DERIVED ITSELF from real 1 Hz —
@@ -14764,11 +14836,7 @@ class LocalDb {
     double? value,
   ) async {
     final db = await instance;
-    await db.insert('metric_series', {
-      'date': date,
-      'key': key,
-      'value': value,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _ldbPutMetricSeriesValue(db, date, key, value);
   }
 
   /// A long-format metric series (oldest first) for trends/sparklines.

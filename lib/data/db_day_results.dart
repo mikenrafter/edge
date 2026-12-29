@@ -2,6 +2,38 @@ part of 'db.dart';
 
 // LocalDb owns the transaction and dayStored hook. All writes use its handle.
 
+Future<Map<String, Object?>?> _ldbFinalizedDay(
+  Transaction txn, String dayId, int algoVersion,
+) async {
+  final rows = await txn.query(
+    'day_result',
+    where: 'day_id = ? AND algo_version = ? AND finalized = 1',
+    whereArgs: [dayId, algoVersion],
+    limit: 1,
+  );
+  return rows.isEmpty ? null : rows.single;
+}
+
+bool _ldbAdvancesRawSnapshot(
+  Map<String, Object?> frozen, String? source, String payloadJson,
+) {
+  if (source != 'band') return false;
+  final incoming = SeriesCodec.decodePayloadJson(payloadJson);
+  final edge = incoming?['data_edge_sec'];
+  return incoming?['import_snapshot'] == true && edge is int &&
+      LocalDb.importReachesFurther(frozen, edge);
+}
+
+Future<void> _ldbPutMetricSeriesValue(
+  DatabaseExecutor db, String date, String key, double? value,
+) async {
+  await db.insert('metric_series', {
+    'date': date,
+    'key': key,
+    'value': value,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+}
+
 Future<void> _ldbPutDayResult(
   Transaction txn,
   int now, {
