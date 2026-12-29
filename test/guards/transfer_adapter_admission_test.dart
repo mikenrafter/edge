@@ -30,6 +30,10 @@ void main() {
       'edges': {
         'lib/ui2/onboarding/welcome.dart': ['lib/import/import_container.dart'],
       },
+    }, pinned: {
+      'edges': {
+        'lib/ui2/onboarding/welcome.dart': ['lib/import/import_container.dart'],
+      },
     });
   });
 
