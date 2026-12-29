@@ -624,7 +624,15 @@
     {"from": "lib/ui2/screens/home_screen.dart", "to": "lib/state/locale_controller.dart"},
     {"from": "lib/ui2/screens/sleep_detail.dart", "to": "lib/state/locale_controller.dart"},
     {"from": "lib/ui2/screens/workout_screen.dart", "to": "lib/state/clock_format.dart"},
-    {"from": "lib/widget/widget_service.dart", "to": "lib/state/locale_controller.dart"}
+    {"from": "lib/widget/widget_service.dart", "to": "lib/state/locale_controller.dart"},
+    {"from": "lib/gestures/gesture_settings.dart", "to": "package:shared_preferences/shared_preferences.dart"},
+    {"from": "lib/compute/accepted_naps.dart", "to": "lib/compute/nap_edits.dart"},
+    {"from": "lib/compute/nap_edits.dart", "to": "package:flutter/foundation.dart"},
+    {"from": "lib/data/activity_store.dart", "to": "lib/compute/manual_session.dart"},
+    {"from": "lib/data/activity_store.dart", "to": "lib/compute/nap_edits.dart"},
+    {"from": "lib/data/db.dart", "to": "lib/compute/accepted_naps.dart"},
+    {"from": "lib/data/db.dart", "to": "lib/compute/nap_edits.dart"},
+    {"from": "lib/data/local_repository.dart", "to": "lib/compute/manual_session.dart"}
   ],
   "uses": [
     {"from":"lib/state/app_state.dart","to":"lib/gestures/gestures.dart","kind":"use"},
