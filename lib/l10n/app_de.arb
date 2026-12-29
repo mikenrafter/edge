@@ -4678,6 +4678,11 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "Für dieses Backup brauchst du eine neuere Version der App.",
+  "importBackupFromPilot": "Deine Daten wurden noch nicht übertragen.",
+  "importBackupUnsupported": "Diese Version der App kann die Datei nicht lesen.",
+  "importRestoreInProgress": "Es läuft bereits eine Wiederherstellung.",
+  "importRetryAfterRestore": "Versuche es erneut, wenn die Wiederherstellung abgeschlossen ist.",
   "importStepRestoring": "{name} wird wiederhergestellt ({i} von {n}). Ein großes Backup dauert einige Minuten",
   "@importStepRestoring": {
     "description": "Data > Import.",

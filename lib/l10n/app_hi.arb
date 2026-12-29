@@ -4678,6 +4678,11 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "इस बैकअप के लिए ऐप का नया संस्करण चाहिए।",
+  "importBackupFromPilot": "आपका डेटा अभी ट्रांसफ़र नहीं हुआ है।",
+  "importBackupUnsupported": "ऐप का यह संस्करण इस फ़ाइल को नहीं पढ़ सकता।",
+  "importRestoreInProgress": "डेटा पहले से ही बहाल किया जा रहा है।",
+  "importRetryAfterRestore": "डेटा बहाल होने के बाद दोबारा कोशिश करें।",
   "importStepRestoring": "{name} बहाल की जा रही है ({n} में से {i})। बड़े बैकअप में कुछ मिनट लगते हैं",
   "@importStepRestoring": {
     "description": "Data > Import.",

@@ -4678,6 +4678,11 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "恢复此备份需要更高版本的应用。",
+  "importBackupFromPilot": "你的数据尚未迁移。",
+  "importBackupUnsupported": "当前版本的应用无法读取此文件。",
+  "importRestoreInProgress": "正在恢复数据。",
+  "importRetryAfterRestore": "请在恢复完成后重试。",
   "importStepRestoring": "正在恢复 {name}（第 {i} 个，共 {n} 个）。较大的备份需要几分钟",
   "@importStepRestoring": {
     "description": "Data > Import.",

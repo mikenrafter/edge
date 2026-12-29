@@ -4664,6 +4664,11 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "Este backup requer uma versão mais recente do app.",
+  "importBackupFromPilot": "Seus dados ainda não foram transferidos.",
+  "importBackupUnsupported": "Esta versão do app não consegue ler este arquivo.",
+  "importRestoreInProgress": "Já há uma restauração em andamento.",
+  "importRetryAfterRestore": "Tente de novo quando a restauração terminar.",
   "importStepRestoring": "A restaurar {name} ({i} de {n}). Uma cópia grande demora alguns minutos",
   "@importStepRestoring": {
     "description": "Data > Import.",

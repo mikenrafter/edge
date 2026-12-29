@@ -4678,6 +4678,11 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "Cette sauvegarde nécessite une version plus récente de l’application.",
+  "importBackupFromPilot": "Vos données n’ont pas encore été transférées.",
+  "importBackupUnsupported": "Cette version de l’application ne peut pas lire ce fichier.",
+  "importRestoreInProgress": "Une restauration est déjà en cours.",
+  "importRetryAfterRestore": "Réessayez une fois la restauration terminée.",
   "importStepRestoring": "Restauration de {name} ({i} sur {n}). Une grosse sauvegarde prend quelques minutes",
   "@importStepRestoring": {
     "description": "Data > Import.",
