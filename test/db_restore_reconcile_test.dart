@@ -106,7 +106,13 @@ void main() {
       'value': 1,
       'updated_at': 10,
     });
-    final alarm = {'id': 'early', 'hour': 6, 'minute': 30, 'updated_at': 1};
+    final alarm = {
+      'id': 'early',
+      'hour': 6,
+      'minute': 30,
+      'weekdays_mask': 1,
+      'updated_at': 1,
+    };
     await db.insert('alarms', alarm);
     final path = await backup(['alarms', 'journal', 'journal_metric'], (
       src,
