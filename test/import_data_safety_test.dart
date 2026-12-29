@@ -453,7 +453,8 @@ void main() {
   group('CloudImporter._writeDay return value (dayCount accuracy)', () {
     test('returns false and does not write when the band already measured '
         'this date', () async {
-      const day = '2026-06-01';
+      // Keep the measured seed independent of the June CSV snapshots above.
+      const day = '2026-07-21';
       await LocalDb.putDayResult(
         dayId: day,
         algoVersion: kAlgoVersion,
@@ -470,7 +471,7 @@ void main() {
     });
 
     test('returns true when it actually writes an unmeasured date', () async {
-      const day = '2026-06-02';
+      const day = '2026-07-22';
       final wrote =
           await CloudImporter.debugWriteDay(day, {'resting_hr': 55}, null);
       expect(wrote, isTrue);

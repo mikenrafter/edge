@@ -41,6 +41,7 @@ void main() {
   // columns + the baseline metric_series the signature folds over).
   Future<void> seedDay(
     String dayId, {
+    DayResultWrite reason = DayResultWrite.ordinary,
     required bool finalized,
     required double rhr,
     required double rmssd,
@@ -49,6 +50,7 @@ void main() {
     double? resp,
   }) async {
     await LocalDb.putDayResult(
+      reason: reason,
       dayId: dayId,
       algoVersion: kAlgoVersion,
       payloadJson: jsonEncode({
@@ -127,6 +129,7 @@ void main() {
     // Re-derive (simulate a rescan recompute) — SAME (day_id, algo_version),
     // refreshed baseline-dependent readiness, still finalized.
     await seedDay(day,
+        reason: DayResultWrite.baselineRescan,
         finalized: true, rhr: 55, rmssd: 60, readiness: 48, resp: 14);
 
     // Exactly ONE row for this day at this version, with the NEW readiness.

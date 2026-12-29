@@ -421,7 +421,10 @@ void main() {
       });
     }
 
-    Future<void> commit(String d) => LocalDb.putDayResult(
+    Future<void> commit(String d, {
+      DayResultWrite reason = DayResultWrite.ordinary,
+    }) => LocalDb.putDayResult(
+          reason: reason,
           dayId: d,
           algoVersion: kAlgoVersion,
           payloadJson: '{"date":"$d"}',
@@ -454,7 +457,8 @@ void main() {
       finalized: true,
       source: 'band',
     );
-    DerivationEngine.debugQuietBetweenReads = () => commit(days[2]);
+    DerivationEngine.debugQuietBetweenReads = () =>
+        commit(days[2], reason: DayResultWrite.baselineRescan);
     addTearDown(() => DerivationEngine.debugQuietBetweenReads = null);
     expect(await engine.debugQuietRepassOwed(days[3], blocked), isTrue);
     DerivationEngine.debugQuietBetweenReads = null;

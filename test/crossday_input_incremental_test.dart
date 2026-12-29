@@ -26,7 +26,10 @@ void main() {
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
   });
 
-  Future<void> putDay(String dayId, double rhr) => LocalDb.putDayResult(
+  Future<void> putDay(String dayId, double rhr, {
+    DayResultWrite reason = DayResultWrite.ordinary,
+  }) => LocalDb.putDayResult(
+        reason: reason,
         dayId: dayId,
         algoVersion: kAlgoVersion,
         payloadJson: jsonEncode({
@@ -61,7 +64,7 @@ void main() {
       isTrue,
     );
     await Future<void>.delayed(const Duration(milliseconds: 5));
-    await putDay('2026-01-11', 58);
+    await putDay('2026-01-11', 58, reason: DayResultWrite.userRederive);
     await DerivationEngine().finalizeImport(const Profile());
 
     final days = {
