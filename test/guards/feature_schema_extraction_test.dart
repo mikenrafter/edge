@@ -3,8 +3,8 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// Pin the pre-extraction file itself so rebasing its parent keeps the same proof.
-const _originalDb = 'e7fd9477d8704c110b5e110e321bdaa2a6b22543';
+// S04 has all 23 original bodies and remains reachable when S06b moves.
+const _originalDb = 'de71a3e220d923b59edd798355fc0b1fe197269b';
 const _db = 'lib/data/db.dart';
 const _parts = {
   'db_schema_features.dart': [
