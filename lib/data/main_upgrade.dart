@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
 
 import '../store/core/numbers.dart';
+import '../store/core/open_file.dart' show readBuildLine;
 import '../store/core/schema_upgrade.dart';
 import '../store/core/store_state.dart';
 
@@ -64,7 +65,7 @@ Future<StoreState?> judgeDatabase(DatabaseExecutor db) async {
   if (!names.contains('build_line')) {
     return (await _mainTables(db, names, stored, kMainNumbers)).refusal;
   }
-  final rows = await db.rawQuery('SELECT * FROM build_line');
+  final rows = await readBuildLine(db.rawQuery);
   if (rows.length != 1) return const StoreUnknown();
   final row = rows.single;
   if (row['line'] is! String ||
@@ -103,7 +104,7 @@ class SchemaUpgrade {
   }) async {
     final names = await _tableNames(db);
     if (names.contains('build_line')) {
-      final marker = await db.rawQuery('SELECT line FROM build_line');
+      final marker = await readBuildLine(db.rawQuery, lineOnly: true);
       if (marker.length != 1 || marker.single['line'] != 'rebuild') {
         throw const StoreRefused(StoreUnknown());
       }

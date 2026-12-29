@@ -15,9 +15,24 @@ Future<String> _ldbExportCopy(
   if (await f.exists()) await f.delete(); // VACUUM INTO requires a fresh path
   Database? copy;
   try {
+    final exclude = excludedFromCopy(backup: includePrefs);
     var archiveCopied = true;
+    var stripTables = const <String>[];
     if (!LocalDb.debugForceAttachExport && await LocalDb._vacuumIntoSupported(db)) {
       await db.execute('VACUUM INTO ?', [dest]);
+      // Inspect the snapshot itself, including dev data left on a release
+      // install. A live schema probe could race with snapshot creation.
+      if (exclude.isNotEmpty) {
+        copy = await openDatabase(dest, singleInstance: false);
+        final names = await copy.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table'");
+        stripTables = names.map((r) => r['name'] as String)
+            .where((name) => exclude.contains(name.toLowerCase())).toList();
+        if (stripTables.isEmpty) {
+          await copy.close();
+          copy = null;
+        }
+      }
     } else {
       // Leave the archive out at copy time: copying it only to delete it
       // and VACUUM again needs roughly three times its size in free space,
@@ -31,12 +46,16 @@ Future<String> _ldbExportCopy(
                   ? "WHERE name NOT IN ('${LocalDb.alarmSnapshot}', '${LocalDb.alarmPendingMirror}', '${LocalDb._kAlarmDeletedWeekdaysCursor}') "
                         "AND name NOT LIKE '${LocalDb._kAlarmDeletedPrefix}%'"
                   : ''),
+        exclude: exclude,
       );
       archiveCopied = includeSubstrateArchive;
     }
-    if ((!includeSubstrateArchive && archiveCopied) || !includePrefs) {
-      copy = await openDatabase(dest, singleInstance: false);
+    if (stripTables.isNotEmpty || (!includeSubstrateArchive && archiveCopied) || !includePrefs) {
+      copy ??= await openDatabase(dest, singleInstance: false);
       if (LocalDb.debugFailExportStrip) throw StateError('test: strip failed');
+      for (final table in stripTables) {
+        await copy.execute('DROP TABLE IF EXISTS "$table"');
+      }
       if (!includeSubstrateArchive && archiveCopied) {
         await copy.delete(SubstrateArchive.table);
       }

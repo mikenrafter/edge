@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../sync/file_log.dart';
+import '../store/core/tables.dart' show excludedFromCopy;
 import 'attach_copy.dart';
 import 'day_label.dart';
 import 'db.dart';
@@ -42,6 +43,7 @@ enum SliceKeep {
 /// why. A table missing here falls back to [_fallback]; the test
 /// test/issue_report_test.dart fails when one is missing, so add it here.
 const Map<String, (SliceKeep, String?, String)> kSliceTables = {
+  'dev_log': (SliceKeep.none, null, 'private diagnostics'),
   'build_line': (SliceKeep.all, null, 'schema and algorithm lineage'),
   // Raw and per-second series: the size of the file.
   'decoded_onehz': (SliceKeep.highRate, 'rec_ts', '1 Hz samples, the bulk of the database'),
@@ -164,7 +166,8 @@ Future<String> _exportRecentSlice({
   final dest = p.join((await getTemporaryDirectory()).path,
       'openstrap_slice_${DateTime.now().microsecondsSinceEpoch}.db');
   await attachCopy(live.path, dest,
-      (db, name) => _where(db, name, cutoff, rawCutoff, cutoffDay));
+      (db, name) => _where(db, name, cutoff, rawCutoff, cutoffDay),
+      exclude: excludedFromCopy(backup: false));
   return dest;
 }
 

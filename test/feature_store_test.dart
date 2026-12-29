@@ -97,13 +97,14 @@ void main() {
     await CoachDb.close();
     await expectLater(CoachDb.debugAssertAllowedBtrees('SELECT * FROM v_insights'),
         throwsA(isA<SqlGuardError>()));
+    await CoachDb.close();
+    await db.execute('DROP VIEW v_insights');
+    await db.execute('CREATE VIEW v_insights AS SELECT * FROM notifications');
     Future<void> empty(String path) async {
       final copy = await databaseFactory.openDatabase(path,
           options: OpenDatabaseOptions(readOnly: true, singleInstance: false));
       try {
-        if ((await _tables(copy)).contains('dev_log')) {
-          expect(await copy.query('dev_log'), isEmpty);
-        }
+        expect(await _tables(copy), isNot(contains('dev_log')));
       } finally {
         await copy.close();
       }
@@ -125,9 +126,9 @@ void main() {
     expect((log.growth as KeptFor).age, const Duration(days: 30));
     final db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     addTearDown(db.close);
-    await repairFeatureTables(db, dev: false);
+    await db.transaction((txn) => repairFeatureTables(txn, dev: false));
     expect(await _tables(db), isNot(contains('dev_log')));
-    await repairFeatureTables(db, dev: true);
+    await db.transaction((txn) => repairFeatureTables(txn, dev: true));
     expect(await _tables(db), contains('dev_log'));
   });
 }

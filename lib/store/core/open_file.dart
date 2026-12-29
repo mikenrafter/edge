@@ -1,21 +1,32 @@
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
 import 'derivation_identity.dart';
 import 'numbers.dart';
+import 'tables.dart';
 
-Future<void> markBuildLine(Database db) =>
-    _markBuildLine(db.execute, db.rawInsert);
-Future<void> markBuildLineIn(Transaction txn) =>
-    _markBuildLine(txn.execute, txn.rawInsert);
+typedef _Insert = Future<int> Function(String, [List<Object?>?]);
+typedef _Query = Future<List<Map<String, Object?>>> Function(String, [List<Object?>?]);
 
-Future<void> _markBuildLine(
-  Future<void> Function(String, [List<Object?>?]) execute,
-  Future<int> Function(String, [List<Object?>?]) insert,
-) async {
-  await execute(
-    'CREATE TABLE IF NOT EXISTS build_line ('
-    'line TEXT PRIMARY KEY, main_schema INTEGER NOT NULL, '
-    'main_algo INTEGER NOT NULL, our_algo INTEGER NOT NULL)',
-  );
+Future<List<Map<String, Object?>>> readBuildLine(_Query query, {bool lineOnly = false}) =>
+    query(lineOnly ? 'SELECT line FROM build_line' : 'SELECT * FROM build_line');
+
+Future<void> markBuildLine(Database db) async {
+  await db.execute(buildLineTable.create);
+  await _stamp(db.rawInsert);
+}
+
+Future<void> markBuildLineIn(Transaction txn) async {
+  await txn.execute(buildLineTable.create);
+  await _stamp(txn.rawInsert);
+}
+
+/// Only the live file gets dev tables. Selected exports and wipes use the
+/// marker-only entry points and keep their existing transaction boundaries.
+Future<void> repairStoreOnOpen(Transaction txn, {required bool dev}) async {
+  await repairFeatureTables(txn, dev: dev);
+  await _stamp(txn.rawInsert);
+}
+
+Future<void> _stamp(_Insert insert) async {
   await insert(
     'INSERT OR REPLACE INTO build_line '
     '(line,main_schema,main_algo,our_algo) VALUES (?,?,?,?)',

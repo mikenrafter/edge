@@ -1,0 +1,135 @@
+// Feature descriptions own schema and disclosure policy. LocalDb owns the
+// transaction in which the live file is repaired.
+import 'package:sqflite/sqflite.dart' show Transaction;
+
+enum StoredKind { record, choice, running, claim, rebuilt }
+
+sealed class Growth {
+  const Growth();
+}
+
+final class KeptFor extends Growth {
+  const KeptFor(this.age);
+  final Duration age;
+}
+
+final class KeptForever extends Growth {
+  const KeptForever({required this.bytesPerYear});
+  final int bytesPerYear;
+}
+
+final class BoundedRows extends Growth {
+  const BoundedRows(this.maximum);
+  final int maximum;
+}
+
+final class StoredTable {
+  const StoredTable(this.name, this.kind, {
+    required this.create,
+    required this.mergeKey,
+    required this.growth,
+    this.additions = const {},
+    this.editStamp,
+    this.privateWords = false,
+    this.devOnly = false,
+  });
+  final String name;
+  final StoredKind kind;
+  final String create;
+  final List<String> mergeKey;
+  final Growth growth;
+  final Map<String, String> additions;
+  final String? editStamp;
+  final bool privateWords;
+  final bool devOnly;
+}
+
+final class FeatureStore {
+  const FeatureStore(this.feature, {this.tables = const []});
+  final String feature;
+  final List<StoredTable> tables;
+}
+
+// The marker travels with a copy so its numbers can be interpreted. It never
+// merges into the destination's own marker.
+const buildLineTable = StoredTable(
+  'build_line', StoredKind.record,
+  create: 'CREATE TABLE IF NOT EXISTS build_line ('
+      'line TEXT PRIMARY KEY, main_schema INTEGER NOT NULL, '
+      'main_algo INTEGER NOT NULL, our_algo INTEGER NOT NULL)',
+  mergeKey: ['line'],
+  growth: BoundedRows(1),
+);
+
+const devLogTable = StoredTable(
+  'dev_log', StoredKind.running,
+  create: 'CREATE TABLE IF NOT EXISTS dev_log ('
+      'id INTEGER PRIMARY KEY, at_ms INTEGER NOT NULL, '
+      'stage INTEGER, outcome INTEGER)',
+  additions: {'stage': 'INTEGER', 'outcome': 'INTEGER'},
+  mergeKey: ['id'],
+  growth: KeptFor(Duration(days: 30)),
+  privateWords: true,
+  devOnly: true,
+);
+
+const kFeatureStores = [
+  FeatureStore('store', tables: [buildLineTable, devLogTable]),
+];
+
+final storedTables = List<StoredTable>.unmodifiable(
+    kFeatureStores.expand((feature) => feature.tables));
+
+final privateTables = Set<String>.unmodifiable(
+    storedTables.where((t) => t.privateWords).map((t) => t.name));
+
+Set<String> excludedFromCopy({required bool backup}) => {
+  for (final t in storedTables)
+    if (backup
+        ? {StoredKind.running, StoredKind.claim, StoredKind.rebuilt}.contains(t.kind)
+        : t.privateWords)
+      t.name,
+};
+
+/// Called by the inventory check with the fixed pre-feature list. Missing
+/// optional tables are fine. Duplicate owners and unaccounted storage fail.
+void validateStores(List<FeatureStore> stores, Set<String> legacy, Set<String> actual) {
+  final known = {for (final name in legacy) name.toLowerCase()};
+  for (final table in stores.expand((s) => s.tables)) {
+    final name = table.name;
+    if (!known.add(name.toLowerCase())) throw StateError('Duplicate table $name');
+    if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name) ||
+        !table.create.startsWith('CREATE TABLE IF NOT EXISTS $name (') ||
+        table.mergeKey.isEmpty) {
+      throw StateError('Invalid table declaration for $name');
+    }
+    final bounded = switch (table.growth) {
+      KeptFor(:final age) => age > Duration.zero,
+      KeptForever(:final bytesPerYear) => bytesPerYear > 0,
+      BoundedRows(:final maximum) => maximum > 0,
+    };
+    if (!bounded || (table.kind == StoredKind.claim && table.growth is! KeptFor)) {
+      throw StateError('Missing growth policy for $name');
+    }
+  }
+  final unknown = actual.difference(known);
+  if (unknown.isNotEmpty) throw StateError('Undescribed tables $unknown');
+}
+
+/// The caller has already admitted the file. Only schema-sized reads run here.
+/// Failures propagate to the existing transaction, including the marker write.
+Future<void> repairFeatureTables(Transaction txn, {required bool dev}) async {
+  for (final table in storedTables) {
+    if (table.devOnly && !dev) continue;
+    await txn.execute(table.create);
+    if (table.additions.isEmpty) continue;
+    final info = await txn.rawQuery('PRAGMA table_info("${table.name}")');
+    final columns = {for (final c in info) c['name']};
+    for (final column in table.additions.entries) {
+      if (!columns.contains(column.key)) {
+        await txn.execute('ALTER TABLE "${table.name}" ADD COLUMN '
+            '"${column.key}" ${column.value}');
+      }
+    }
+  }
+}

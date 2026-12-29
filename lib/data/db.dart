@@ -3,6 +3,7 @@ import 'open_schema.dart';
 import 'store_open.dart';
 import '../store/core/numbers.dart';
 import '../store/core/open_file.dart';
+import '../store/core/tables.dart' show excludedFromCopy;
 import 'main_upgrade.dart';
 import '../store/core/restore_copy.dart';
 import '../store/core/store_state.dart';
@@ -27,7 +28,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha1;
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, visibleForTesting;
 import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -1681,7 +1682,7 @@ class LocalDb {
       },
       onOpen: (db) async {
         await _repairOpenSchema(db);
-        await db.scopedTransaction(markBuildLineIn);
+        await db.scopedTransaction((txn) => repairStoreOnOpen(txn, dev: kDebugMode));
         // This phone's own database only: [_repairOpenSchema] also opens
         // export copies, where it would write a setting the user never chose.
         // Best effort — a failure must not get the database quarantined; the

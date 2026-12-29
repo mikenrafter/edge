@@ -19,14 +19,16 @@ typedef AttachCopyWhere = Future<String?> Function(
 /// source is only ever READ. On failure [dest] is deleted and the error
 /// rethrown.
 Future<void> attachCopy(
-    String srcPath, String dest, AttachCopyWhere whereFor) async {
+    String srcPath, String dest, AttachCopyWhere whereFor,
+    {Set<String> exclude = const {}}) async {
   await deleteDatabase(dest);
   final out = await openDatabase(dest, singleInstance: false);
   try {
     await out.execute('ATTACH DATABASE ? AS src', [srcPath]);
-    final schema = await out.rawQuery(
-        "SELECT type, name, sql FROM src.sqlite_master WHERE sql IS NOT NULL "
-        "AND name NOT LIKE 'sqlite_%' ORDER BY rowid");
+    final schema = (await out.rawQuery(
+        "SELECT type, name, tbl_name, sql FROM src.sqlite_master WHERE sql IS NOT NULL "
+        "AND name NOT LIKE 'sqlite_%' ORDER BY rowid"))
+        .where((r) => !exclude.contains((r['tbl_name'] as String).toLowerCase()));
     final have = {
       for (final r in await out.rawQuery(
           "SELECT name FROM main.sqlite_master WHERE type = 'table'"))

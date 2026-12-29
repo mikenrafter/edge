@@ -41,6 +41,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../data/db.dart';
+import '../store/core/tables.dart' show privateTables;
 import '../platform/vitals_only.dart';
 
 /// Thrown by [CoachDb.guardAndPrepare] when a query is rejected. The reason is
@@ -549,6 +550,9 @@ class CoachDb {
       final tbl = r['tbl_name']?.toString();
       if (rp != null && rp > 0 && tbl != null) tableOfRoot[rp] = tbl;
     }
+    // Never inherit permission from a view that accidentally projects
+    // private data. Remove the table and every covering index it owns.
+    roots.removeWhere((rp) => privateTables.contains(tableOfRoot[rp]?.toLowerCase()));
     final allowedTables = <String>{
       for (final rp in roots)
         if (tableOfRoot[rp] != null) tableOfRoot[rp]!,
