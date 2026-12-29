@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/hyrox_plan.dart';
+import 'package:openstrap_edge/data/hyrox_store.dart';
 
 const _dbName = 'openstrap_restore_changed_rows_test.db';
 
@@ -149,4 +151,30 @@ void main() {
       }
     });
   }
+
+  test('a newer HYROX session does not count its unchanged segments again',
+      () async {
+    final db = await LocalDb.instance;
+    const id = 'hx_replay';
+    await HyroxDb.create(db, HyroxSession(
+      id: id,
+      kind: 'race',
+      preset: 'hyrox',
+      status: 'armed',
+      plan: HyroxPlan.race('hyrox'),
+      createdAt: 1,
+      updatedAt: 2,
+    ));
+    final backup = await _snapshot('changed_rows.db');
+    // An older local parent makes restore delete and rewrite all eight rounds.
+    await db.update('hyrox_session', {'updated_at': 1},
+        where: 'id = ?', whereArgs: [id]);
+
+    final first = await LocalDb.importFromDbFile(backup);
+    final race = await HyroxDb.byId(db, id);
+    expect(race!.updatedAt, 2);
+    expect(race.segments, hasLength(8));
+    expect(_changed(first), 1);
+    expect(_changed(await LocalDb.importFromDbFile(backup)), 0);
+  });
 }
