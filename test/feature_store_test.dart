@@ -7,6 +7,8 @@ import 'package:openstrap_edge/coach/coach_db.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/recent_slice.dart';
 import 'package:openstrap_edge/data/restore_classification.dart';
+import 'package:openstrap_edge/store/core/derivation_identity.dart' show kAlgoVersion;
+import 'package:openstrap_edge/store/core/open_file.dart';
 import 'package:openstrap_edge/store/core/tables.dart';
 import 'package:sqflite_common/sqflite_logger.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -68,6 +70,33 @@ void main() {
     check(const KeptForever(bytesPerYear: 1024));
     expect(() => check(const KeptForever(bytesPerYear: 0)), throwsStateError);
     expect(() => check(const KeptFor(Duration.zero)), throwsStateError);
+  });
+
+  test('failed_build_line_stamp_rolls_back_dev_log_repair', () async {
+    final db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    addTearDown(db.close);
+    await db.execute(buildLineTable.create);
+    await db.execute("CREATE TRIGGER reject_stamp BEFORE INSERT ON build_line "
+        "BEGIN SELECT RAISE(ABORT, 'stamp rejected'); END");
+    await expectLater(
+      db.transaction((txn) => repairStoreOnOpen(txn, dev: true)),
+      throwsA(isA<DatabaseException>().having(
+          (e) => e.toString(), 'message', contains('stamp rejected'))),
+    );
+    expect(await _tables(db), isNot(contains('dev_log')));
+  });
+
+  test('same_version_reopen_refreshes_stale_algorithm', () async {
+    final db = await LocalDb.instance;
+    final marker = (await db.query('build_line')).single;
+    expect(marker['our_algo'], kAlgoVersion);
+    expect(await db.update('build_line', {'our_algo': kAlgoVersion - 1}), 1);
+    await LocalDb.close();
+    LocalDb.lastRebuild = null;
+    final reopened = await LocalDb.instance;
+    expect(LocalDb.lastRebuild, isNull);
+    expect(await reopened.getVersion(), LocalDb.schemaVersion);
+    expect(await reopened.query('build_line'), [marker]);
   });
 
   test('missing_feature_columns_repair_twice', () async {

@@ -69,6 +69,28 @@ void main() {
     }
   });
 
+  test('exports_leave_no_private_rows_in_free_pages', () async {
+    final db = await LocalDb.instance;
+    // SQLite stores this integer as the six bytes of Z17C34. Fill enough
+    // pages that adding backup preferences cannot reuse all dropped pages.
+    final batch = db.batch();
+    for (var i = 0; i < 1000; i++) {
+      batch.insert('dev_log', {'at_ms': 0x5a3137433334});
+    }
+    await batch.commit(noResult: true);
+    for (final attach in [true, false]) {
+      LocalDb.debugForceAttachExport = attach;
+      for (final prefs in [true, false]) {
+        final path = await LocalDb.exportCopy(includePrefs: prefs);
+        try {
+          expectNoSecretIn(path, ['Z17C34']);
+        } finally {
+          await deleteDatabase(path);
+        }
+      }
+    }
+  });
+
   test('export_paths_preserve_rows_and_scope', () async {
     final db = await LocalDb.instance;
     const day = '2026-09-21';
