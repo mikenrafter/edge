@@ -51,11 +51,13 @@ Iterable<String> relations(String text) sync* {
       pendingOn = false;
     } else if (word == 'table_info' && at(j) == '(') {
       j++;
-    } else if (word == 'table' && const {'create', 'alter', 'drop'}.contains(at(i - 1))) {
+    } else if (word == 'table' &&
+        const {'create', 'alter', 'drop', 'temp', 'temporary', 'virtual'}.contains(at(i - 1))) {
       if (at(j) == 'if') j += at(j + 1) == 'not' ? 3 : 2;
     } else if (word == 'update' && !pendingOn && at(i - 1) != 'do') {
       if (at(j) == 'or') j += 2;
     } else if (word == 'from' || word == 'join' || word == 'into' ||
+        word == 'references' ||
         (word == ',' && from.contains(depth))) {
       // The next token names the table, or begins a nested SELECT.
     } else {

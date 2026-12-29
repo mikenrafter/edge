@@ -127,6 +127,18 @@ class _Uses extends RecursiveAstVisitor<void> {
   final String owner;
   final Map<String, String> tables;
   final _reported = <int>{};
+  final _locals = <LocalVariableElement, String>{};
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final element = node.declaredFragment?.element;
+    final initializer = node.initializer;
+    if (node.isFinal && element is LocalVariableElement && initializer != null) {
+      final value = _value(initializer);
+      if (value != null) _locals[element] = value;
+    }
+    super.visitVariableDeclaration(node);
+  }
 
   void reject(AstNode node, String why) {
     if (_reported.add(node.offset)) rule.reportAtNode(node, arguments: [why]);
@@ -180,9 +192,9 @@ class _Uses extends RecursiveAstVisitor<void> {
       final element = node.methodName.element;
       final source = element?.library?.uri.toString();
       final database = source == null || source.startsWith('package:sqflite');
-      if (database && !_descriptionField(first, 'create')) {
+      if (database && !(owner == 'store' && _descriptionField(first, 'create'))) {
         final text = _value(first);
-        if (text == null) {
+        if (text == null || (raw && text.trimLeft().startsWith('?'))) {
           if (owner != 'main') reject(first, 'Cannot resolve the SQL passed to $method.');
         } else if (raw) {
           sql(first, text);
@@ -205,6 +217,40 @@ class _Uses extends RecursiveAstVisitor<void> {
       reject(node, 'Pass the transaction to the owner instead of forwarding a SQL method.');
     }
   }
+
+  String? _value(Expression node) {
+    switch (node) {
+      case SimpleStringLiteral():
+        return node.value;
+      case AdjacentStrings():
+        return node.strings.map(_value).join();
+      case StringInterpolation():
+        return node.elements.map((e) {
+          if (e is InterpolationString) return e.value;
+          final expr = (e as InterpolationExpression).expression;
+          // The store repairs the registered names in its description loop.
+          if (_descriptionField(expr, 'name')) return '__descriptor__';
+          return _value(expr) ?? '?';
+        }).join();
+      case ParenthesizedExpression():
+        return _value(node.expression);
+      case BinaryExpression() when node.operator.lexeme == '+':
+        return (_value(node.leftOperand) ?? '?') + (_value(node.rightOperand) ?? '?');
+    }
+    final element = switch (node) {
+      Identifier() => node.element,
+      PropertyAccess() => node.propertyName.element,
+      _ => null,
+    };
+    if (element is LocalVariableElement && element.isFinal && !element.isConst) {
+      return _locals[element];
+    }
+    final variable = element is GetterElement ? element.variable : element;
+    if (variable is VariableElement && variable.isConst) {
+      return variable.computeConstantValue()?.toStringValue();
+    }
+    return null;
+  }
 }
 
 bool _descriptionField(Expression node, String field) {
@@ -216,35 +262,4 @@ bool _descriptionField(Expression node, String field) {
   return element is GetterElement && element.name == field &&
       element.enclosingElement.name == 'StoredTable' &&
       element.library.uri.path.endsWith('/store/core/tables.dart');
-}
-
-String? _value(Expression node) {
-  switch (node) {
-    case SimpleStringLiteral():
-      return node.value;
-    case AdjacentStrings():
-      return node.strings.map(_value).join();
-    case StringInterpolation():
-      return node.elements.map((e) {
-        if (e is InterpolationString) return e.value;
-        final expr = (e as InterpolationExpression).expression;
-        // The store repairs the registered names in its description loop.
-        if (_descriptionField(expr, 'name')) return '__descriptor__';
-        return _value(expr) ?? '?';
-      }).join();
-    case ParenthesizedExpression():
-      return _value(node.expression);
-    case BinaryExpression() when node.operator.lexeme == '+':
-      return (_value(node.leftOperand) ?? '?') + (_value(node.rightOperand) ?? '?');
-  }
-  final element = switch (node) {
-    Identifier() => node.element,
-    PropertyAccess() => node.propertyName.element,
-    _ => null,
-  };
-  final variable = element is GetterElement ? element.variable : element;
-  if (variable is VariableElement && variable.isConst) {
-    return variable.computeConstantValue()?.toStringValue();
-  }
-  return null;
 }
