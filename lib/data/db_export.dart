@@ -86,6 +86,8 @@ Future<String> _ldbExportCopy(
   Database db, {
   required bool includeSubstrateArchive,
   required bool includePrefs,
+  required bool includeSounds,
+  SoundFiles? sounds,
   Directory? into,
 }) async {
   final tmp = into ?? await getTemporaryDirectory();
@@ -126,7 +128,10 @@ Future<String> _ldbExportCopy(
     }
     await copy.close();
     copy = null;
-    if (includePrefs) await writeBackupPrefs(dest, snapshotMs: stamp);
+    if (includePrefs) {
+      await writeBackupPrefs(dest, snapshotMs: stamp,
+          sounds: sounds, includeSounds: includeSounds);
+    }
   } catch (_) {
     // The caller never learns the path of a failed copy, so nobody else
     // could ever delete it: a full copy of the database left in temp.

@@ -10478,9 +10478,12 @@ class LocalDb {
   static Future<String> exportCopy({
     bool includeSubstrateArchive = true,
     bool includePrefs = true,
+    SoundFiles? sounds,
+    bool includeSounds = true,
     Directory? into,
   }) => withStorageOperation(() => _exportCopy(
         includeSubstrateArchive: includeSubstrateArchive,
+        sounds: sounds, includeSounds: includeSounds,
         includePrefs: includePrefs,
         into: into,
       ));
@@ -10488,10 +10491,13 @@ class LocalDb {
   static Future<String> _exportCopy({
     bool includeSubstrateArchive = true,
     bool includePrefs = true,
+    SoundFiles? sounds,
+    bool includeSounds = true,
     Directory? into,
   }) async {
     final db = await instance;
     return _ldbExportCopy(db, includeSubstrateArchive: includeSubstrateArchive,
+        sounds: sounds, includeSounds: includeSounds,
         includePrefs: includePrefs, into: into);
   }
 
@@ -10949,7 +10955,7 @@ class LocalDb {
   /// [progress], when given, is filled as the merge runs so a caller that
   /// catches an error can say how much was already committed.
   static Future<ImportSummary> importFromDbFile(String path,
-      {RestoreProgress? progress, int? resetGeneration}) {
+      {RestoreProgress? progress, int? resetGeneration, SoundFiles? sounds}) {
     final gen = resetGeneration ?? ResetGate.generation;
     final acceptedBeforeReset = !ResetGate.active && !ResetGate.changedSince(gen);
     return withStorageOperation(() {
@@ -10959,13 +10965,13 @@ class LocalDb {
         throw StateError(
             'The restore was cancelled because app data was reset.');
       }
-      return _importFromDbFile(path, progress: progress);
+      return _importFromDbFile(path, progress: progress, sounds: sounds);
     });
   }
 
   static Future<ImportSummary> _importFromDbFile(String path,
-      {RestoreProgress? progress}) =>
-      _ldbWithRestoreSource(path, (source) => _restoreFromDbFile(source, progress));
+      {RestoreProgress? progress, SoundFiles? sounds}) =>
+      _ldbWithRestoreSource(path, (source) => _restoreFromDbFile(source, progress, sounds));
 
   /// Startup defaults alone do not establish an install. Setup, a successful
   /// prior restore, or hand-entered/history rows do, even without a band.
@@ -10982,7 +10988,7 @@ class LocalDb {
       _ldbBackupPrefsFreshInstall(db, pending: pending);
 
   static Future<ImportSummary> _restoreFromDbFile(String path,
-      [RestoreProgress? progress]) async {
+      [RestoreProgress? progress, SoundFiles? sounds]) async {
     // Refuse an incompatible backup before opening or changing the live store.
     final (:algorithms, :hasSettings, :hasUnifiedAlarms, :legacyBackupRows, :skipLegacySchedule) =
         await _ldbInspectRestore(path);
@@ -11055,7 +11061,7 @@ class LocalDb {
         final phase = prog.phase;
         try {
           final restored = await restoreBackupPrefs(path, prog.counts,
-              acceptSelection: acceptSelection,
+              sounds: sounds, acceptSelection: acceptSelection,
               freshInstall: fresh, dropHealthExports: true, progress: prog);
           prog.settings = restored;
           // Bookkeeping failure must not be reported as a settings failure.
@@ -11091,7 +11097,7 @@ class LocalDb {
     final ImportSummary summary;
     try {
       summary = await restoreBackupPrefs(path, counts,
-          acceptSelection: acceptSelection,
+          sounds: sounds, acceptSelection: acceptSelection,
           freshInstall: fresh, dropHealthExports: true, progress: prog);
     } catch (_) {
       // The merge committed rows, so a retry sees an established phone; keep

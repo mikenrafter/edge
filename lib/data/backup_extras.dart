@@ -1,10 +1,11 @@
 import '../store/core/transaction_scope.dart';
-import '../store/core/settings.dart' show kPrefsNotBackedUp, expectedPrefType, declaredSettings;
+import '../store/core/settings.dart' show kPrefsNotBackedUp, expectedPrefType, declaredSettings, StoredSetting;
 export '../store/core/settings.dart'
     show kPrefsNotBackedUp, kPrefTypes, kPrefTypeFamilies, expectedPrefType;
 // Settings carried by full exports. These tables exist only in the copy;
 // the live schema and database restore table list never include them.
 import 'dart:collection';
+import 'dart:io';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
@@ -13,6 +14,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../platform/coach_defaults.dart' show kDefaultCoachBaseUrl;
+
+part 'backup_sounds.dart';
 
 const Map<String, String> kSecretsNotBackedUp = {
   'lib/coach/coach_config.dart': 'coach API key is a credential in secure '
@@ -47,6 +50,7 @@ final class RestoreReport {
     this.erasedAgain = 0,
     this.missingFiles = const [],
     this.filesOmitted,
+    this.sounds = const {},
   });
 
   final Map<String, int> restored;
@@ -55,6 +59,7 @@ final class RestoreReport {
   final int unreadable, erasedAgain;
   final List<String> missingFiles;
   final bool? filesOmitted;
+  final Map<String, SoundStatus> sounds;
 
   // A tie does not prove a recreation. An undated copy cannot establish
   // when it was taken, even if the filesystem supplies a modification time.
@@ -172,7 +177,8 @@ Object? _withoutReproState(Object? raw) {
   }
 }
 
-Future<void> writeBackupPrefs(String path, {int? snapshotMs}) async {
+Future<void> writeBackupPrefs(String path, {int? snapshotMs,
+    SoundFiles? sounds, bool includeSounds = true}) async {
   final stamp = snapshotMs ?? DateTime.now().millisecondsSinceEpoch;
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
@@ -252,6 +258,7 @@ bool _needsServerReentry(String? saved) {
 
 Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
   required bool freshInstall,
+  SoundFiles? sounds,
   bool dropHealthExports = false,
   Future<bool> Function(String, Object?)? acceptSelection,
   RestoreProgress? progress,

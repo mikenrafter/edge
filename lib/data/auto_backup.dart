@@ -26,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../platform/prefs.dart';
 import '../sync/reset_gate.dart';
+import 'backup_extras.dart' show SoundFiles;
 import 'backup_storage.dart';
 import 'db.dart';
 import 'storage_operation.dart';
@@ -351,6 +352,7 @@ Future<BackupOutcome> runBackup({
   DateTime? now,
   Future<String> Function()? exportSnapshot,
   BackupStorage? storage,
+  SoundFiles? sounds,
 }) {
   final acceptedBeforeReset = _resetPending == 0 && !ResetGate.active;
   return _serialize(
@@ -362,6 +364,7 @@ Future<BackupOutcome> runBackup({
         now: now,
         exportSnapshot: exportSnapshot,
         storage: storage,
+        sounds: sounds,
       );
     }),
   );
@@ -373,6 +376,7 @@ Future<BackupOutcome> _runBackup({
   // left the queue-recovery case unverifiable.
   Future<String> Function()? exportSnapshot,
   BackupStorage? storage,
+  SoundFiles? sounds,
 }) async {
   if (ResetGate.active) return const BackupOutcome(skipped: true);
   final when = now ?? DateTime.now();
@@ -392,7 +396,7 @@ Future<BackupOutcome> _runBackup({
     // deflated year of history is the one thing gzip cannot help with. The
     // manual "Export the database" keeps it.
     final snapshot = await (exportSnapshot ??
-        () => LocalDb.exportCopy(includeSubstrateArchive: false))();
+        () => LocalDb.exportCopy(includeSubstrateArchive: false, sounds: sounds))();
     final tmp = File(snapshot);
     // Publish only after compression and the destination stream have closed.
     // A provider that cannot rename safely fails without running retention.
@@ -547,6 +551,7 @@ Future<BackupOutcome> runBackupIfDue({
   DateTime? now,
   Future<String> Function()? exportSnapshot,
   BackupStorage? storage,
+  SoundFiles? sounds,
 }) {
   final acceptedBeforeReset = _resetPending == 0 && !ResetGate.active;
   return _serialize(
@@ -572,6 +577,7 @@ Future<BackupOutcome> runBackupIfDue({
         now: when,
         exportSnapshot: exportSnapshot,
         storage: storage,
+        sounds: sounds,
       );
       // A skip (a reset began mid-call) is not a failure; leave the stamp alone.
       if (outcome.succeeded) {

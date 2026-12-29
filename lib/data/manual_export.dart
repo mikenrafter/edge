@@ -16,7 +16,7 @@ import 'package:flutter/foundation.dart'
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' show openDatabase, deleteDatabase;
 
-import 'backup_extras.dart' show writeBackupPrefs;
+import 'backup_extras.dart' show SoundFiles, writeBackupPrefs;
 import 'backup_storage.dart' show AndroidBackupStorage;
 
 enum ExportScope { full, metrics, settings }
@@ -38,13 +38,16 @@ const kHeartRateExportKey = 'heart_rate';
 /// full export: no credentials, no install identity.
 Future<String> exportSettingsCopy({
   required Directory into,
+  SoundFiles? sounds,
+  bool includeSounds = true,
   DateTime? now,
 }) async {
   final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
   final dest = p.join(into.path, 'openstrap_settings_$stamp.db');
   try {
     await (await openDatabase(dest, singleInstance: false)).close();
-    await writeBackupPrefs(dest, snapshotMs: stamp);
+    await writeBackupPrefs(dest, snapshotMs: stamp,
+        sounds: sounds, includeSounds: includeSounds);
   } catch (_) {
     try {
       await deleteDatabase(dest);
