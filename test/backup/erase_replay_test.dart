@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/data/backup_extras.dart';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/manual_export.dart';
+import 'package:openstrap_edge/store/core/tables.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'backup_support.dart';
@@ -27,6 +30,34 @@ Future<String> sourceFile(BackupEnv env, List<Map<String, Object?>> rows) async 
   return path;
 }
 
+final fixtures = FeatureStore('fixtures', tables: [
+  for (final kind in EraseKind.values)
+    StoredTable('fixture_${kind.name}', StoredKind.record,
+      create: 'CREATE TABLE IF NOT EXISTS fixture_${kind.name} ('
+          'id TEXT PRIMARY KEY, edited INTEGER, words TEXT, sound TEXT)',
+      mergeKey: const ['id'], editStamp: 'edited', eraseKind: kind,
+      selectedBy: ['selected_${kind.name}'],
+      growth: const BoundedRows(1000), privateWords: true),
+]);
+
+Future<void> createOwners(Database db) async {
+  for (final t in fixtures.tables) {
+    await db.execute(t.create);
+  }
+}
+
+Future<Database> live() async {
+  final db = await LocalDb.instance;
+  await createOwners(db);
+  return db;
+}
+
+Map<String, Object?> item(String id, Object? stamp) =>
+    {'id': id, 'edited': stamp, 'words': 'private-$id', 'sound': '$id.wav'};
+
+Future<Set<String>> ids(Database db, String kind) async =>
+    {for (final row in await db.query('fixture_$kind')) row['id'] as String};
+
 void main() {
   late BackupEnv env;
   setUpAll(() async => env = await BackupEnv.create('d7b_live.sqlite'));
@@ -34,6 +65,7 @@ void main() {
   setUp(() async {
     await env.wipe();
     await setPrefs({});
+    LocalDb.debugAdditionalStore = fixtures;
   });
   tearDown(() {
     LocalDb.debugBeforePageCommit = null;
@@ -102,5 +134,198 @@ void main() {
     addTearDown(() => deleteDatabase(rebuild.quarantinePath));
     expect(rebuild.salvaged['erased'], 1);
     expect(await db.query('erased'), [marker('note', 'lost', 15)]);
+  });
+
+  for (final rows in [true, false]) {
+    test('delete_survives_older_backup_and_second_phone rows=$rows', () async {
+      LocalDb.debugRowByRowMerge = rows;
+      LocalDb.debugForceAttachExport = rows;
+      final source = await live();
+      await setPrefs({'selected_note': 'tie', 'selected_alarm': 'keep'});
+      for (final (id, stamp) in <(String, Object?)>[
+        ('tie', 20), ('older', 10), ('new', 21), ('undated', null),
+        ('unknown', 'bad'), ('future', 1 << 62), ('elsewhere', 5),
+      ]) {
+        await source.insert('fixture_note', item(id, stamp));
+      }
+      await source.insert('fixture_alarm', item('tie', 1));
+      await source.insert('fixture_alarm', item('keep', 1));
+      final old = await LocalDb.exportCopy();
+      await env.wipe();
+      final db = await live();
+      for (final id in ['tie', 'older', 'new', 'undated', 'unknown', 'future']) {
+        await db.insert('erased', marker('note', id, 20));
+      }
+      final r = await LocalDb.importFromDbFile(old);
+      expect(r.report.erasedAgain, 5);
+      expect(r.report.restored['fixtures'], 4);
+      expect(await ids(db, 'note'), {'new', 'elsewhere'});
+      expect(await ids(db, 'alarm'), {'tie', 'keep'});
+      expect((await allPrefs())['selected_note'], isNull);
+      expect((await allPrefs())['selected_alarm'], 'keep');
+      expect((await db.query('fixture_note', where: "id = 'new'")).single, item('new', 21));
+
+      final next = await LocalDb.exportCopy();
+      await env.wipe();
+      final second = await live();
+      await second.insert('erased', marker('note', 'older', 30));
+      await second.insert('erased', marker('note', 'tie', 5));
+      for (final (id, stamp) in <(String, Object?)>[
+        ('tie', 20), ('older', 25), ('new', 22), ('undated', null),
+        ('unknown', 'bad'), ('future', 1 << 62),
+      ]) {
+        await second.insert('fixture_note', item(id, stamp));
+      }
+      final gz = File('$next.gz');
+      await gz.writeAsBytes(gzip.encode(await File(next).readAsBytes()));
+      final restored = await LocalDb.importFromDbFile(gz.path);
+      expect(restored.report.erasedAgain, 5);
+      expect(await ids(second, 'note'), {'new', 'elsewhere'});
+      expect((await second.query('fixture_note', where: "id = 'new'")).single, item('new', 22));
+      final marks = await second.query('erased');
+      expect(marks, hasLength(6));
+      expect(marks, contains(marker('note', 'older', 30)));
+      expect(marks, contains(marker('note', 'tie', 20)));
+      expect((await LocalDb.importFromDbFile(next)).report.erasedAgain, 0);
+      expect((await LocalDb.importFromDbFile(old)).report.erasedAgain, 5);
+      expect(await ids(second, 'note'), {'new', 'elsewhere'});
+    });
+  }
+
+  test('marker and suppression roll back together and replay on retry', () async {
+    final db = await live();
+    await db.insert('fixture_moment', item('one', 10));
+    await db.execute("CREATE TRIGGER block BEFORE DELETE ON fixture_moment "
+        "BEGIN SELECT RAISE(ABORT,'cannot suppress'); END");
+    final path = await sourceFile(env, [marker('moment', 'one', 20)]);
+    final progress = RestoreProgress();
+    await expectLater(LocalDb.importFromDbFile(path, progress: progress),
+        throwsA(isA<DatabaseException>()));
+    expect(progress.report.erasedAgain, 0);
+    expect(progress.committed, isFalse);
+    expect(await db.query('erased'), isEmpty);
+    expect(await ids(db, 'moment'), {'one'});
+    await db.execute('DROP TRIGGER block');
+    expect((await LocalDb.importFromDbFile(path)).report.erasedAgain, 1);
+    expect(await ids(db, 'moment'), isEmpty);
+  });
+
+  test('a marker never targets an ambiguous key or a different spelling', () async {
+    final db = await live();
+    await db.execute('DROP TABLE fixture_alarm');
+    await db.execute('CREATE TABLE fixture_alarm (id TEXT COLLATE NOCASE, edited INTEGER)');
+    for (final id in ['dup', 'dup', 'UPPER', 'other']) {
+      await db.insert('fixture_alarm', {'id': id, 'edited': 1});
+    }
+    final path = await sourceFile(env, [
+      marker('alarm', 'lower', 25), marker('alarm', 'upper', 25),
+      marker('alarm', 'dup', 25),
+    ]);
+    await expectLater(LocalDb.importFromDbFile(path), throwsStateError);
+    expect(await db.query('fixture_alarm'), hasLength(4));
+    expect(await db.query('erased'), isEmpty);
+  });
+
+  test('settings-only import gates private selection and uses local deletion time', () async {
+    final db = await live();
+    final before = DateTime.now().subtract(const Duration(days: 2));
+    final deleted = before.millisecondsSinceEpoch + 10;
+    await setPrefs({'selected_alarm': 'gone', 'theme_choice': 'dark'});
+    final path = await exportSettingsCopy(into: env.root, now: before);
+    await setPrefs({});
+    await db.insert('erased', marker('alarm', 'gone', deleted));
+    final result = await LocalDb.importFromDbFile(path);
+    expect(result.report.latestDeleteMs, deleted);
+    expect(result.report.olderThanLastDelete(), isTrue);
+    expect(result.report.mayShowPrivateWords(), isFalse);
+    expect(await allPrefs(), {'theme_choice': 'dark'});
+    final backup = await openDatabase(path, singleInstance: false);
+    await backup.execute('DROP TABLE backup_snapshot');
+    await backup.close();
+    await setPrefs({});
+    final unknown = await LocalDb.importFromDbFile(path);
+    expect(unknown.report.olderThanLastDelete(), isNull);
+    expect(unknown.report.mayShowPrivateWords(), isFalse);
+    expect(await allPrefs(), {'theme_choice': 'dark'});
+  });
+
+  test('interrupted_replay_never_resurrects_private_rows', () async {
+    final path = await sourceFile(env, [
+      marker('note', 'first', 30),
+      for (var i = 1; i < 400; i++) marker('moment', 'item-$i', 5),
+      marker('note', 'last', 45),
+    ]);
+    final source = await openDatabase(path, singleInstance: false);
+    await createOwners(source);
+    final batch = source.batch();
+    batch.insert('fixture_note', item('first', 10));
+    for (var i = 1; i < 400; i++) {
+      batch.insert('fixture_note', item('item-$i', 5));
+    }
+    batch.insert('fixture_note', item('last', 45));
+    batch.insert('fixture_moment', item('sentinel', 5));
+    await batch.commit(noResult: true);
+    await source.close();
+    await setPrefs({'selected_note': 'last', 'theme_choice': 'dark'});
+    await writeBackupPrefs(path, snapshotMs: 5);
+    for (var stop = 1; stop <= 5; stop++) {
+      await env.wipe();
+      final db = await live();
+      await db.insert('fixture_note', item('first', 20));
+      final progress = RestoreProgress();
+      var page = 0;
+      LocalDb.debugBeforePageCommit = (_) async {
+        if (++page == stop) throw StateError('stop');
+      };
+      await expectLater(LocalDb.importFromDbFile(path, progress: progress),
+          throwsA(isA<StateError>().having((e) => e.message, 'cause', 'stop')));
+      LocalDb.debugBeforePageCommit = null;
+      await LocalDb.close();
+      final reopened = await live();
+      final seen = await ids(reopened, 'note');
+      expect(seen.contains('first'), stop == 1);
+      expect(seen, isNot(contains('last')));
+      expect(seen.length, stop == 1 ? 1 : stop >= 4 ? 399 : 0);
+      expect((await reopened.query('erased')).length, [0, 400, 401, 401, 401][stop - 1]);
+      expect(progress.report.erasedAgain, [0, 1, 1, 1, 2][stop - 1]);
+      expect(progress.report.restored['fixtures'] ?? 0, stop >= 4 ? 399 : 0);
+      expect((await allPrefs())['selected_note'], isNull);
+      if (stop > 1) {
+        expect(progress.settings!.report.mayShowPrivateWords(), isFalse);
+        expect((await allPrefs())['theme_choice'], 'dark');
+      }
+      final retry = await LocalDb.importFromDbFile(path);
+      expect(retry.report.erasedAgain, 2);
+      expect(retry.report.latestDeleteMs, 45);
+      expect((await ids(reopened, 'note')).length, 399);
+      expect(await ids(reopened, 'moment'), {'sentinel'});
+      expect(await reopened.query('erased'), hasLength(401));
+      expect((await allPrefs())['selected_note'], isNull);
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('replacement sanitizes only the staged file before publishing its note', () async {
+    final path = await sourceFile(env, [marker('note', 'old', 20)]);
+    final src = await openDatabase(path, singleInstance: false);
+    await createOwners(src);
+    await src.insert('fixture_note', item('old', 10));
+    await src.insert('fixture_note', item('new', 10));
+    await src.execute("CREATE TRIGGER foreign_delete AFTER DELETE ON fixture_note "
+        "BEGIN DELETE FROM fixture_note; END");
+    await src.close();
+    final bytes = await File(path).readAsBytes();
+    await live();
+    await LocalDb.close();
+    await expectLater(LocalDb.restoreStoreCopy(path, freeBytes: () async => 1 << 30,
+        afterStep: (step) async {
+          if (step == 'note') throw StateError('stop');
+        }), throwsStateError);
+    final restored = await LocalDb.instance;
+    expect(await ids(restored, 'note'), {'new'});
+    expect(await restored.query('erased'), [marker('note', 'old', 20)]);
+    expect(await File(path).readAsBytes(), bytes);
+    await for (final f in Directory(env.dbDir).list()) {
+      if (f.path.startsWith('${env.dbDir}/${LocalDb.dbName}.newer-')) await f.delete();
+    }
   });
 }
