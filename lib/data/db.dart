@@ -11951,10 +11951,11 @@ class LocalDb {
   /// Import another device's exported OpenStrap DB ([path], from [exportCopy] +
   /// share) by MERGING its rows into this one (INSERT-OR-REPLACE). Covers derived
   /// results, the metric series, user data, and the raw ledger so the receiving
-  /// device has the full history (and can re-derive). Same app ⇒ same schema; a
-  /// table missing in the source is skipped. Locally FINALIZED day_result rows
-  /// are protected — an import never overwrites them. Returns per-table counts
-  /// of rows actually copied.
+  /// device can re-derive. Refuses an incompatible backup with [StoreRefused]
+  /// before writing. Missing source tables are skipped. For the same day and
+  /// version, a finalized local row or a newer local calculation is kept.
+  /// A skip marker records a failed attempt and cannot win on time.
+  /// Returns per-table counts of rows actually copied.
   ///
   /// The picked file may be COMPRESSED. Auto-backups are written gzipped, so
   /// the file a user reinstalling onto a new phone reaches for is a `.db.gz`,
@@ -12822,7 +12823,7 @@ class LocalDb {
       if (t == 'metric_series' ||
           t == 'metric_series_version' ||
           t == 'metric_method') {
-        filters.add('NOT EXISTS (SELECT 1 FROM temp._restore_finalized_days p '
+        filters.add('NOT EXISTS (SELECT 1 FROM temp._restore_kept_days p '
             'WHERE CAST(p.day_id AS TEXT) = CAST(${sourceColumn('date')} AS TEXT))');
       }
       final unbounded = filters.isEmpty ? '1' : filters.join(' AND ');
@@ -12934,7 +12935,7 @@ class LocalDb {
                   'CREATE TEMP TABLE _restore_protected_day_results AS '
                   'SELECT CAST(day_id AS TEXT) AS day_id, '
                   'CAST(algo_version AS TEXT) AS algo_version, finalized, computed_at '
-                  'FROM main.day_result');
+                  'FROM main.day_result WHERE finalized = 1 OR skipped = 0');
               await txn.execute('CREATE INDEX temp._restore_day_key '
                   'ON _restore_protected_day_results(day_id, algo_version)');
             }
@@ -13046,8 +13047,8 @@ class LocalDb {
             '${r['day_id']}',
         });
         if (bulkAvailable) {
-          await txn.execute('DROP TABLE IF EXISTS temp._restore_finalized_days');
-          await txn.execute('CREATE TEMP TABLE _restore_finalized_days AS '
+          await txn.execute('DROP TABLE IF EXISTS temp._restore_kept_days');
+          await txn.execute('CREATE TEMP TABLE _restore_kept_days AS '
               'SELECT day_id FROM main.day_result WHERE finalized = 1');
         }
       });
@@ -13107,7 +13108,7 @@ class LocalDb {
             if (bulkAvailable && staleSeries.isNotEmpty) {
               final batch = db.batch();
               for (final day in staleSeries) {
-                batch.rawInsert('INSERT INTO temp._restore_finalized_days VALUES (?)', [day]);
+                batch.rawInsert('INSERT INTO temp._restore_kept_days VALUES (?)', [day]);
               }
               await batch.commit(noResult: true);
             }
@@ -13185,6 +13186,7 @@ class LocalDb {
             final local = await db.query(
               'day_result',
               columns: ['day_id', 'algo_version', 'finalized', 'computed_at'],
+              where: 'finalized = 1 OR skipped = 0',
             );
             for (final r in local) {
               protectedKeys['${r['day_id']}|${r['algo_version']}'] =
@@ -13834,7 +13836,7 @@ class LocalDb {
       await cleanupRestore(
         tempTables: bulkAvailable ? [
           '_restore_rr_carried', '_restore_rr_src_max',
-          '_restore_protected_day_results', '_restore_finalized_days',
+          '_restore_protected_day_results', '_restore_kept_days',
         ] : const [],
         closeSource: true,
         preserveError: failed,

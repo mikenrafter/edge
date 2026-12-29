@@ -283,7 +283,8 @@ Map<String, (List<String>, String?)> _ldbRestoreEditedKeys() => const {
 
 // A day has many versioned bundles but only one set of trend values. Once
 // the bundles have merged, keep local trends if the backup lost on version
-// or calculation time. Read only keys and timestamps, never bundle payloads.
+// or calculation time. Only keys and timestamps cross into Dart. SQLite
+// may still follow payload overflow pages to reach computed_at.
 Future<Set<String>> _ldbKeepLocalSeries(Database db, Database src, Map<int, int> mapping) async {
   final best = <String, (int, int)>{};
   for (final row in await src.query(
@@ -301,17 +302,19 @@ Future<Set<String>> _ldbKeepLocalSeries(Database db, Database src, Map<int, int>
   }
   if (best.isEmpty) return {};
   final keep = <String>{};
-  final rows = await db.rawQuery(
-    'SELECT r.day_id, r.algo_version, r.computed_at, m.v '
-    'FROM day_result r LEFT JOIN (${LocalDb._servedVersions}) m ON m.day_id = r.day_id',
+  // A failed derive has no trends to keep, even at a higher version.
+  final rows = await db.query(
+    'day_result',
+    columns: ['day_id', 'algo_version', 'computed_at'],
+    where: 'skipped = 0',
   );
   for (final row in rows) {
     final id = row['day_id'] as String;
     final incoming = best[id];
     if (incoming == null) continue;
-    final served = row['v'] as int?;
-    if ((served != null && served > incoming.$1) ||
-        (row['algo_version'] == incoming.$1 && (row['computed_at'] as int) > incoming.$2)) {
+    final version = row['algo_version'] as int;
+    if ((version <= LocalDb._servedAlgoCeiling && version > incoming.$1) ||
+        (version == incoming.$1 && (row['computed_at'] as int) > incoming.$2)) {
       keep.add(id);
     }
   }
