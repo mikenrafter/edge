@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/manual_session.dart';
 import 'package:openstrap_edge/data/activity_store.dart';
+import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
 import 'package:openstrap_edge/gps/route_models.dart';
@@ -341,6 +342,77 @@ void main() {
     expect(await db.query('score_writes'), isEmpty);
     expect(refreshes, 0);
     expect(await db.query('day_result'), isEmpty);
+  });
+
+  test('partial_rescore_keeps_the_stamp_of_retained_wearable_calories', () async {
+    await edSession(id: id, start: start, end: end);
+    await db.update('sessions', {'device_family': 'garmin', 'calories': 220.0});
+    await LocalDb.setSessionSensor(id, ['garmin']);
+
+    // The band supplies a real calorie estimate, but only for half the run.
+    // No stored strain, zones or recovery data independently require a stamp.
+    await edRows(start, start + 300, hr: 140);
+    await repo.getWorkout(id);
+    final partial = (await LocalDb.session(id))!;
+    expect(partial['trace_samples'], 300);
+    expect(partial['max_hr'], 140);
+    expect(partial['calories'], 220);
+    expect(await LocalDb.sessionSensorsOf(id), {'garmin'});
+
+    LocalDb.sessionWearableSource = null;
+    final masked = (await LocalDb.sessionsInRange(start, end)).single;
+    expect(masked['calories'], isNull);
+
+    // With the remaining band rows the same write can replace the total
+    // and drop the stamp. Turning off the wearable now leaves calories visible.
+    LocalDb.sessionWearableSource = 'garmin';
+    await edRows(start + 300, end, hr: 140);
+    await repo.getWorkout(id);
+    final complete = (await LocalDb.session(id))!;
+    expect(complete['trace_samples'], 600);
+    expect(complete['calories'], allOf(greaterThan(0), lessThan(220)));
+    expect(await LocalDb.sessionSensorsOf(id), isEmpty);
+    LocalDb.sessionWearableSource = null;
+    final visible = (await LocalDb.sessionsInRange(start, end)).single;
+    expect(visible['calories'], complete['calories']);
+  });
+
+  test('rescore_uses_nightly_rhr_and_the_session_family_quiet_level', () async {
+    final day = DateTime.fromMillisecondsSinceEpoch(start * 1000);
+    for (var i = 1; i <= 6; i++) {
+      final date = dayLabelOf(DateTime(day.year, day.month, day.day - i));
+      final watch = i <= 3;
+      await LocalDb.putMetricSeriesValue(date, 'rhr', 68);
+      await LocalDb.putMetricSeriesValue(date, 'quiet_hrr', watch ? 0.22 : 0.08);
+      await db.insert('metric_method', {
+        'date': date,
+        'key': 'quiet_hrr',
+        'method': 'test',
+        'family': watch ? 'hr_1min' : 'hr_1hz',
+        'class': 'measured',
+      });
+    }
+
+    // The saved watch session keeps its own quiet level even after the
+    // band fills the window. The profile's manual RHR is only a fallback.
+    await edSession(id: id, start: start, end: end);
+    await db.update('sessions', {'device_family': 'garmin'});
+    await edRows(start, end, hr: 130);
+    double? score(double rhr, double quiet) => strainFromPerMinuteHr(
+      List.filled(10, 130.0),
+      profile: edProfile,
+      restingHr: rhr,
+      hrMax: 184, // Rounded age estimate for edProfile, age 35.
+      quietHrr: quiet,
+    );
+    final expected = score(68, 0.22);
+    expect(expected, isNotNull);
+    expect(expected, isNot(score(68, 0.08)));
+    expect(expected, isNot(score(edProfile.restingHrManual!.toDouble(), 0.22)));
+
+    final detail = await repo.getWorkout(id);
+    expect(detail['strain'], expected);
+    expect((await LocalDb.session(id))!['strain'], expected);
   });
 
   test('stale_window_never_overwrites_and_partial_sweep_retries', () async {
