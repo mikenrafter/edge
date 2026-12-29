@@ -213,7 +213,7 @@ void main() {
     final before = await _storedBytes();
     final result = await rewrite(_measured);
     expect(result, isA<Refused>());
-    expect((result as Refused).reason.name, 'noFinalizedRow');
+    expect((result as Refused).reason, DayResultRefusal.noFinalizedRow);
     expect(await _storedBytes(), before);
   });
 
@@ -223,7 +223,7 @@ void main() {
     final before = await _storedBytes();
     final result = await rewrite(jsonEncode({'scalars': scalars}), rhr: 99);
     expect(result, isA<Refused>());
-    expect((result as Refused).reason.name, 'noFinalizedRow');
+    expect((result as Refused).reason, DayResultRefusal.noFinalizedRow);
     expect(await _storedBytes(), before);
   });
 

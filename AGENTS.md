@@ -82,11 +82,13 @@ cutoff (a NULL counter is kept). `raw_records` no longer exists (dropped at v19
 and by `_repairOpenSchema` on every open). `events`/`samples` prune at the cutoff;
 `band_events` keeps wear/charge transitions. Derived output: versioned
 `day_result` (PK `day_id, algo_version`) and `metric_series` (PK `date,key`,
-REPLACE). `LocalDb.putDayResult` replaces provisional rows. Once finalized,
-the only same-version exceptions are `DayResultWrite.userRederive`,
-`baselineRescan`, `importSnapshotReplace` and `valueIdenticalReencode`.
-A new algorithm version creates a sibling row. Older days keep their version
-when their substrate has aged out.
+REPLACE). `LocalDb.putDayResult` replaces provisional rows. For a finalized
+row, this writer permits same-version changes only for
+`DayResultWrite.userRederive`, `baselineRescan`, `importSnapshotReplace`
+and `valueIdenticalReencode`. The nap-overlap heal, accepted activity
+reviews and lossless payload migration update finalized payloads through
+separately audited paths. A new algorithm version creates a sibling row.
+Older days keep their version when their substrate has aged out.
 
 **Bug-density hotspots** (fix-titled commit churn, last 300 commits):
 `state/app_state.dart` 30 · `data/db.dart` 25 · `compute/derivation_engine.dart`

@@ -98,7 +98,7 @@ enum DayResultWrite {
   valueIdenticalReencode,
 }
 
-enum DayResultRefusal { finalized, measured, changedValues }
+enum DayResultRefusal { finalized, measured, changedValues, noFinalizedRow }
 
 sealed class DayResultWriteResult {
   const DayResultWriteResult();
@@ -10194,6 +10194,7 @@ class LocalDb {
   ///   Measured rows survive unless a raw export extends its own snapshot.
   /// * [DayResultWrite.valueIdenticalReencode] for a verified lossless
   ///   payload rewrite that preserves the original timestamp and trends.
+  ///   A missing or provisional key returns `Refused(noFinalizedRow)`.
   ///
   /// A missing hook, SQL error or throwing hook rolls back and propagates.
   static Future<DayResultWriteResult> putDayResult({
@@ -10256,6 +10257,9 @@ class LocalDb {
       // Recheck here, even for importers that already looked before preparing
       // their payload. Another writer may have finalized the key meanwhile.
       final frozen = await _ldbFinalizedDay(txn, dayId, algoVersion);
+      if (frozen == null && reason == DayResultWrite.valueIdenticalReencode) {
+        return const Refused(DayResultRefusal.noFinalizedRow);
+      }
       if (frozen != null) {
         switch (reason) {
           case DayResultWrite.ordinary:
@@ -10282,7 +10286,7 @@ class LocalDb {
             }
         }
       }
-      if (frozen != null && reason == DayResultWrite.valueIdenticalReencode) {
+      if (reason == DayResultWrite.valueIdenticalReencode) {
         // Preserve computed_at and every side table, even for a band row.
         await _ldbRewriteDayPayload(txn, dayId, algoVersion,
             SeriesCodec.encodePayloadJson(payloadJson));
