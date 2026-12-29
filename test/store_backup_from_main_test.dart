@@ -7,6 +7,7 @@ import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/backup_extras.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/import/backup_crypto.dart';
+import 'package:openstrap_edge/store/core/numbers.dart';
 import 'package:openstrap_edge/store/core/open_file.dart';
 import 'package:openstrap_edge/store/core/schema_upgrade.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
@@ -197,6 +198,41 @@ void main() {
     expect(await LocalDb.dayResult(_day), isNull);
   });
 
+  test('a future fold maps the day and its series once during either copy', () async {
+    const numbers = MainNumbers(
+      mergeBase: 'synthetic',
+      sharedSchema: 66,
+      sharedAlgo: 158,
+      schema: [NumberMapping(67, 98), NumberMapping(68, 100)],
+      algo: [NumberMapping(159, 165), NumberMapping(160, 166), NumberMapping(161, 167)],
+    );
+    for (final rowMode in [false, true]) {
+      for (final local in [null, 164, 167]) {
+        await env.wipe();
+        final db = await LocalDb.instance;
+        if (local != null) await db.insert('day_result', _row(local, 30, 'owned'));
+        final file = await source(version: 161, series: true);
+        final original = await file.readAsBytes();
+        LocalDb.debugRowByRowMerge = rowMode;
+        Future<Map<String, int>> copy() => LocalDb.debugMergeMainBackup(file.path, numbers);
+        final counts = await copy();
+        expect(counts['day_result'], local == 167 ? 0 : 1);
+        final rows = await db.query('day_result', orderBy: 'algo_version');
+        expect(rows.map((r) => r['algo_version']), [if (local == 164) 164, 167]);
+        expect(rows.last['payload_json'], local == 167 ? '{"tag":"owned"}' : '{"tag":"backup"}');
+        if (local == 164) expect(rows.first['payload_json'], '{"tag":"owned"}');
+        final versions = await db.query('metric_series_version');
+        if (local == 167) {
+          expect(versions, isEmpty);
+        } else {
+          expect(versions.single['algo_version'], 167);
+        }
+        expect((await copy())[LocalDb.kRestoreChangedRowsKey], 0);
+        expect(await file.readAsBytes(), original);
+      }
+    }
+  });
+
   test('lineage_then_version_then_timestamp', () async {
     for (final rowMode in [false, true]) {
       LocalDb.debugRowByRowMerge = rowMode;
@@ -236,10 +272,17 @@ void main() {
         await env.wipe();
         final live = await LocalDb.instance;
         await live.insert('day_result', _row(local, local == 158 ? 30 : 10, 'local'));
+        await LocalDb.putMetricSeriesValue(_day, 'rhr', 61);
         final own = local == 158;
-        final incoming = await source(version: own ? 159 : 158, schema: own ? 97 : 66, marked: own);
+        final incoming = await source(
+          version: own ? 159 : 158,
+          schema: own ? 97 : 66,
+          marked: own,
+          series: true,
+        );
         await LocalDb.importFromDbFile(incoming.path);
         expect(await live.query('day_result'), hasLength(2));
+        expect((await live.query('metric_series')).single['value'], own ? 58 : 61);
         expect((await LocalDb.dayResult(_day))!['algo_version'], 159);
         expect((await LocalDb.recentDayResults(1)).single['algo_version'], 159);
       }
