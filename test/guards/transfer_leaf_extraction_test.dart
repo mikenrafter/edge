@@ -29,10 +29,17 @@ void main() {
     }
   });
 
-  test('U37 keeps gzip and every remaining container helper unchanged', () {
+  test('U37 keeps every remaining import-container helper unchanged', () {
     const path = 'lib/import/import_container.dart';
     const marker = '/// The header row every NOOP';
-    final before = _before(path);
+    var before = _before(path);
+    // Owner's listed-adapter choice moves these byte-pinned blocks too.
+    for (final boundaries in [
+      ('const int _kFallbackInflatedBytes', '/// CSV files on disk'),
+      ('/// Inflate a gzip file into', '/// If [path] is a NOOP full backup'),
+    ]) {
+      before = before.replaceFirst(_between(before, boundaries.$1, boundaries.$2), '');
+    }
     final after = File(path).readAsStringSync();
     expect(after.substring(after.indexOf(marker)),
         before.substring(before.indexOf(marker)));
