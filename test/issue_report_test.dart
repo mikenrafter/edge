@@ -481,7 +481,7 @@ void main() {
           {'decoded_onehz': 2, 'sync_ledger': 2, 'day_result': 2});
       await db.delete('decoded_onehz', where: 'rec_ts = ?', whereArgs: [mid]);
       await db.delete('sync_ledger', where: "chunk_id = 'mid'");
-      // The report carries the complete public schema and no dev log.
+      // The public schema excludes diagnostics and private deletion keys.
       Future<List<String>> schema(Database d) async => [
             for (final r in await d.rawQuery(
                 "SELECT type || ':' || name AS n FROM sqlite_master "
@@ -490,6 +490,8 @@ void main() {
           ];
       final publicSchema = await schema(db);
       expect(publicSchema.remove('table:dev_log'), isTrue);
+      expect(publicSchema.remove('table:erased'), isTrue);
+      expect(publicSchema.remove('index:sqlite_autoindex_erased_1'), isTrue);
       expect(await schema(copy), publicSchema);
       expect((await copy.rawQuery('PRAGMA user_version')).first.values.first,
           LocalDb.schemaVersion);
