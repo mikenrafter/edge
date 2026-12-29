@@ -151,7 +151,7 @@ void main() {
     expect(await db.query('day_result'), isEmpty);
   });
 
-  test('nap_confirm_serializes_then_exports_once', () async {
+  test('nap_confirm_serializes_and_does_not_wait_for_export', () async {
     final nap = (await store.reconcile(ActivityKind.nap, [
       {'start': start, 'end': end, 'confidence': 0.6},
     ])).single;
@@ -199,6 +199,36 @@ void main() {
     await exporter.synchronized(() async {});
     expect(await db.query('sleep_nap'), isEmpty);
     expect(refreshes, 1);
+  });
+
+  test('nap_confirm_exports_the_edited_window_once_on_apple', () async {
+    const sleep = MethodChannel('openstrap/healthkit_sleep');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final writes = <(String, int, int)>[];
+    messenger.setMockMethodCallHandler(sleep, (call) async {
+      final args = call.arguments as Map;
+      writes.add((
+        call.method,
+        args['startTime'] as int,
+        args['endTime'] as int,
+      ));
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(sleep, null));
+
+    final nap = (await store.reconcile(ActivityKind.nap, [
+      {'start': start, 'end': end, 'confidence': 0.6},
+    ])).single;
+    final editedEnd = end - 30;
+    await repo.confirmActivity(nap, endTs: editedEnd);
+    // Confirmation queues the write before returning. Join the same lock to
+    // observe every platform call, including a duplicate, without a timer.
+    await HealthNapExporter.shared.synchronized(() async {});
+    expect(writes, [
+      if (HealthExporter.isApple)
+        ('replaceNap', start * 1000, editedEnd * 1000),
+    ]);
   });
 
   test(
