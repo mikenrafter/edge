@@ -128,6 +128,8 @@ void main() {
     () async {
       final previous = databaseFactory;
       var injected = false;
+      // Inject SQLITE_FULL at the chunk insert without filling the test host.
+      // ignore: experimental_member_use
       databaseFactory = SqfliteDatabaseFactoryLogger(
         previous,
         options: SqfliteLoggerOptions(
