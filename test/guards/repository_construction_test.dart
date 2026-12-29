@@ -172,7 +172,7 @@ void main() {
     );
     expect(
       _compact(call),
-      'LocalRepositoryImpl(getProfileMap:getProfileMap,saveProfileFields:saveProfileFields,onActivitiesChanged:onActivitiesChanged,wearableClasses:wearableClassesFor,trainingZones:trainingZones,skinTempBaselineNights:skinTempBaselineNights)',
+      'LocalRepositoryImpl(getProfileMap:getProfileMap,saveProfileFields:saveProfileFields,onActivitiesChanged:onActivitiesChanged,wearableClasses:wearableClassesFor,trainingZones:trainingZones,skinTempBaselineNights:skinTempBaselineNights,commands:_ManualActivityCommands.new)',
     );
     final repo = _unit(_repo).declarations
         .whereType<ClassDeclaration>()
