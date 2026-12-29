@@ -48,7 +48,7 @@ import '../days/core/recovery_policy.dart'
         overnightSettled,
         recoveryStateOf,
         RecoveryStateWire;
-import '../compute/sleep_profile_policy.dart' show SleepProfilePolicy;
+import '../days/core/sleep_profile_policy.dart' show SleepProfilePolicy;
 import '../ble/adapters/_registry.dart' show kAdapterSignals;
 import '../ble/adapters/adapter.dart' show NeutralSample;
 import '../ble/adapters/signals.dart' show InputSignal;
@@ -67,7 +67,7 @@ import '../compute/nap_edits.dart' show NapEditKind;
 import '../days/core/vendor_sleep.dart' show VendorEpoch, VendorNight;
 import 'journal_fields.dart';
 import 'live_coverage_policy.dart';
-import '../compute/step_calibration_fit.dart';
+import '../days/core/step_calibration_fit.dart';
 import 'step_calibration.dart';
 import '../sync/reset_gate.dart';
 import 'hyrox_store.dart';
