@@ -1,13 +1,16 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/manual_session.dart';
 import 'package:openstrap_edge/data/activity_store.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
 import 'package:openstrap_edge/gps/route_models.dart';
+import 'package:openstrap_edge/health/health_export.dart' show kHealthSyncPref;
 import 'package:openstrap_edge/models/activity_suggestion.dart';
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/ed2a_recalc_fixture.dart';
@@ -78,6 +81,10 @@ void main() {
     await expectLater(command(), throwsA(error));
     expect(await snapshot(), before);
   }
+
+  Future<void> rejectSensorStamp() =>
+      db.execute("""CREATE TRIGGER reject_stamp BEFORE INSERT ON session_sensor
+        BEGIN SELECT RAISE(ABORT,'reject stamp'); END""");
 
   Matcher window(ManualWindowError error) =>
       isA<ManualWindowException>().having((e) => e.error, 'error', error);
@@ -247,10 +254,7 @@ void main() {
     await edRows(start + 9000, start + 9600, source: 'ble_hrs');
     final before = await snapshot();
     expect(await LocalDb.sessionSensorsOf(id), {'ble_hrs', 'garmin'});
-    await db.execute(
-      """CREATE TRIGGER reject_stamp BEFORE INSERT ON session_sensor
-        BEGIN SELECT RAISE(ABORT,'reject stamp'); END""",
-    );
+    await rejectSensorStamp();
     await expectLater(
       repo.setWorkoutWindow(id, startTs: start + 9000, endTs: start + 9600),
       throwsA(predicate((e) => '$e'.contains('reject stamp'))),
@@ -421,5 +425,63 @@ void main() {
     expect(await LocalDb.sessionSensorsOf(id), isEmpty);
     expect(refreshes, 0);
     expect(await db.query('day_result'), isEmpty);
+  });
+
+  test('repeat_confirm_backfills_only_a_missing_sensor_stamp', () async {
+    final suggestion = await suggest(start);
+    final sessionId = 'suggestion:${suggestion.id}';
+    await edRows(start, suggestion.endTs, source: 'ble_hrs');
+    await rejectSensorStamp();
+    await expectLater(
+      repo.confirmActivity(suggestion),
+      throwsA(predicate((e) => '$e'.contains('reject stamp'))),
+    );
+    final committed = await db.query('sessions');
+    expect(committed.single['id'], sessionId);
+    expect(
+      (await store.get(suggestion.id))!.status,
+      ActivityReviewStatus.confirmed,
+    );
+    expect(await db.query('session_sensor'), isEmpty);
+    expect(refreshes, 0);
+
+    await db.execute('DROP TRIGGER reject_stamp');
+    await repo.confirmActivity(suggestion);
+    expect(await LocalDb.sessionSensorsOf(sessionId), {'ble_hrs'});
+
+    // On a later retry the rows available now need not be the ones that
+    // supplied the saved score. Its existing stamp still owns that score.
+    await db.update('session_sensor', {'source': 'garmin'});
+    await repo.confirmActivity(suggestion);
+    expect(await LocalDb.sessionSensorsOf(sessionId), {'garmin'});
+    expect(await db.query('sessions'), committed);
+  });
+
+  test('overlap_is_refused_before_the_old_health_sample_is_deleted', () async {
+    await edRows(start, end);
+    await create();
+    await edSession(id: 'other', start: end + 200, end: end + 800);
+    SharedPreferences.setMockInitialValues({kHealthSyncPref: true});
+    const channel = MethodChannel('flutter_health');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final deletes = <(Object?, Object?, Object?)>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'delete') return null;
+      final args = call.arguments as Map;
+      deletes.add((args['dataTypeKey'], args['startTime'], args['endTime']));
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await refuses(
+      () => repo.setWorkoutWindow(id, startTs: start, endTs: end + 400),
+      window(ManualWindowError.overlapsExisting),
+    );
+    expect(deletes, isEmpty);
+
+    // A valid edit must reach the same channel and clear the original range.
+    await repo.setWorkoutWindow(id, startTs: start, endTs: end - 60);
+    expect(deletes, [('WORKOUT', start * 1000, end * 1000)]);
   });
 }
