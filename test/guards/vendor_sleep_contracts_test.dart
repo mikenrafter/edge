@@ -59,7 +59,7 @@ void main() {
     // allowing subsequent retirements elsewhere in the dependency graph.
     final old = Process.runSync('git', [
       'show',
-      'dff112b94d42ea556066321d345a5e297438fbc0:$_selection',
+      '19f81ed69b2fd2dab86fdb53c5055aa5939ae9ce:$_selection',
     ]);
     expect(old.exitCode, 0);
     final original = parseString(content: old.stdout as String).unit.declarations;

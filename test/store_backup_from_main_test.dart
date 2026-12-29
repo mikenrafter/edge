@@ -49,6 +49,7 @@ void main() {
     String? auxiliary,
     bool settings = false,
     bool series = false,
+    bool reading = false,
   }) async {
     final file = File('${env.docs.path}/source-${sequence++}.db');
     final db = await openDatabase(file.path, singleInstance: false);
@@ -66,6 +67,20 @@ void main() {
       if (auxiliary != null) {
         await db.execute('CREATE TABLE $auxiliary(algo_version INTEGER)');
         await db.execute('INSERT INTO $auxiliary VALUES(159)');
+      }
+      if (reading) {
+        final second = SyntheticDay.sec(DateTime(2026, 7, 15, 8));
+        await db.execute(
+          'CREATE TABLE decoded_onehz(device_id TEXT, ts_ms INTEGER, rec_ts INTEGER, '
+          'counter INTEGER, hr INTEGER)',
+        );
+        await db.insert('decoded_onehz', {
+          'device_id': '',
+          'rec_ts': second,
+          'ts_ms': second * 1000,
+          'counter': 1,
+          'hr': 65,
+        });
       }
       if (version != null) {
         await db.execute(
@@ -211,7 +226,7 @@ void main() {
         await env.wipe();
         final db = await LocalDb.instance;
         if (local != null) await db.insert('day_result', _row(local, 30, 'owned'));
-        final file = await source(version: 161, series: true);
+        final file = await source(version: 161, series: true, reading: local == 164);
         final original = await file.readAsBytes();
         LocalDb.debugRowByRowMerge = rowMode;
         Future<Map<String, int>> copy() => LocalDb.debugMergeMainBackup(file.path, numbers);
@@ -219,6 +234,10 @@ void main() {
         expect(counts['day_result'], local == 167 ? 0 : 1);
         final rows = await db.query('day_result', orderBy: 'algo_version');
         expect(rows.map((r) => r['algo_version']), [if (local == 164) 164, 167]);
+        expect(await LocalDb.dayResultIds(161), isEmpty);
+        expect(await LocalDb.dayResultIds(167), {_day});
+        expect(await LocalDb.dayResultIds(168), isEmpty);
+        expect((await db.query('decoded_onehz')).length, local == 164 ? 1 : 0);
         expect(rows.last['payload_json'], local == 167 ? '{"tag":"owned"}' : '{"tag":"backup"}');
         if (local == 164) expect(rows.first['payload_json'], '{"tag":"owned"}');
         final versions = await db.query('metric_series_version');
