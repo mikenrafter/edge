@@ -87,6 +87,8 @@ part 'db_session_ceiling_revisions.dart';
 part 'db_schema_decoded.dart';
 part 'db_schema_raw.dart';
 part 'db_schema_devices.dart';
+part 'db_coach_views.dart';
+part 'db_schema_features.dart';
 
 /// The two backfills can create a sibling but cannot override a lock.
 /// Readiness calibration also updates its trend without taking ownership
@@ -1933,18 +1935,8 @@ class LocalDb {
   /// minutes back to nothing. Deleted once the workout finishes or is
   /// cancelled — this is scratch state for one in-progress session, never a
   /// historical record.
-  static Future<void> _createLiveWorkoutTally(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS live_workout_tally (
-        workout_id     TEXT PRIMARY KEY,
-        updated_ts     INTEGER NOT NULL,
-        per_minute_hr  TEXT NOT NULL,
-        zone_seconds   TEXT NOT NULL,
-        seconds_by_bpm TEXT NOT NULL,
-        max_hr_seen    INTEGER NOT NULL DEFAULT 0
-      )
-    ''');
-  }
+  static Future<void> _createLiveWorkoutTally(Database db) =>
+      _ldbCreateLiveWorkoutTally(db);
 
   /// Upsert the latest tally snapshot for [workoutId]. Best-effort — a failed
   /// write just means the NEXT periodic tick tries again; it must never take
@@ -2155,16 +2147,8 @@ class LocalDb {
       );
 
   // ── MENSTRUAL SYMPTOM LOG ──────────────────────────────────────────────────
-  static Future<void> _createCycleSymptom(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS cycle_symptom (
-        date TEXT PRIMARY KEY,
-        symptoms_json TEXT NOT NULL,
-        note TEXT,
-        updated_at INTEGER
-      )
-    ''');
-  }
+  static Future<void> _createCycleSymptom(Database db) =>
+      _ldbCreateCycleSymptom(db);
 
   /// Upsert the symptom set for [date] (empty list clears the row).
   static Future<void> putCycleSymptoms(
@@ -2269,14 +2253,8 @@ class LocalDb {
   /// own write lock across handles), so for a given key exactly one caller ever
   /// observes `changes() == 1`. That caller owns the fire; everyone else backs
   /// off. See [claimNotifFired] and lib/notify/fired_keys.dart.
-  static Future<void> _createNotifFired(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS notif_fired (
-        key TEXT PRIMARY KEY,
-        fired_at INTEGER NOT NULL
-      )
-    ''');
-  }
+  static Future<void> _createNotifFired(Database db) =>
+      _ldbCreateNotifFired(db);
 
   /// The cross-isolate OS-notification-id slot allocator (see
   /// [claimNotifSlot] and lib/notify/notification_ids.dart).
@@ -2289,20 +2267,8 @@ class LocalDb {
   /// The UNIQUE index on `(category, slot)` is what makes an allocation
   /// atomic: `INSERT OR IGNORE` either claims the slot or fails, there is no
   /// window where two writers both believe they own it.
-  static Future<void> _createNotifSlots(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS notif_slots (
-        category TEXT NOT NULL,
-        dedupe_key TEXT NOT NULL,
-        slot INTEGER NOT NULL,
-        PRIMARY KEY (category, dedupe_key)
-      )
-    ''');
-    await db.execute(
-      'CREATE UNIQUE INDEX IF NOT EXISTS idx_notif_slots_owner '
-      'ON notif_slots(category, slot)',
-    );
-  }
+  static Future<void> _createNotifSlots(Database db) =>
+      _ldbCreateNotifSlots(db);
 
   /// Atomically claim [key] for a one-time OS notification fire.
   ///
@@ -2481,18 +2447,8 @@ class LocalDb {
 
   // ── alarm_schedule — the weekly wake-alarm schedule ─────────────────────
 
-  static Future<void> _createAlarmSchedule(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS alarm_schedule (
-        weekday INTEGER NOT NULL,
-        hour    INTEGER NOT NULL,
-        minute  INTEGER NOT NULL,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        smart_window_minutes INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (weekday)
-      )
-    ''');
-  }
+  static Future<void> _createAlarmSchedule(Database db) =>
+      _ldbCreateAlarmSchedule(db);
 
   /// Every configured weekday row, in no particular order — callers that care
   /// about weekday order (the UI, [nextAlarmOccurrence]) sort/fill it
@@ -2510,21 +2466,8 @@ class LocalDb {
   // see _createImportedWorkout above). Replaces the 7-slot alarm_schedule +
   // SharedPreferences alarm_once split so users can create multiple alarms,
   // pick multiple weekdays in one rule, or add specific one-time alarms.
-  static Future<void> _createAlarms(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS alarms (
-        id                   TEXT PRIMARY KEY,
-        hour                 INTEGER NOT NULL,
-        minute               INTEGER NOT NULL,
-        weekdays_mask        INTEGER NOT NULL DEFAULT 0,
-        once_date            TEXT,
-        label                TEXT NOT NULL DEFAULT '',
-        enabled              INTEGER NOT NULL DEFAULT 1,
-        smart_window_minutes INTEGER NOT NULL DEFAULT 0,
-        updated_at           INTEGER NOT NULL DEFAULT 0
-      )
-    ''');
-  }
+  static Future<void> _createAlarms(Database db) =>
+      _ldbCreateAlarms(db);
 
   static Future<List<Map<String, Object?>>> alarmRows() async {
     final db = await instance;
@@ -3616,18 +3559,8 @@ class LocalDb {
   /// `source` is 'manual' (a nap the user logged) or 'rejected' (a detected
   /// one they removed — the window is stored so it keeps suppressing that nap
   /// even after the detector's bounds shift by a minute).
-  static Future<void> _createSleepNap(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS sleep_nap (
-        day_id TEXT NOT NULL,
-        start_ts INTEGER NOT NULL,
-        end_ts INTEGER NOT NULL,
-        source TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        PRIMARY KEY (day_id, start_ts)
-      )
-    ''');
-  }
+  static Future<void> _createSleepNap(Database db) =>
+      _ldbCreateSleepNap(db);
 
   /// A band's own hypnogram, one row per epoch, stages already in our
   /// `stages4` words. `night_onset_ts` chains an epoch onto the night of the
@@ -3796,17 +3729,8 @@ class LocalDb {
     return out;
   }
 
-  static Future<void> _createSleepOverride(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS sleep_override (
-        day_id TEXT PRIMARY KEY,
-        onset_ts INTEGER NOT NULL,
-        offset_ts INTEGER NOT NULL,
-        source TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-  }
+  static Future<void> _createSleepOverride(Database db) =>
+      _ldbCreateSleepOverride(db);
 
   /// Upsert the user's sleep window for [dayId] (local date label). [source] is
   /// 'manual' or 'confirmed'. Replaces any prior override for that day.
@@ -6205,24 +6129,8 @@ class LocalDb {
   /// null for anything without a meaningful time. It exists because when a
   /// dose landed can matter more than its size — the sleep-relevant fact about
   /// caffeine is the last cup, not the total.
-  static Future<void> _createJournalMetric(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS journal_metric (
-        date TEXT NOT NULL,
-        field TEXT NOT NULL,
-        value REAL NOT NULL,
-        at_min INTEGER,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (date, field)
-      )
-    ''');
-    // Correlations read one field across every day, so the index is on the
-    // field first — the primary key already covers day-scoped reads.
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_journal_metric_field '
-      'ON journal_metric(field, date)',
-    );
-  }
+  static Future<void> _createJournalMetric(Database db) =>
+      _ldbCreateJournalMetric(db);
 
   /// journal_field_def — definitions for USER-INVENTED numeric fields only.
   ///
@@ -6235,21 +6143,8 @@ class LocalDb {
   /// Deleting a definition deliberately does NOT delete its history: those
   /// readings were still real. They render unlabelled until the field is
   /// defined again.
-  static Future<void> _createJournalFieldDef(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS journal_field_def (
-        key TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        unit TEXT NOT NULL DEFAULT '',
-        max_value REAL NOT NULL,
-        step REAL NOT NULL,
-        has_time INTEGER NOT NULL DEFAULT 0,
-        weekdays INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-  }
+  static Future<void> _createJournalFieldDef(Database db) =>
+      _ldbCreateJournalFieldDef(db);
 
   /// lab_result — hand-entered blood work, and definitions for user-defined
   /// markers.
@@ -6274,31 +6169,8 @@ class LocalDb {
   /// Indexed by its PRIMARY KEY alone — `(marker, taken_on)` already gives
   /// SQLite an implicit index on exactly the columns every read here filters
   /// and orders by, so a second one would only be another b-tree to maintain.
-  static Future<void> _createLabTables(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS lab_result (
-        marker TEXT NOT NULL,
-        taken_on TEXT NOT NULL,
-        value REAL NOT NULL,
-        unit TEXT NOT NULL,
-        note TEXT NOT NULL DEFAULT '',
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (marker, taken_on)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS lab_marker_def (
-        key TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        unit TEXT NOT NULL,
-        category TEXT NOT NULL,
-        decimals INTEGER NOT NULL DEFAULT 1,
-        ref_low REAL,
-        ref_high REAL,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-  }
+  static Future<void> _createLabTables(Database db) =>
+      _ldbCreateLabTables(db);
 
   /// breathing_session — one row per completed paced-breathing session.
   ///
@@ -6315,20 +6187,8 @@ class LocalDb {
   /// a during-session number measures the pacing, not any effect of it. Only
   /// the pre→post pair carries information, and only across many sessions.
   /// Both null on every session run without the windows, which is the default.
-  static Future<void> _createBreathingSessions(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS breathing_session (
-        started_at INTEGER PRIMARY KEY,
-        ended_at INTEGER NOT NULL,
-        pattern TEXT NOT NULL,
-        seconds INTEGER NOT NULL,
-        coherence REAL,
-        confidence REAL,
-        pre_rmssd REAL,
-        post_rmssd REAL
-      )
-    ''');
-  }
+  static Future<void> _createBreathingSessions(Database db) =>
+      _ldbCreateBreathingSessions(db);
 
   /// The MIND-06 window columns on an existing `breathing_session`.
   ///
@@ -6336,10 +6196,8 @@ class LocalDb {
   /// a table this build has not created yet and costs one PRAGMA at open, so
   /// the onOpen repair covers every existing install without spending a schema
   /// version that three other branches are also reaching for.
-  static Future<void> _ensureBreathingWindowColumns(Database db) async {
-    await _addColumnIfMissing(db, 'breathing_session', 'pre_rmssd', 'REAL');
-    await _addColumnIfMissing(db, 'breathing_session', 'post_rmssd', 'REAL');
-  }
+  static Future<void> _ensureBreathingWindowColumns(Database db) =>
+      _ldbEnsureBreathingWindowColumns(db);
 
   /// strength_set / exercise_def — the sets a lift is made of.
   ///
@@ -6357,39 +6215,8 @@ class LocalDb {
   ///
   /// Derived on read, never stored: total volume, set/rep counts, 1RM
   /// estimates, "vs last session", PR detection.
-  static Future<void> _createStrengthTables(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS strength_set (
-        session_id TEXT NOT NULL,
-        seq INTEGER NOT NULL,
-        exercise_key TEXT NOT NULL,
-        set_index INTEGER NOT NULL,
-        reps INTEGER,
-        load_kg REAL,
-        rpe INTEGER,
-        hold_sec INTEGER,
-        rest_sec INTEGER,
-        at_ts INTEGER,
-        note TEXT NOT NULL DEFAULT '',
-        PRIMARY KEY (session_id, seq)
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_strength_set_ex '
-      'ON strength_set(exercise_key, at_ts)',
-    );
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS exercise_def (
-        key TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        muscles_json TEXT NOT NULL DEFAULT '{}',
-        equipment TEXT NOT NULL DEFAULT '',
-        unilateral INTEGER NOT NULL DEFAULT 0,
-        custom INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-  }
+  static Future<void> _createStrengthTables(Database db) =>
+      _ldbCreateStrengthTables(db);
 
   /// Append the sets of one strength session, in log order. Idempotent by
   /// (session_id, seq) so a re-save of the same session replaces rather than
@@ -6521,94 +6348,8 @@ class LocalDb {
   // ── USER-DATA STORE (journal / cycle / workouts / notifications) ────────────
   // On-device user-entered + locally-generated data. All keyed for idempotent
   // upserts; none of it round-trips to a server (cloud excised).
-  static Future<void> _createUserTables(Database db) async {
-    // journal — one row per day; tags is a JSON string list, note free text.
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS journal (
-        date TEXT PRIMARY KEY,
-        tags_json TEXT NOT NULL DEFAULT '[]',
-        note TEXT NOT NULL DEFAULT '',
-        updated_at INTEGER NOT NULL
-      )
-    ''');
-    await _createJournalMetric(db);
-    await _createJournalFieldDef(db);
-    await _createLabTables(db);
-    await _createBreathingSessions(db);
-    await _createStrengthTables(db);
-    // Nutrition (food_entry + food_def) and medication (med_def + med_dose).
-    // Both live in their own files with their models and rollup logic — the
-    // DDL belongs next to the code that reads it, not two thousand lines away.
-    await createNutritionTables(db);
-    await createMedTables(db);
-    // HYROX sessions and their round segments: hand-recorded race data, so
-    // the creator lives here where onCreate, the onOpen repair pass and the
-    // export database all run it. CREATE IF NOT EXISTS, so re-running is free.
-    await createHyroxTables(db);
-    // Triathlon sessions and their segments, same reasoning.
-    await createTriathlonTables(db);
-    // cycle_log — menstrual cycle markers; `kind` is 'start' (cycle start) etc.
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS cycle_log (
-        date TEXT PRIMARY KEY,
-        kind TEXT NOT NULL,
-        note TEXT
-      )
-    ''');
-    // sessions — manual/live/auto workouts; status 'live'|'done', zone tallies JSON.
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS sessions (
-        id TEXT PRIMARY KEY,
-        start_ts INTEGER NOT NULL,
-        end_ts INTEGER,
-        type TEXT NOT NULL,
-        status TEXT NOT NULL,
-        calories REAL,
-        strain REAL,
-        max_hr INTEGER,
-        duration_min INTEGER,
-        zone_min_json TEXT,
-        steps INTEGER,
-        cadence_spm INTEGER,
-        hrr_bpm REAL,
-        source TEXT NOT NULL DEFAULT 'manual',
-        private INTEGER NOT NULL DEFAULT 0,
-        device_family TEXT,
-        trace_json TEXT,
-        trace_samples INTEGER,
-        rpe REAL,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-    // workout_suggestions — opt-in "did you work out?" auto-detections. Never a
-    // real session until the user confirms; `dismissed` hides a rejected one.
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS workout_suggestions (
-        id TEXT PRIMARY KEY,
-        date TEXT NOT NULL,
-        start_ts INTEGER NOT NULL,
-        end_ts INTEGER NOT NULL,
-        avg_bpm INTEGER,
-        peak_bpm INTEGER,
-        duration_min INTEGER,
-        sport TEXT,
-        dismissed INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-    // notifications — locally-generated insight feed (illness/anomaly/temp/readiness).
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS notifications (
-        id TEXT PRIMARY KEY,
-        kind TEXT NOT NULL,
-        title TEXT NOT NULL,
-        body TEXT NOT NULL,
-        date TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        read INTEGER NOT NULL DEFAULT 0
-      )
-    ''');
-  }
+  static Future<void> _createUserTables(Database db) =>
+      _ldbCreateUserTables(db);
 
   // Schema 61 and every-open repair; no session scan or backfill.
   static Future<void> _createSessionCeilingRev(Database db) =>
@@ -6694,10 +6435,8 @@ class LocalDb {
   /// whose `sessions` table this ladder has not created yet, and a throw inside
   /// onUpgrade quarantines the whole database. `_addColumnIfMissing` is a no-op
   /// on a missing table.
-  static Future<void> _ensureSessionTraceColumns(Database db) async {
-    await _addColumnIfMissing(db, 'sessions', 'trace_json', 'TEXT');
-    await _addColumnIfMissing(db, 'sessions', 'trace_samples', 'INTEGER');
-  }
+  static Future<void> _ensureSessionTraceColumns(Database db) =>
+      _ldbEnsureSessionTraceColumns(db);
 
   /// The weight carried on a ruck (v63), and the body weight it was carried
   /// at, both in kg and both typed by the user: `load_kg` on the setup screen,
@@ -6707,139 +6446,22 @@ class LocalDb {
   /// with the load rather than read from the profile later because a share of
   /// body weight worked out against next year's weight describes a different
   /// outing.
-  static Future<void> _ensureSessionLoadColumns(Database db) async {
-    await _addColumnIfMissing(db, 'sessions', 'load_kg', 'REAL');
-    await _addColumnIfMissing(db, 'sessions', 'body_kg', 'REAL');
-  }
+  static Future<void> _ensureSessionLoadColumns(Database db) =>
+      _ldbEnsureSessionLoadColumns(db);
 
   /// A distance the user read off a machine and typed in (v65), in metres.
   /// Its own column, and named for where it came from, so it is never read as
   /// a measurement: a measured distance lives in `workout_route` and this app
   /// has no other way to know one. NULL on every session nobody typed it for.
-  static Future<void> _ensureSessionEnteredDistanceColumn(Database db) async {
-    await _addColumnIfMissing(db, 'sessions', 'entered_distance_m', 'REAL');
-  }
+  static Future<void> _ensureSessionEnteredDistanceColumn(Database db) =>
+      _ldbEnsureSessionEnteredDistanceColumn(db);
 
-  static Future<void> _ensureSessionSchema(Database db) async {
-    await _addColumnIfMissing(db, 'sessions', 'steps', 'INTEGER');
-    await _addColumnIfMissing(db, 'sessions', 'hrr_bpm', 'REAL');
-    // Mean HR over the session window. Stored rather than recomputed because
-    // the 1 Hz substrate it comes from is pruned at `rawRetentionDays`: without
-    // a column every workout older than that permanently loses its average,
-    // while `max_hr` (already a column) survives. Additive + nullable, so old
-    // rows read NULL — the truth for them — and the read path still recomputes
-    // from the substrate while it is there.
-    await _addColumnIfMissing(db, 'sessions', 'avg_hr', 'INTEGER');
-    // Submax VO2max estimate (ml/kg/min), backfilled from completed km
-    // route splits — see `_submaxVo2maxFromSplits` in local_repository_impl.
-    // ESTIMATE tier always; absent (NULL) is the honest default, not 0.
-    await _addColumnIfMissing(db, 'sessions', 'vo2max_estimate', 'REAL');
-    // v43 (TS-09) — SESSION RPE. A SELF-REPORT, and labelled as one everywhere
-    // it is ever shown. It exists to score the sessions heart rate cannot see
-    // (lifting, climbing, anything intermittent) and its real value is the
-    // DISAGREEMENT with TRIMP — a feeling compared against a measurement.
-    //
-    // NULLABLE WITH NO DEFAULT, and that is load-bearing: the set-level picker
-    // already defaults to 7, which is a garbage-data mechanism already running.
-    // A session nobody rated must read as UNRATED, not as a 7 somebody typed.
-    // Skippable forever.
-    await _addColumnIfMissing(db, 'sessions', 'rpe', 'REAL');
-    // Private session (v40): the user's "don't surface this one" flag. NOT NULL
-    // DEFAULT 0 because every session that already exists was not marked
-    // private — absence here is a real answer, not a missing measurement.
-    await _addColumnIfMissing(
-      db,
-      'sessions',
-      'private',
-      'INTEGER NOT NULL DEFAULT 0',
-    );
-    // Which strap measured this workout (v41) — see _ensureDeviceFamilyColumns.
-    // NULL on every existing row, on a hand-entered session, and on an import:
-    // no link produced them, so their provenance is genuinely unknown.
-    await _addColumnIfMissing(db, 'sessions', 'device_family', 'TEXT');
-    // Measured walking cadence for the session (v43, steps/min) — the median of
-    // the gait-like minutes the live 100 Hz pedometer counted (see
-    // `ble/live_cadence.dart`). NULL means the session had no walking to have a
-    // cadence for, which is most of them: it is an absence, never a 0.
-    await _addColumnIfMissing(db, 'sessions', 'cadence_spm', 'INTEGER');
-    // Set only by `_reconcileOrphanedLiveWorkout` on a stale `status='live'`
-    // row it finalizes without ever having seen the real finish: `end_ts` there
-    // is reconcile-time, not a measurement. `_writeOneWorkout` skips any row
-    // with this set so that fabricated duration never reaches Apple
-    // Health/Health Connect on the next periodic export pass. NOT NULL DEFAULT
-    // 0: every existing/normal row really did finish for real.
-    await _addColumnIfMissing(
-      db,
-      'sessions',
-      'end_ts_fabricated',
-      'INTEGER NOT NULL DEFAULT 0',
-    );
-    await _ensureSessionTraceColumns(db);
-    await _ensureSessionLoadColumns(db);
-    await _ensureSessionEnteredDistanceColumn(db);
-    // Which workout sensors scored a session ([stampSessionSensor]), one row
-    // each: a strap serving both heart-rate services can hand the live
-    // source from one to the other mid-workout. A side table, not a
-    // `sessions` column: the stamp outlives the sensor's raw rows, which are
-    // pruned at `rawRetentionDays`.
-    await db.execute(
-      'CREATE TABLE IF NOT EXISTS session_sensor '
-      '(session_id TEXT NOT NULL, source TEXT NOT NULL, '
-      'PRIMARY KEY (session_id, source))',
-    );
-    // A pre-release build keyed it by session alone; rebuild that shape so a
-    // second sensor stops replacing the first. Every open, so a no-op after.
-    // One transaction (joined to onUpgrade's from the ladder, real from
-    // onOpen), and an orphaned `session_sensor_v1` left by a kill mid-rebuild
-    // in an older build is resumed, same as [_migrateLegacyTable].
-    await db.scopedTransaction((txn) async {
-      final orphan = (await txn.rawQuery(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
-        "AND name = 'session_sensor_v1'",
-      )).isNotEmpty;
-      if (!orphan) {
-        final pk = await txn.rawQuery('PRAGMA table_info(session_sensor)');
-        if (pk.any((c) => c['name'] == 'source' && (c['pk'] as int? ?? 0) > 0)) {
-          return;
-        }
-        await txn
-            .execute('ALTER TABLE session_sensor RENAME TO session_sensor_v1');
-      }
-      await txn.execute(
-        'CREATE TABLE IF NOT EXISTS session_sensor (session_id TEXT NOT NULL, '
-        'source TEXT NOT NULL, PRIMARY KEY (session_id, source))',
-      );
-      await txn.execute('INSERT OR IGNORE INTO session_sensor '
-          'SELECT session_id, source FROM session_sensor_v1');
-      await txn.execute('DROP TABLE session_sensor_v1');
-    });
-    // `sessions` is keyed by a TEXT id, so every read that matters — the
-    // workouts list, the activity tab, both `decoded_onehz` HR joins,
-    // [sessionsInRange], [liveSessions] — was a full table scan plus a full
-    // sort on an unindexed column. Nothing prunes `sessions` either (only an
-    // explicit day delete), so the scan grows for the life of the install.
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_sessions_start ON sessions(start_ts)',
-    );
-  }
+  static Future<void> _ensureSessionSchema(Database db) =>
+      _ldbEnsureSessionSchema(db);
 
   // ── WORKOUT SUGGESTIONS (opt-in auto-detect) ───────────────────────────────
-  static Future<void> _createWorkoutSuggestions(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS workout_suggestions (
-        id TEXT PRIMARY KEY,
-        date TEXT NOT NULL,
-        start_ts INTEGER NOT NULL,
-        end_ts INTEGER NOT NULL,
-        avg_bpm INTEGER,
-        peak_bpm INTEGER,
-        duration_min INTEGER,
-        sport TEXT,
-        dismissed INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      )
-    ''');
-  }
+  static Future<void> _createWorkoutSuggestions(Database db) =>
+      _ldbCreateWorkoutSuggestions(db);
 
   static Future<void> putWorkoutSuggestion(Map<String, dynamic> row) async {
     await ActivityStore(await instance).reconcile(ActivityKind.workout, [row]);
@@ -6867,224 +6489,8 @@ class LocalDb {
   // connection, so their drops and creates can interleave, and a plain CREATE
   // then throws from onOpen and quarantines the file. Each opener's creates
   // follow its own drops, so every view still ends up present.
-  static Future<void> _ensureCoachViews(Database db) async {
-    const views = [
-      'v_metric',
-      'v_daily',
-      'v_series',
-      'v_hypnogram',
-      'v_sessions',
-      'v_baselines',
-      'v_insights',
-      'v_ecg_readings',
-    ];
-    for (final v in views) {
-      await db.execute('DROP VIEW IF EXISTS $v');
-    }
-    // Long-form scalar trends — the natural per-metric time series.
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_metric AS
-      SELECT date, key, value FROM metric_series
-    ''');
-    // One row per day, common scalars pivoted from metric_series (no JSON path
-    // drift; metric_series is the canonical scalar store).
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_daily AS
-      SELECT date,
-        MAX(CASE WHEN key='rhr' THEN value END)            AS resting_hr,
-        MAX(CASE WHEN key='rmssd' THEN value END)          AS hrv,
-        MAX(CASE WHEN key='sdnn' THEN value END)           AS sdnn,
-        MAX(CASE WHEN key='readiness' THEN value END)      AS readiness,
-        MAX(CASE WHEN key='strain' THEN value END)         AS strain,
-        MAX(CASE WHEN key='resp_rate' THEN value END)      AS resp_rate,
-        MAX(CASE WHEN key='stress' THEN value END)         AS stress,
-        MAX(CASE WHEN key='efficiency' THEN value END)     AS sleep_efficiency,
-        MAX(CASE WHEN key='tst_min' THEN value END)        AS sleep_min,
-        MAX(CASE WHEN key='deep_min' THEN value END)       AS deep_min,
-        MAX(CASE WHEN key='rem_min' THEN value END)        AS rem_min,
-        MAX(CASE WHEN key='light_min' THEN value END)      AS light_min,
-        MAX(CASE WHEN key='nap_min' THEN value END)        AS nap_min,
-        MAX(CASE WHEN key='steps' THEN value END)          AS steps,
-        MAX(CASE WHEN key='calories' THEN value END)       AS active_calories,
-        MAX(CASE WHEN key='calories_total' THEN value END) AS total_calories,
-        MAX(CASE WHEN key='skin_temp_z' THEN value END)    AS skin_temp_z,
-        MAX(CASE WHEN key='lf_hf' THEN value END)          AS lf_hf,
-        MAX(CASE WHEN key='hrv_cv' THEN value END)         AS hrv_cv,
-        MAX(CASE WHEN key='dip_pct' THEN value END)        AS dip_pct,
-        MAX(CASE WHEN key='odi_per_hour' THEN value END)   AS odi_per_hour,
-        MAX(CASE WHEN key='worn_min' THEN value END)       AS worn_min,
-        MAX(CASE WHEN key='hrr_bpm' THEN value END)        AS hrr_bpm,
-        MAX(CASE WHEN key='brv_cv' THEN value END)         AS brv_cv,
-        MAX(CASE WHEN key='irregular_rhythm_flag' THEN value END) AS irregular_flag
-      FROM metric_series GROUP BY date
-    ''');
-    // Intra-day curves UNNESTED from the latest day_result bundle. HEAVY — always
-    // filter by date AND series. zone_timeline uses 'z'; activity_curve is root.
-    //
-    // THREE SHAPES, one row each. A curve is stored either legacy
-    // (`[{t,v},…]`), grid (`{t0,dt,v[]}`) or offset (`{t0,to[],v[]}`) — see
-    // data/series_codec.dart for why. Old rows keep their legacy shape forever,
-    // so this view must read all three, and the branch guards are what keep a
-    // row from being emitted twice: legacy requires an `array`, grid requires
-    // `.dt`, offset requires `.to` AND no `.dt`. The codec never writes both,
-    // but "never" is not enforced by the storage layer — a foreign or corrupted
-    // curve carrying both fields matched the grid and offset branches at once
-    // and silently doubled the curve. The `.dt` precedence also matches
-    // SeriesCodec.decodeCurve, so SQL and Dart resolve an ambiguous curve the
-    // same way rather than disagreeing.
-    //
-    // `latest` filters on json_valid first: json_extract raises on a malformed
-    // document, and without the guard ONE corrupt payload fails the entire
-    // v_series query instead of dropping that one day. Same guard, same reason,
-    // as daysWithSleepTst.
-    //
-    // The grid branch needs no running sum because json_each exposes an array's
-    // index as `key`, so t = t0 + key*dt. Verified row-for-row against the
-    // pre-codec view on the three tracked bundle fixtures, including a database
-    // holding both shapes at once (test/coach_views_series_shapes_test.dart).
-    //
-    // The offset branch walks `.v` ONCE and indexes into `.to` by that key. The
-    // obvious form — json_each over `.to` joined to json_each over `.v` on
-    // `key` — is quadratic: SQLite cannot index a table-valued function, so the
-    // join degrades to a full cross product of the two and the cost grows with
-    // the SQUARE of the curve length. hrv_day, hrv_timeline and resp_day are
-    // all irregularly sampled and therefore all offset-encoded, so this is the
-    // hot path, not a corner: on 365 real days a `SELECT AVG(v)` measured 877 ms
-    // against 89 ms, and on 1440-point curves a 30-day slice took 2.1 s. The
-    // `e.key < json_array_length(.to)` bound is what keeps the rewrite
-    // row-for-row identical rather than merely equivalent on well-formed data —
-    // the join emitted min(len(to), len(v)) rows, and without the bound a `to`
-    // shorter than `v` would gain rows with a NULL `t`. Pinned by a query-plan
-    // assertion in test/coach_views_series_shapes_test.dart: two nested virtual
-    // table scans in this branch is the regression.
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_series AS
-      WITH latest AS (
-        SELECT r.day_id, r.payload_json FROM day_result r
-        $_servedDayJoin
-        WHERE json_valid(r.payload_json)
-      ),
-      curve(sk, pth, vk) AS (
-        SELECT 'hr_curve','\$.series.hr_curve','\$.v'
-        UNION ALL SELECT 'strain_curve','\$.series.strain_curve','\$.v'
-        UNION ALL SELECT 'hrv_timeline','\$.series.hrv_timeline','\$.v'
-        UNION ALL SELECT 'hrv_day','\$.series.hrv_day','\$.v'
-        UNION ALL SELECT 'resp_day','\$.series.resp_day','\$.v'
-        UNION ALL SELECT 'skin_temp_day','\$.series.skin_temp_day','\$.v'
-        UNION ALL SELECT 'zone_timeline','\$.series.zone_timeline','\$.z'
-        UNION ALL SELECT 'activity_curve','\$.activity_curve','\$.v'
-      )
-      SELECT l.day_id AS date, c.sk AS series,
-             json_extract(e.value,'\$.t') AS t,
-             json_extract(e.value, c.vk) AS v
-      FROM latest l JOIN curve c
-      JOIN json_each(json_extract(l.payload_json, c.pth)) e
-      WHERE json_type(json_extract(l.payload_json, c.pth)) = 'array'
-      UNION ALL
-      SELECT l.day_id, c.sk,
-             json_extract(l.payload_json, c.pth||'.t0')
-               + e.key * json_extract(l.payload_json, c.pth||'.dt'),
-             e.value
-      FROM latest l JOIN curve c
-      JOIN json_each(json_extract(l.payload_json, c.pth||'.v')) e
-      WHERE json_extract(l.payload_json, c.pth||'.dt') IS NOT NULL
-      UNION ALL
-      SELECT l.day_id, c.sk,
-             json_extract(l.payload_json, c.pth||'.t0')
-               + json_extract(l.payload_json, c.pth||'.to['||e.key||']'),
-             e.value
-      FROM latest l JOIN curve c
-      JOIN json_each(json_extract(l.payload_json, c.pth||'.v')) e
-      WHERE json_extract(l.payload_json, c.pth||'.dt') IS NULL
-        AND json_extract(l.payload_json, c.pth||'.to') IS NOT NULL
-        AND e.key < json_array_length(json_extract(l.payload_json, c.pth||'.to'))
-    ''');
-    // Sleep stage segments (different element shape from the {t,v} curves).
-    // Same json_valid guard as v_series and for the same reason: without it one
-    // malformed payload_json anywhere in day_result makes this view THROW, so a
-    // single corrupt row takes every day's sleep stages away from the coach
-    // instead of just its own.
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_hypnogram AS
-      WITH latest AS (
-        SELECT r.day_id, r.payload_json FROM day_result r
-        $_servedDayJoin
-        WHERE json_valid(r.payload_json)
-      )
-      SELECT l.day_id AS date,
-             json_extract(e.value,'\$.start') AS start_ts,
-             json_extract(e.value,'\$.end')   AS end_ts,
-             json_extract(e.value,'\$.stage') AS stage
-      FROM latest l, json_each(json_extract(l.payload_json,'\$.series.hypnogram')) e
-    ''');
-    // Workouts (incl. HRR + steps). `date` is the session's LOCAL calendar day
-    // (device-local, same 'localtime' pattern as dataHistoryDays()) — added so
-    // "today's workout" can be resolved with `WHERE date = 'YYYY-MM-DD'`
-    // instead of the coach having to convert a local day back into a raw
-    // start_ts/end_ts epoch range itself, which silently drifted to UTC
-    // (issue #129: coach mis-dated workouts near local-midnight boundaries).
-    // Private sessions stay out: this view is what the coach and the CSV
-    // export read, and private means hidden from both.
-    // A session only a now flag-off device measured serves its scores empty
-    // here too (rule R6); [refreshSessionScoreMask] keeps the mask current.
-    await db.execute(
-      'CREATE TABLE IF NOT EXISTS session_score_mask '
-      '(session_id TEXT PRIMARY KEY)',
-    );
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_sessions AS
-      SELECT id, start_ts, end_ts,
-             strftime('%Y-%m-%d', start_ts, 'unixepoch', 'localtime') AS date,
-             type, status,
-             CASE WHEN m.session_id IS NULL THEN calories END AS calories,
-             CASE WHEN m.session_id IS NULL THEN strain END AS strain,
-             CASE WHEN m.session_id IS NULL THEN max_hr END AS max_hr,
-             duration_min, steps,
-             CASE WHEN m.session_id IS NULL THEN hrr_bpm END AS hrr_bpm,
-             source,
-             CASE WHEN m.session_id IS NULL THEN zone_min_json END
-               AS zone_min_json
-      FROM sessions
-      LEFT JOIN session_score_mask m ON m.session_id = sessions.id
-      WHERE private = 0
-    ''');
-    // Rolling personal baselines (json_extract; missing paths return NULL safely).
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_baselines AS
-      SELECT key,
-             json_extract(payload_json,'\$.value')           AS value,
-             json_extract(payload_json,'\$.mean')            AS mean,
-             json_extract(payload_json,'\$.z')               AS z,
-             json_extract(payload_json,'\$.delta')           AS delta,
-             json_extract(payload_json,'\$.ratio')           AS ratio,
-             json_extract(payload_json,'\$.n')               AS n,
-             updated_at
-      FROM baselines
-    ''');
-    // Locally-generated insight / notification feed.
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_insights AS
-      SELECT id, kind, title, body, date, created_at, read FROM notifications
-    ''');
-    // WHOOP MG ECG readings — SUMMARY ONLY, and from `ecg_reading` ALONE.
-    // The coach's structural (btree) guard admits every base table a view
-    // reads, so joining ecg_reading_packet or ecg_raw_packet here would make
-    // the exact sample bytes / raw frames reachable through run_sql. The
-    // bounded waveform envelope is served by the typed get_ecg_reading tool
-    // instead. No device_id (band identity) and no free-text notes. `date` is
-    // the LOCAL day like v_sessions; start_ts/end_ts are epoch SECONDS.
-    await db.execute('''
-      CREATE VIEW IF NOT EXISTS v_ecg_readings AS
-      SELECT id, start_ts, end_ts,
-             strftime('%Y-%m-%d', start_ts, 'unixepoch', 'localtime') AS date,
-             wrist, status, category, result_code, avg_hr, quality,
-             unreadable_mask, interruptions,
-             (end_ts - start_ts) AS duration_s,
-             sample_count, sample_rate_hz, sample_unit,
-             min_uv, max_uv, rms_uv, missing_segments
-      FROM ecg_reading
-    ''');
-  }
+  static Future<void> _ensureCoachViews(Database db) =>
+      _ldbEnsureCoachViews(db, _servedDayJoin);
 
   /// Run a rename → recreate → copy legacy-shape migration ATOMICALLY and
   /// IDEMPOTENTLY.
@@ -16276,24 +15682,8 @@ class LocalDb {
   // ── workout GPS routes (run/ride/walk) I/O ─────────────────────────────────
   // Recorded on-device only; never uploaded. Ordered by seq within a session.
 
-  static Future<void> _createWorkoutRoute(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS workout_route (
-        session_id TEXT NOT NULL,
-        seq INTEGER NOT NULL,
-        ts_ms INTEGER NOT NULL,
-        lat REAL NOT NULL,
-        lng REAL NOT NULL,
-        alt REAL,
-        accuracy REAL,
-        PRIMARY KEY (session_id, seq)
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_workout_route_session '
-      'ON workout_route(session_id, seq)',
-    );
-  }
+  static Future<void> _createWorkoutRoute(Database db) =>
+      _ldbCreateWorkoutRoute(db);
 
   /// workout_split — per-KILOMETRE splits, frozen at finalize (CV-01 / TS-07).
   ///
@@ -16314,19 +15704,8 @@ class LocalDb {
   /// Kilometres only. The UI also renders miles, but that is a display unit for
   /// the same route; a second stored copy of the same run in different bins is
   /// not a second measurement.
-  static Future<void> _createWorkoutSplit(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS workout_split (
-        session_id TEXT NOT NULL,
-        km INTEGER NOT NULL,
-        meters REAL NOT NULL,
-        duration_sec INTEGER NOT NULL,
-        avg_hr REAL,
-        net_elev_m REAL,
-        PRIMARY KEY (session_id, km)
-      )
-    ''');
-  }
+  static Future<void> _createWorkoutSplit(Database db) =>
+      _ldbCreateWorkoutSplit(db);
 
   /// Replace the stored splits for one session (empty list clears them).
   /// INSERT OR REPLACE on (session_id, km), so a later pass over a fuller

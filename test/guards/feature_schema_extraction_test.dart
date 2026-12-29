@@ -48,11 +48,12 @@ void main() {
         final target = '_ldb$s';
         final f = functions[target]!;
         final args = s == 'EnsureCoachViews' ? ', _servedDayJoin' : '';
-        final params = s == 'EnsureCoachViews' ? ', String _servedDayJoin' : '';
+        final params = s == 'EnsureCoachViews' ? ', String servedDayJoin' : '';
         expect(after[name]!.body.toSource(), '=> $target(db$args);');
         expect(f.parameters!.toSource(), '(Database db$params)');
         final original = before[name]!.body.toSource();
-        final extracted = f.body.toSource().replaceAll('LocalDb._', '_');
+        final extracted = f.body.toSource().replaceAll('LocalDb._', '_')
+            .replaceAll('servedDayJoin', '_servedDayJoin');
         expect(extracted, original, reason: name);
       }
     }
