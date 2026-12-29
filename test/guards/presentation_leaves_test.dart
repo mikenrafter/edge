@@ -72,6 +72,42 @@ void main() {
     expect('.useForPresentation()'.allMatches(root), hasLength(1));
   });
 
+  for (final kind in ['import', 'export']) {
+    for (final (target, generated) in [
+      (_generated, true),
+      ('lib/l10n/app_localizations_en.dart', true),
+      (_clock, false),
+      (_locale, false),
+      ('lib/l10n/date_text.dart', false),
+      ('lib/l10n/app_localizations_controller.dart', false),
+    ]) {
+      final path = target.substring(4);
+      test('owner $kind of $path requires generated translations', () async {
+        const owner = 'gestures/device_action.dart';
+        await checkResolvedFixture(
+          {owner: "$kind '../$path';", path: 'class Leaf {}'},
+          !generated,
+          rule: generated ? null : 'gestures',
+          from: generated ? null : 'lib/$owner',
+          to: generated ? null : target,
+          reason: generated ? null : 'owner module border',
+        );
+      });
+
+      test('core cannot $kind $path', () async {
+        const core = 'gestures/core/action.dart';
+        await checkResolvedFixture(
+          {core: "$kind '../../$path';", path: 'class Leaf {}'},
+          true,
+          rule: 'gestures',
+          from: 'lib/$core',
+          to: target,
+          reason: 'core reaches non-core',
+        );
+      });
+    }
+  }
+
   test('U27 lower callers can use the leaves without a state shim', () async {
     await checkResolvedFixture({
       'notify/caller.dart':

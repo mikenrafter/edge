@@ -335,6 +335,16 @@ void main() {
   // The single-instance BandBoard rule is not assigned to the border CLI;
   // only its field list is assigned to the import test in plan.md §1.
   for (final c in <_Case>[
+    for (final kind in ['import', 'export'])
+      for (final (file, refused) in [
+        ('app_localizations.dart', false),
+        ('clock_format.dart', true),
+        ('locale_controller.dart', true),
+      ])
+        _Case('owner $kind of l10n/$file', {
+          'days/oracle.dart': _directive(kind, 'package:openstrap_edge/l10n/$file'),
+          'l10n/$file': 'class Leaf {}\n',
+        }, refused, rule: refused ? 'days' : null),
     for (final named in [false, true])
       _Case('part owner use ${named ? 'named' : 'uri'}', {
         'ui2/oracle_library.dart': "library oracle_library;\nimport 'package:openstrap_edge/gestures/gestures.dart';\npart 'oracle_part.dart';\n",
