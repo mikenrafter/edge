@@ -8,7 +8,9 @@ import '../../tool/borders/engine.dart' show resolveTarget;
 
 const _db = 'lib/data/db.dart';
 Set<String> _imports(String path, String source) => {
-  for (final d in parseString(content: source).unit.directives.whereType<ImportDirective>())
+  for (final d in parseString(
+    content: source,
+  ).unit.directives.whereType<ImportDirective>())
     resolveTarget(path, d.uri.stringValue!),
 };
 
@@ -21,25 +23,50 @@ void main() {
       final targets = _imports(_db, db);
       expect(targets, contains(leaf));
       expect(targets, isNot(contains(facade)));
-      final detour = db.replaceAll('days/core/$name.dart', 'compute/$name.dart');
+      final detour = db.replaceAll(
+        'days/core/$name.dart',
+        'compute/$name.dart',
+      );
       expect(_imports(_db, detour).intersection({leaf, facade}), {facade});
       final text = File(leaf).readAsStringSync();
-      expect(_imports(leaf, text), name == 'sleep_profile_policy'
-          ? {'dart:convert', 'dart:math'} : <String>{});
+      expect(
+        _imports(leaf, text),
+        name == 'sleep_profile_policy'
+            ? {'dart:convert', 'dart:math'}
+            : <String>{},
+      );
       final old = Process.runSync('git', [
-        'show', '54f004b1c3d8c55e9e5c4238cfd662f30d15b313:$facade',
+        'show',
+        '54f004b1c3d8c55e9e5c4238cfd662f30d15b313:$facade',
       ]);
       expect(old.exitCode, 0);
-      final original = parseString(content: old.stdout as String).unit.declarations;
-      final count = name == 'sleep_profile_policy' ? original.length :
-          original.indexWhere((n) => n is ClassDeclaration && n.namePart.typeName.lexeme == 'StepCategoryBand');
+      final original = parseString(
+        content: old.stdout as String,
+      ).unit.declarations;
+      final count = name == 'sleep_profile_policy'
+          ? original.length
+          : original.indexWhere(
+              (n) =>
+                  n is ClassDeclaration &&
+                  n.namePart.typeName.lexeme == 'StepCategoryBand',
+            );
       expect(count, greaterThan(0));
       final moved = parseString(content: text).unit.declarations;
-      expect(moved.map((n) => n.toSource()), original.take(count).map((n) => n.toSource()));
+      expect(
+        moved.map((n) => n.toSource()),
+        original.take(count).map((n) => n.toSource()),
+      );
       final shim = parseString(content: File(facade).readAsStringSync()).unit;
-      expect(shim.directives.whereType<ExportDirective>().map(
-          (d) => resolveTarget(facade, d.uri.stringValue!)), contains(leaf));
-      expect(shim.declarations.map((n) => n.toSource()), original.skip(count).map((n) => n.toSource()));
+      expect(
+        shim.directives.whereType<ExportDirective>().map(
+          (d) => resolveTarget(facade, d.uri.stringValue!),
+        ),
+        contains(leaf),
+      );
+      expect(
+        shim.declarations.map((n) => n.toSource()),
+        original.skip(count).map((n) => n.toSource()),
+      );
     }
   });
 }

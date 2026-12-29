@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import '../ble/adapters/signals.dart';
+import '../band/core/signals.dart';
 import '../data/coverage_resolver.dart';
 import 'substrate.dart';
 import 'substrate_retention.dart';

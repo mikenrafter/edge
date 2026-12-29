@@ -25,7 +25,7 @@ import '../../ble/adapters/_registry.dart'
         kCoros,
         kDeviceRmssdFamilies,
         kPolarPmd;
-import '../../ble/adapters/signals.dart' show InputSignal;
+import '../../band/core/signals.dart' show InputSignal;
 import '../../data/day_label.dart';
 import '../../data/db.dart';
 import '../crossday_pipeline.dart' show buildCrossDayBundle;

@@ -14,7 +14,7 @@ import 'dart:math' as math;
 
 import '../../ble/adapters/_registry.dart'
     show kAdapterSignals, kDeviceRmssdFamilies;
-import '../../ble/adapters/signals.dart';
+import '../../band/core/signals.dart';
 import 'canonical.dart';
 import 'garmin_inputs.dart';
 import 'pebble_inputs.dart' show rhrOnlyReadiness;

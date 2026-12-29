@@ -26,7 +26,7 @@
 
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
-import '../../ble/adapters/colmi.dart' show kColmiHistoryDays;
+import '../../band/core/colmi_history.dart' show kColmiHistoryDays;
 import '../../data/db.dart';
 import '../substrate.dart';
 import '../vendor_sleep.dart';

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../ble/adapters/signals.dart';
+import '../band/core/signals.dart';
 import '../data/coverage_resolver.dart';
 import 'substrate.dart';
 

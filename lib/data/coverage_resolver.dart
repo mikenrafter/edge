@@ -6,7 +6,7 @@
 // rate could reach this file, and that is the property to defend in review:
 // it is what keeps a resolver from becoming a fusion engine.
 
-import '../ble/adapters/signals.dart' show InputSignal;
+import '../band/core/signals.dart' show InputSignal;
 
 /// One device's raw coverage of one signal — a PHYSICAL FACT, never a
 /// conclusion. Read straight out of `device_coverage` (schema 51).

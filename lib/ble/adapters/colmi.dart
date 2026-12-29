@@ -51,6 +51,7 @@ import 'dart:typed_data';
 
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
+import '../../band/core/colmi_history.dart';
 import '../../days/core/vendor_sleep.dart' show VendorEpoch;
 import '../../data/observation.dart';
 import '_registry.dart';
@@ -58,11 +59,10 @@ import 'adapter.dart';
 import 'inbox.dart';
 import 'signals.dart';
 
+export '../../band/core/colmi_history.dart' show kColmiHistoryDays;
+
 /// Shown next to every value this ring computed itself.
 const String kColmiAttribution = 'Colmi';
-
-/// Days of history walked per session (today plus six).
-const int kColmiHistoryDays = 7;
 
 /// The [BandNote] a session carries when the ring answered neither its clock
 /// nor its battery request: nothing on the other end is listening.

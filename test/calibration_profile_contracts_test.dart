@@ -6,13 +6,18 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-StepCalibrationRun _run(int expected, int raw, {
+StepCalibrationRun _run(
+  int expected,
+  int raw, {
   StepCategory category = StepCategory.brisk,
   StepReference? reference,
 }) => StepCalibrationRun(
   category: category,
-  reference: reference ?? (category == StepCategory.everyday
-      ? StepReference.phonePedometer : StepReference.wearerCount),
+  reference:
+      reference ??
+      (category == StepCategory.everyday
+          ? StepReference.phonePedometer
+          : StepReference.wearerCount),
   expectedSteps: expected,
   rawSteps: raw,
   cadenceSpm: 110,
@@ -34,6 +39,7 @@ void main() {
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
     await databaseFactory.deleteDatabase(backup);
   }
+
   setUp(reset);
   tearDown(reset);
 
@@ -42,7 +48,9 @@ void main() {
     const daily = StepCategory.everyday;
     final now = DateTime.utc(2026, 5, 1);
     final fit = estimateLiveStepGain(brisk, [
-      _run(100, 120), _run(200, 160), _run(100, 201),
+      _run(100, 120),
+      _run(200, 160),
+      _run(100, 201),
       _run(100, 100, category: StepCategory.slow),
     ], now: now);
     expect(fit.nRuns, 2);
@@ -53,52 +61,94 @@ void main() {
     expect((empty.gain, empty.nRuns, empty.isCalibrated), (1.0, 0, false));
 
     for (final run in [
-      _run(100, 200), _run(100, 50),
-      _run(5, 100, category: daily), _run(100, 100, category: daily),
+      _run(100, 200),
+      _run(100, 50),
+      _run(5, 100, category: daily),
+      _run(100, 100, category: daily),
     ]) {
       expect(stepRunRejection(run), isNull);
     }
     for (final run in [
-      _run(100, 201), _run(101, 50),
-      _run(4, 100, category: daily), _run(101, 100, category: daily),
+      _run(100, 201),
+      _run(101, 50),
+      _run(4, 100, category: daily),
+      _run(101, 100, category: daily),
       _run(100, 100, reference: StepReference.phonePedometer),
       _run(100, 100, category: daily, reference: StepReference.wearerCount),
     ]) {
       expect(stepRunRejection(run), isNotNull);
     }
-    for (final (category, low, high) in [(brisk, 0.5, 2.0), (daily, 0.05, 1.0)]) {
+    for (final (category, low, high) in [
+      (brisk, 0.5, 2.0),
+      (daily, 0.05, 1.0),
+    ]) {
       expect((gainFloor(category), gainCeiling(category)), (low, high));
       for (final value in [low, high, low - 1e-6, high + 1e-6]) {
-        await LocalDb.putLiveStepGainProfile(LiveStepGainProfile(
-          version: 101, category: category, gain: value, nRuns: 1, updatedAt: now,
-        ));
-        expect((await LocalDb.liveStepGainProfile(category))?.gain,
-            value == low || value == high ? value : null);
+        await LocalDb.putLiveStepGainProfile(
+          LiveStepGainProfile(
+            version: 101,
+            category: category,
+            gain: value,
+            nRuns: 1,
+            updatedAt: now,
+          ),
+        );
+        expect(
+          (await LocalDb.liveStepGainProfile(category))?.gain,
+          value == low || value == high ? value : null,
+        );
       }
     }
   });
 
   test('counter_and_gain_versions_keep_distinct_storage_keys', () async {
-    expect(StepCategory.values.map((c) => c.key), ['slow', 'brisk', 'jog', 'everyday']);
+    expect(StepCategory.values.map((c) => c.key), [
+      'slow',
+      'brisk',
+      'jog',
+      'everyday',
+    ]);
     expect(StepCategory.parse('unknown'), isNull);
     final db = await LocalDb.instance;
     for (var i = 0; i < 2; i++) {
       await LocalDb.bankLiveStepCalibrationRun(_run(100, 120), runTs: 1000);
     }
     final run = (await db.query('live_step_calibration_run')).single;
-    expect([run['reference'], run['counter_version'], run['p2p_g'], run['confidence']],
-        ['wearerCount', 2, null, null]);
+    expect(
+      [
+        run['reference'],
+        run['counter_version'],
+        run['p2p_g'],
+        run['confidence'],
+      ],
+      ['wearerCount', 2, null, null],
+    );
     final profile = (await db.query('live_step_calibration')).single;
-    expect([profile['version'], profile['n_runs'], profile['gain']], [101, 1, 100 / 120]);
-    await LocalDb.putLiveStepCalibrationRun(_run(50, 100, category: StepCategory.everyday), runTs: 2000);
+    expect(
+      [profile['version'], profile['n_runs'], profile['gain']],
+      [101, 1, 100 / 120],
+    );
+    await LocalDb.putLiveStepCalibrationRun(
+      _run(50, 100, category: StepCategory.everyday),
+      runTs: 2000,
+    );
     for (final (i, change) in <Map<String, Object?>>[
-      {'counter_version': null}, {'counter_version': 1},
-      {'category': 'unknown'}, {'reference': 'unknown'},
+      {'counter_version': null},
+      {'counter_version': 1},
+      {'category': 'unknown'},
+      {'reference': 'unknown'},
     ].indexed) {
-      await db.insert('live_step_calibration_run', {...run, ...change, 'run_ts': 3000 + i});
+      await db.insert('live_step_calibration_run', {
+        ...run,
+        ...change,
+        'run_ts': 3000 + i,
+      });
     }
     final runs = await LocalDb.liveStepCalibrationRuns();
-    expect(runs.map((r) => r.reference), [StepReference.phonePedometer, StepReference.wearerCount]);
+    expect(runs.map((r) => r.reference), [
+      StepReference.phonePedometer,
+      StepReference.wearerCount,
+    ]);
     await db.update('live_step_calibration', {'version': 100});
     expect(await LocalDb.liveStepGainProfile(StepCategory.brisk), isNull);
   });
@@ -111,16 +161,25 @@ void main() {
     final local = payload([a, b], 'L');
     for (final forceRows in [false, true]) {
       for (final (left, right, wins) in [
-        (local, payload([a, a, 7]), false), (local, payload([b, c, c, null]), false),
-        (local, payload([a, b, c, c]), true), (local, '{"nights":99}', false),
-        (local, '{', false), ('{', payload([a]), true),
+        (local, payload([a, a, 7]), false),
+        (local, payload([b, c, c, null]), false),
+        (local, payload([a, b, c, c]), true),
+        (local, '{"nights":99}', false),
+        (local, '{', false),
+        ('{', payload([a]), true),
       ]) {
         await reset();
         await LocalDb.putBaseline(key, left);
         final src = await databaseFactory.openDatabase(backup);
         try {
-          await src.execute('CREATE TABLE baselines (key TEXT PRIMARY KEY, payload_json TEXT, updated_at INTEGER)');
-          await src.insert('baselines', {'key': key, 'payload_json': right, 'updated_at': 1});
+          await src.execute(
+            'CREATE TABLE baselines (key TEXT PRIMARY KEY, payload_json TEXT, updated_at INTEGER)',
+          );
+          await src.insert('baselines', {
+            'key': key,
+            'payload_json': right,
+            'updated_at': 1,
+          });
         } finally {
           await src.close();
         }
@@ -130,8 +189,11 @@ void main() {
           } else {
             await LocalDb.importFromDbFile(backup);
           }
-          expect((await LocalDb.baseline(key))?['payload_json'], wins ? right : left,
-              reason: 'rows=$forceRows replay=$replay input=$right');
+          expect(
+            (await LocalDb.baseline(key))?['payload_json'],
+            wins ? right : left,
+            reason: 'rows=$forceRows replay=$replay input=$right',
+          );
         }
       }
     }
