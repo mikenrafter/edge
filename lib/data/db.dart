@@ -11850,7 +11850,7 @@ class LocalDb {
           counts[t] = 0;
         }
       }
-      await replay(initial: false);
+      if (owners.isNotEmpty) await replay(initial: false);
       failed = false;
     } finally {
       await bulk.cleanup(

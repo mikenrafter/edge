@@ -42,8 +42,9 @@ Future<Set<String>> _ldbPendingDeletions(
     Database db, BackupTables tables, int nowMs) async {
   final owners = await _ldbEraseOwners(db, tables);
   final pending = <String>{};
-  if (owners.isEmpty ||
-      await LocalDb._objectType(db, erasedTable.name) != 'table') return pending;
+  if (owners.isEmpty || !await EraseMarker.hasTable(db.rawQuery)) {
+    return pending;
+  }
   await for (final page in EraseMarker.pages(db.rawQuery)) {
     for (final row in page) {
       final mark = EraseMarker.decode(row, nowMs);

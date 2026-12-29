@@ -41,6 +41,7 @@ final class RestoreReport {
     this.restored = const {},
     this.snapshotMs,
     this.latestDeleteMs,
+    this.markersComplete = true,
     this.unreadable = 0,
     this.erasedAgain = 0,
     this.missingFiles = const [],
@@ -49,6 +50,7 @@ final class RestoreReport {
 
   final Map<String, int> restored;
   final int? snapshotMs, latestDeleteMs;
+  final bool markersComplete;
   final int unreadable, erasedAgain;
   final List<String> missingFiles;
   final bool? filesOmitted;
@@ -57,7 +59,7 @@ final class RestoreReport {
   // when it was taken, even if the filesystem supplies a modification time.
   bool? olderThanLastDelete([int? lastDelete]) {
     final snapshot = snapshotMs;
-    if (snapshot == null) return null;
+    if (snapshot == null || !markersComplete) return null;
     final recorded = latestDeleteMs;
     return (recorded != null && snapshot <= recorded) ||
         (lastDelete != null && snapshot <= lastDelete);
@@ -113,6 +115,7 @@ class RestoreProgress {
     restored: Map.unmodifiable(_restored),
     snapshotMs: snapshotMs,
     latestDeleteMs: _latestDeleteMs,
+    markersComplete: markersComplete,
     erasedAgain: _erasedAgain,
     unreadable: unreadableRows + refusedPrefs.length,
   );

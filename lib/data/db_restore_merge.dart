@@ -710,7 +710,7 @@ Future<void> _ldbMergeErased(
   final name = erasedTable.name;
   progress?.phase = name;
   var copied = 0;
-  if (await LocalDb._objectType(src, name) == 'table') {
+  if (await EraseMarker.hasTable(src.rawQuery)) {
     await for (final page in EraseMarker.pages(src.rawQuery)) {
       final removed = <(String, String)>{};
       var changed = 0, bad = 0, latest = 0;
@@ -804,7 +804,9 @@ Future<(int, int)> _ldbMergeDescribedPage(
   int nowMs,
   Set<(String, String)> suppressed,
 ) async {
-  final where = table.mergeKey.map((key) => '"$key" = ?').join(' AND ');
+  final where = table.eraseKind == null
+      ? table.mergeKey.map((key) => '"$key" = ?').join(' AND ')
+      : '"${table.mergeKey.single}" COLLATE BINARY = ?';
   final stamp = table.editStamp;
   var changed = 0, unreadable = 0;
   for (final raw in page) {

@@ -168,6 +168,12 @@ final class EraseMarker {
     return true;
   }
 
+  // SQLite resolves identifiers case-insensitively. Never read a view in
+  // place of a table, or let a spelling change conceal its markers.
+  static Future<bool> hasTable(EraseQuery query) async =>
+      (await query("SELECT 1 FROM sqlite_master WHERE type='table' "
+          "AND name = 'erased' COLLATE NOCASE")).isNotEmpty;
+
   // Include the lowest signed rowid. Reject columns shadowing the cursor:
   // a foreign table must not hide a deletion behind a repeated page key.
   static Stream<List<Map<String, Object?>>> pages(EraseQuery query) async* {
