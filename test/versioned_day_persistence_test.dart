@@ -39,6 +39,31 @@ void main() {
     expect((await db.query('metric_series')).single['value'], 52);
   });
 
+  test('an ordinary write cannot replace the finalized row or its series', () async {
+    await _seed(finalized: false);
+    await LocalDb.putDayResult(
+      dayId: edDay,
+      algoVersion: kAlgoVersion,
+      payloadJson: '{"scalars":{"rhr":52}}',
+      windowJson: '{}',
+      rhr: 52,
+      series: const {'rhr': 52},
+      finalized: true,
+    );
+    final db = await LocalDb.instance;
+    final before = await LocalDb.dayResult(edDay);
+    await LocalDb.putDayResult(
+      dayId: edDay,
+      algoVersion: kAlgoVersion,
+      payloadJson: '{"skipped":true}',
+      windowJson: '{}',
+      skipped: true,
+      dropSeries: const {'rhr'},
+    );
+    expect(await LocalDb.dayResult(edDay), before);
+    expect((await db.query('metric_series')).single['value'], 52);
+  });
+
   for (final mode in ['force', 'rescan', 'import']) {
     test('selected days respect the finalized filter before $mode', () async {
       await edRows(edStart, edStart + 1200);
