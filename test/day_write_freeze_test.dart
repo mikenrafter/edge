@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/cloud/cloud_import.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/series_codec.dart';
@@ -32,13 +33,14 @@ Future<DayResultWriteResult> _scored(
   Map<String, double> scalars, {
   DayResultWrite reason = DayResultWrite.ordinary,
   bool imported = false,
+  bool finalized = true,
 }) => LocalDb.putDayResult(
   dayId: edDay,
   algoVersion: kAlgoVersion,
   reason: reason,
   payloadJson: jsonEncode({if (imported) 'imported': true, 'scalars': scalars}),
   windowJson: '{"onset_ms":1,"offset_ms":2}',
-  finalized: true,
+  finalized: finalized,
   rhr: scalars['rhr'],
   rmssd: scalars['rmssd'],
   readiness: scalars['readiness'],
@@ -100,6 +102,31 @@ void main() {
     ]);
     expect(outcomes.whereType<DayResultStored>(), hasLength(1));
     expect(outcomes.whereType<Refused>(), hasLength(1));
+  });
+
+  test('a routine pass cannot replace a day finalized after selection', () async {
+    await edRows(edStart, edStart + 1200);
+    expect(await _write(finalized: false), isA<DayResultStored>());
+    var planned = 0;
+    Future<DayResultWriteResult>? competingWrite;
+    await DerivationEngine().run(edProfile, heavy: true, onDaysPlanned: (n) {
+      planned = n;
+      competingWrite = _write();
+    });
+    expect(planned, 1);
+    expect(await competingWrite, isA<DayResultStored>());
+    final row = (await LocalDb.dayResult(edDay))!;
+    expect(row['finalized'], 1);
+    expect(row['payload_json'], _measured);
+  });
+
+  test('cloud import cannot count a refused write after preflight', () async {
+    // Queue the measurement behind the importer's read but ahead of its
+    // transaction on the same database handle.
+    final imported = CloudImporter.debugWriteDay(edDay, {'resting_hr': 99}, null);
+    expect(await _scored(_old), isA<DayResultStored>());
+    expect(await imported, isFalse);
+    await _expectScalars(_old);
   });
 
   test('a provisional row and a new version are independent of the lock', () async {
@@ -181,6 +208,24 @@ void main() {
     readiness: readiness ?? _old['readiness'],
     series: series,
   );
+
+  test('a re-encode cannot create a missing day', () async {
+    final before = await _storedBytes();
+    final result = await rewrite(_measured);
+    expect(result, isA<Refused>());
+    expect((result as Refused).reason.name, 'noFinalizedRow');
+    expect(await _storedBytes(), before);
+  });
+
+  test('a re-encode cannot change RHR or finalize a provisional day', () async {
+    final scalars = {..._old, 'rhr': 50.0};
+    expect(await _scored(scalars, finalized: false), isA<DayResultStored>());
+    final before = await _storedBytes();
+    final result = await rewrite(jsonEncode({'scalars': scalars}), rhr: 99);
+    expect(result, isA<Refused>());
+    expect((result as Refused).reason.name, 'noFinalizedRow');
+    expect(await _storedBytes(), before);
+  });
 
   final payload = jsonEncode({'scalars': _old});
   for (final (field, attempt) in [
