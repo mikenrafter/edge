@@ -171,8 +171,9 @@ final class SoundFiles {
       final id = i == 0 ? name : 'sound-$digest-$i$suffix';
       final path = _file(id).path;
       final kind = await _type(path);
-      if (kind == FileSystemEntityType.notFound)
+      if (kind == FileSystemEntityType.notFound) {
         return (name: id, reuse: false);
+      }
       if (kind != FileSystemEntityType.file) throw const FileSystemException();
       if (await _length(id) == size && await _digest(path, size) == digest) {
         return (name: id, reuse: true);
@@ -226,8 +227,9 @@ final class SoundFiles {
       debugAfterWrite?.call('publish');
       return dest.name;
     } finally {
-      if (await _type(stage.path) == FileSystemEntityType.file)
+      if (await _type(stage.path) == FileSystemEntityType.file) {
         await stage.delete();
+      }
     }
   }
 }
@@ -255,14 +257,14 @@ final class _SoundRestore {
     }
     _manifest = await _hasTable(src, 'backup_sounds');
     _chunks = await _hasTable(src, 'backup_sound_chunks');
-    if (_manifest) receipt._filesOmitted = false;
+    if (_manifest) receipt._filesOmitted ??= false;
   }
 
   Future<String?> resolve(String key, Object? raw) async {
     if (receipt._sounds.containsKey(key)) return null;
     final field = files._fields[key]!;
     final name = files._name(key, raw);
-    var result = (status: SoundStatus.corrupt, name: null as String?);
+    _SoundResult result = (status: SoundStatus.corrupt, name: null);
     if (name != null && !_duplicates.contains(key)) {
       try {
         result = await _read(name);
@@ -284,6 +286,9 @@ final class _SoundRestore {
   }
 
   Future<_SoundResult> _read(String name) async {
+    if (receipt._filesOmitted == true) {
+      return (status: SoundStatus.omitted, name: null);
+    }
     if (!_manifest && !_chunks) {
       return (
         status: SoundStatus.legacy,
@@ -292,8 +297,11 @@ final class _SoundRestore {
     }
     if (!_manifest || !_chunks) throw const FormatException();
     final rows = await src.rawQuery(
-      'SELECT version, bytes, CASE WHEN length(state)<=11 THEN state END AS state, '
-      'CASE WHEN length(digest)=64 THEN digest END AS digest, digest IS NULL AS absent '
+      "SELECT CASE WHEN typeof(version)='integer' THEN version END AS version, "
+      "CASE WHEN typeof(bytes) IN ('integer','null') THEN bytes ELSE -1 END AS bytes, "
+      "CASE WHEN typeof(state)='text' AND length(CAST(state AS BLOB))<=11 THEN state END AS state, "
+      "CASE WHEN typeof(digest)='text' AND length(CAST(digest AS BLOB))=64 THEN digest END AS digest, "
+      'digest IS NULL AS absent '
       'FROM backup_sounds WHERE name COLLATE BINARY=? LIMIT 2',
       [name],
     );
@@ -310,8 +318,9 @@ final class _SoundRestore {
       [name],
     )).single['n'];
     if (row['absent'] == 1 && count == 0) {
-      if (row['state'] == 'omitted')
+      if (row['state'] == 'omitted') {
         return (status: SoundStatus.omitted, name: null);
+      }
       if (row['state'] == 'unavailable') {
         return (
           status: SoundStatus.unavailable,

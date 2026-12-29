@@ -5,21 +5,21 @@ export '../store/core/settings.dart'
 // Settings carried by full exports. These tables exist only in the copy;
 // the live schema and database restore table list never include them.
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'storage_operation.dart';
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../platform/coach_defaults.dart' show kDefaultCoachBaseUrl;
+
+import 'storage_operation.dart';
 
 part 'backup_sounds.dart';
 
@@ -209,8 +209,18 @@ Future<void> writeBackupPrefs(String path, {int? snapshotMs,
   final copy = await openDatabase(path, singleInstance: false);
   try {
     await copy.scopedTransaction((tx) async {
-      await tx.execute('CREATE TABLE backup_snapshot (at_ms INTEGER NOT NULL)');
-      await tx.insert('backup_snapshot', {'at_ms': stamp});
+      if (sounds == null) {
+        await tx.execute('CREATE TABLE backup_snapshot (at_ms INTEGER NOT NULL)');
+      } else {
+        // Omission is a decision about the whole copy, even when there are
+        // no references or every selection loses to a newer local choice.
+        await tx.execute('CREATE TABLE backup_snapshot (at_ms INTEGER NOT NULL, '
+            'sounds_omitted INTEGER NOT NULL)');
+      }
+      await tx.insert('backup_snapshot', {
+        'at_ms': stamp,
+        if (sounds != null) 'sounds_omitted': includeSounds ? 0 : 1,
+      });
       await tx.execute('CREATE TABLE backup_prefs '
           '(key TEXT PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL)');
       final names = <String>{};
@@ -229,7 +239,12 @@ Future<void> writeBackupPrefs(String path, {int? snapshotMs,
           'key': key, 'type': value.$1, 'value': value.$2,
         });
       }
-      await sounds?._export(tx, names, includeSounds);
+      try {
+        await sounds?._export(tx, names, includeSounds);
+      } on DatabaseException {
+        // Platform errors can include bound filenames and BLOBs.
+        throw StateError('Could not write sound files to the backup');
+      }
       // Presence only, never the credential or its denylisted preference.
       // Do not access the keychain during export (it may be locked).
       await tx.execute('CREATE TABLE backup_secrets (key TEXT PRIMARY KEY)');
@@ -314,6 +329,12 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
     if (await _hasTable(src, 'backup_snapshot')) {
       final rows = await src.query('backup_snapshot', limit: 2);
       final stamp = rows.length == 1 ? rows.single['at_ms'] : null;
+      if (sounds != null && rows.length == 1) {
+        receipt._filesOmitted = switch (rows.single['sounds_omitted']) {
+          int value when value == 0 || value == 1 => value == 1,
+          _ => null,
+        };
+      }
       if (stamp is int && stamp > 0 && stamp <= DateTime.now().millisecondsSinceEpoch) {
         receipt.snapshotMs = stamp;
       }
@@ -358,6 +379,11 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
           if (file) {
             final selection = await files!.resolve(key, row['value']);
             if (selection == null) continue;
+            // A name alone cannot prove identity across two phones.
+            if (receipt._sounds[key] != SoundStatus.included &&
+                prefs.containsKey(key)) {
+              continue;
+            }
             // SharedPreferences updates its cache before the platform returns.
             // On refusal restore the old choice in memory as well as on disk.
             try {
