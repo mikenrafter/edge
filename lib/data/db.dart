@@ -11233,8 +11233,9 @@ class LocalDb {
     return summary;
   }
 
-  // Only this library's approved backup entry points may name this table.
-  // The row and attached paths share its expression-index identity decision.
+  // Lives here because observation_isolation_test does not list
+  // db_restore_merge.dart among the files that may name this table. The row
+  // and attached copies both ask it whether to match by the expression index.
   static bool _usesObservationIdentity(String table) => table == 'observation';
 
   @visibleForTesting
@@ -11582,6 +11583,7 @@ class LocalDb {
     }
     var archiveSkipped = 0;
     int? archiveEdgeSec;
+    // Whether the file can be attached at all.
     var bulkAvailable = false;
     var failed = true;
     final bulk = _ldbRestoreAttachment(db, src, path,
@@ -11594,6 +11596,8 @@ class LocalDb {
       beforePageCommit: beforePageCommit,
       onPageCommitted: onPageCommitted,
       beforeDetach: () => debugBeforeDetach?.call(),
+      // db_parts_test allows only literal SQL in a part's execute calls, so
+      // the INSERT the part builds runs here, on the page's transaction.
       insert: (txn, insertSql, lower, upper) => txn.execute(insertSql, [lower, upper]),
     );
 

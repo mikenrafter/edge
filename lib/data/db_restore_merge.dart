@@ -603,7 +603,8 @@ _ldbRestoreAttachment(
       // copy its pages are committed and its count stands; after a failed
       // copy the copy's own error is the one worth reporting. `imp` stays
       // flagged attached, and the next table retries the detach before it
-      // reads anything (see the loop), so no `src` read runs attached.
+      // reads anything (see the table loop in LocalDb._mergeFromDbFileBody), so
+      // no `src` read runs attached.
       try {
         await detachImp();
       } catch (e) {
@@ -627,7 +628,7 @@ _ldbRestoreAttachment(
 // crosses the channel, so importing another device's `decoded_onehz`
 // (86,400 rows per day of history) materialised the whole table on the
 // 256 MB Dalvik heap at once — and then held it live for the duration
-// of the insert loop below. That is the production
+// of the insert loop. That is the production
 // `java.lang.OutOfMemoryError` seen on 0.9.19 from ImportScreen
 // ("target footprint 268435456, growth limit 268435456"); the OOM
 // surfaced on whichever thread happened to allocate next, which is why
@@ -637,8 +638,8 @@ _ldbRestoreAttachment(
 // NOT LIMIT/OFFSET — OFFSET re-scans the skipped prefix on every page,
 // which is quadratic over a full history.
 // `_rowid` is aliased into the projection so the cursor can advance;
-// it is filtered straight back out when the row is rebuilt below,
-// because the `cols.contains(e.key)` guard only admits real
+// LocalDb._mergeFromDbFileBody filters it straight back out when it
+// rebuilds the row: its `cols.contains(e.key)` guard only admits real
 // destination columns and no table has a column by that name.
 // A substrate_archive row is a whole compressed day, so it is paged
 // small, and its blob is NEVER in the page: one oversized row is
@@ -715,7 +716,7 @@ Future<int> _ldbCommitRestorePage(
     await beforePageCommit(txn);
     // CHUNKED, for the same reason commitSyncBatch chunks: sqflite
     // serialises a whole batch's args into ONE platform message, and
-    // the orphan guard below adds an op per decoded_onehz row on top.
+    // the decoded_rr sweep below adds a delete per restored second on top.
     const chunkOps = 4000;
     late var batch = txn.batch();
     var ops = 0;
@@ -739,7 +740,7 @@ Future<int> _ldbCommitRestorePage(
     // foreign export actually reaches: importing [500] over a local [700, 710, 720]
     // leaves beats 1 and 2 behind and hands that second a spliced
     // foreign/local RR series — silently wrong RMSSD, out of a restore.
-    // [_queueDecodedOneHz] guards the identical hazard on the write
+    // [LocalDb._queueDecodedOneHz] guards the identical hazard on the write
     // path with a DELETE ahead of its inserts.
     //
     // Here the delete has to TRAIL the inserts and be bounded by the
