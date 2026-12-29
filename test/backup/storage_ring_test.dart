@@ -132,8 +132,9 @@ void main() {
       final tmp = File('${env.root.path}/snapshot');
       void after(String stage) {
         if (stage == 'delete') deletes++;
-        if (!retried && stage == boundary)
+        if (!retried && stage == boundary) {
           ring = const StorageRingWindow(ringing: true);
+        }
       }
 
       final store = _Destination(destination, after);
