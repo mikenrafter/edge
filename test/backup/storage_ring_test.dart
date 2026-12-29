@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
+import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/auto_backup.dart';
 import 'package:openstrap_edge/data/backup_storage.dart';
 import 'package:openstrap_edge/data/db.dart';
@@ -10,15 +12,19 @@ import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/data/substrate_archive.dart';
 import 'package:openstrap_edge/state/alarm_schedule.dart';
 import 'package:openstrap_edge/state/app_state.dart';
+import 'package:openstrap_edge/sync/background_sync.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backup_support.dart';
 
 class _App extends AppState {
   _App() : super.forTesting();
   bool due = false;
+  final checked = Completer<void>();
   @override
   List<AlarmItem> get alarms {
+    if (!checked.isCompleted) checked.complete();
     if (!due) return const [];
     final then = DateTime.now().add(const Duration(minutes: 2));
     return [
@@ -63,6 +69,92 @@ void main() {
   setUp(() async {
     await env.wipe();
     await LocalDb.instance;
+  });
+
+  for (final heavy in [false, true]) {
+    test('headless cleanup defers for a persisted alarm and resumes, heavy=$heavy', () async {
+      final db = await LocalDb.instance;
+      final app = _App()..due = true;
+      addTearDown(app.dispose);
+      await db.insert('alarms', app.alarms.single.toRow());
+      final prefs = await SharedPreferences.getInstance();
+      final known = await loadPersistedAlarms(prefs, ignoreMirrorError: true);
+      expect(nextAlarmHit(known, DateTime.now()), isNotNull);
+      const key = LocalDb.kReencodeCursorKey;
+      await LocalDb.deleteComputeFreshness(key);
+
+      final first = await createHeadlessDerivationEngine();
+      await first.run(const Profile(), heavy: heavy);
+      expect(await LocalDb.computeFreshness(key), isNull);
+      expect(first.running, isFalse);
+
+      await db.update('alarms', {'enabled': 0});
+      final later = await createHeadlessDerivationEngine();
+      await later.run(const Profile(), heavy: heavy);
+      expect(await LocalDb.computeFreshness(key), isNotNull);
+    });
+  }
+
+  for (final queued in [false, true]) {
+    test('retention saves but defers eviction near alarm, queued=$queued', () async {
+      final app = _App()..due = !queued;
+      addTearDown(app.dispose);
+      final db = await LocalDb.instance;
+      await LocalDb.setSubstrateArchivePolicy(const SubstrateArchivePolicy(-1));
+      const newest = 1790000000 ~/ 86400;
+      for (final day in [newest - 100, newest]) {
+        await db.insert('substrate_archive', {
+          'device_id': '', 'utc_day': day, 'codec': 1,
+          'from_ts': day * 86400, 'to_ts': day * 86400 + 86399,
+          'onehz_rows': 1, 'rr_rows': 0, 'raw_bytes': 1,
+          'fingerprint': 0, 'blob': Uint8List(1),
+          'created_at': 1, 'updated_at': 1,
+        });
+      }
+      const policy = SubstrateArchivePolicy(30);
+      DerivationEngine.debugRunning = true;
+      try {
+        final change = app.setSubstrateArchiveWindow(policy);
+        if (queued) {
+          // The first check admits the operation. Change the deadline only
+          // once the body has yielded to the busy latch.
+          await app.checked.future.timeout(const Duration(seconds: 2));
+          await Future<void>.delayed(Duration.zero);
+          app.due = true;
+          DerivationEngine.debugRunning = false;
+        }
+        await change.timeout(const Duration(seconds: 2));
+      } finally {
+        DerivationEngine.debugRunning = false;
+      }
+      expect(await LocalDb.substrateArchivePolicy(), policy);
+      expect(await db.query('substrate_archive'), hasLength(2));
+      app.due = false;
+      final engine = await createHeadlessDerivationEngine();
+      await engine.run(const Profile());
+      expect((await db.query('substrate_archive')).single['utc_day'], newest);
+    });
+  }
+
+  test('compact refuses before vacuum when the free-space check crosses 15 minutes', () async {
+    var window = const StorageRingWindow(untilRing: Duration(minutes: 16));
+    final steps = <CompactStep>[];
+    final engine = DerivationEngine(ringWindow: () => window);
+    await expectLater(
+      engine.compactStorage(
+        freeDiskBytes: () async {
+          window = const StorageRingWindow(untilRing: Duration(minutes: 15));
+          return 1 << 40;
+        },
+        onStep: steps.add,
+      ),
+      throwsA(isA<StorageRingRefusal>()),
+    );
+    expect(steps, [CompactStep.prune]);
+    expect(engine.running, isFalse);
+    window = const StorageRingWindow();
+    final retry = await engine.compactStorage(freeDiskBytes: () async => 1 << 40);
+    expect(retry.vacuumed, isTrue);
   });
 
   for (final op in ['restore', 'reset', 'compact']) {
