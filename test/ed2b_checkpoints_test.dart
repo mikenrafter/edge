@@ -18,6 +18,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/ed2b_stream_diagnostics.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/recent_slice.dart';
+import 'package:openstrap_edge/store/core/open_file.dart' show markBuildLine;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common/sqflite_logger.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -635,6 +636,10 @@ void main() {
       final path = p.join(dir.path, 'source.db');
       try {
         final source = await databaseFactory.openDatabase(path);
+        // The foreign checkpoint uses this build's algorithm. Identify its
+        // lineage so admission reaches the restore and its scratch cleanup.
+        await source.setVersion(LocalDb.schemaVersion);
+        await markBuildLine(source);
         await source.execute('CREATE TABLE journal (date TEXT PRIMARY KEY, '
             "note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL)");
         await source.insert('journal', {'date': edDay, 'note': 'restored', 'updated_at': 1});
