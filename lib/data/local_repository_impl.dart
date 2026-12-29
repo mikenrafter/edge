@@ -27,7 +27,7 @@ import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../days/core/recovery_policy.dart' show servedReadiness;
 import '../compute/hr_max.dart';
 import '../compute/inputs/canonical.dart'
-    show deviceFlagOn, withoutWearableEstimates;
+    show withoutWearableEstimates;
 import '../compute/manual_session.dart'
     show buildManualSessionRow, computeManualSessionStats, manualSessionId,
         reconcileSessionScore, supersededSuggestionIds;
@@ -2551,7 +2551,7 @@ class LocalRepositoryImpl extends LocalRepository {
       if (n.offsetSec < dayStart || n.offsetSec >= dayEnd) continue;
       // Rule R6: a device whose flag is off shows no night.
       if (n.deviceId != LocalDb.kPrimaryDeviceId &&
-          !await deviceFlagOn(n.deviceId)) {
+          !await LocalDb.deviceFlagOn(n.deviceId)) {
         continue;
       }
       // Sum seconds per stage, then convert once: a 30 s epoch (Oura) floored

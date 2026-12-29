@@ -49,7 +49,8 @@ import '../days/core/recovery_policy.dart'
         recoveryStateOf,
         RecoveryStateWire;
 import '../days/core/sleep_profile_policy.dart' show SleepProfilePolicy;
-import '../band/core/device_catalogue.dart' show kAdapterSignals, kWorkoutArmedSensors;
+import '../band/core/device_catalogue.dart'
+    show DeviceCategory, categoryOf, kAdapterSignals, kCorosId, kWorkoutArmedSensors;
 import '../band/core/neutral_sample.dart' show NeutralSample;
 import '../band/core/signals.dart' show InputSignal;
 import 'transfer_container.dart' show inflateGzip;
@@ -316,13 +317,18 @@ const String kPrimaryBandSourceSql = 'source IS NULL';
 /// cursor that starts at `rowid > 0` never reads it.
 const int _kBeforeEveryRowid = -0x8000000000000000;
 
+/// Compute snapshots affected days before a selection change and reconciles
+/// them afterwards. Pairing must await both halves, including in headless use.
+typedef WearableChange = Future<Set<String>> Function(
+    Future<void> Function() change);
+
 class LocalDb {
   static Database? _db;
   static String dbName = 'openstrap.db';
 
   /// Workout sensors (adapter ids) whose rule-R6 flag is on, admitted inside
   /// a session window only ([sessionWindowRows]). Loaded from the flags by
-  /// `refreshSessionSensorSources` (compute/inputs/canonical.dart); empty
+  /// [refreshSessionSensorSources]. Empty
   /// until one is turned on, which leaves every read as it was.
   static Set<String> sessionSensorSources = const {};
 
@@ -334,6 +340,152 @@ class LocalDb {
   /// The active wearable's DEVICE id beside its adapter
   /// ([sessionWearableSource]): a session reads that device's rows only.
   static String? sessionWearableDeviceId;
+
+  /// The device chosen as the day's wearable, by `devices.id`, or null.
+  static const String kActiveWearableCursor = 'active_wearable';
+
+  /// Per-adapter enable flag (rule R6). Pairing a wearable writes '1'
+  /// ([adoptPairedWearable]); a workout sensor or scale keeps its own switch.
+  /// Absent = off.
+  static String wearableEnabledCursor(String adapterId) =>
+      'wearable_enabled:$adapterId';
+
+  /// [kActiveWearableCursor]'s value when the user chose no wearable at all,
+  /// so the migration below does not pick one again.
+  static const String kNoActiveWearable = 'none';
+
+  /// Whether [adapterId]'s flag is on (rule R6; absent = off). A Coros watch
+  /// feeds no number and has no toggle, so a flag left on from before reads
+  /// off: it would otherwise rank the watch in a signal priority.
+  static Future<bool> wearableEnabled(String adapterId) async =>
+      adapterId != kCorosId &&
+      await getCursor(wearableEnabledCursor(adapterId)) == '1';
+
+  /// A paired device that can be the day's wearable: a non-primary
+  /// [DeviceCategory.wearable] (the primary band's days are its own already).
+  static bool isWearableRow(Map<String, Object?> row) =>
+      row['id'] != kPrimaryDeviceId &&
+      row['role'] != 'primary' &&
+      categoryOf(row['adapter_id'] as String?) == DeviceCategory.wearable;
+
+  /// The chosen wearable's device id, or null. MIGRATION: an install that never
+  /// chose one gets the most recently synced wearable, written back so the
+  /// choice then stays put.
+  static Future<String?> activeWearableId() async {
+    final id = await getCursor(kActiveWearableCursor);
+    if (id == kNoActiveWearable) return null;
+    // A forgotten device leaves its id behind; the next wearable takes over.
+    if (id != null && id.isNotEmpty && await deviceRow(id) != null) {
+      return id;
+    }
+    for (final row in await deviceRows()) {
+      if (!isWearableRow(row)) continue;
+      await setCursor(kActiveWearableCursor, row['id'] as String);
+      return row['id'] as String;
+    }
+    return null;
+  }
+
+  /// The paired row a link for [adapterId] connects to: the active wearable
+  /// when it is one of this adapter's rows, otherwise the most recently seen
+  /// one. Newest-seen alone could drift away from [adoptPairedWearable]:
+  /// the replaced device, still connected when its successor was paired,
+  /// banks once more and becomes the newest row again, so the link went back
+  /// to syncing it while derivation read the new one.
+  static Future<Map<String, Object?>?> pairedRowOf(String adapterId) async {
+    final active = await getCursor(kActiveWearableCursor);
+    Map<String, Object?>? newest;
+    for (final r in await deviceRows()) {
+      if (r['adapter_id'] != adapterId) continue;
+      if (active != null && r['id'] == active) return r;
+      newest ??= r;
+    }
+    return newest;
+  }
+
+  /// The active wearable as (device id, adapter id) when one is chosen AND its
+  /// adapter's flag is on; null otherwise, which is every WHOOP-only install.
+  static Future<(String, String)?> activeWearable() async {
+    final id = await activeWearableId();
+    if (id == null) return null;
+    final adapter = (await deviceRow(id))?['adapter_id'] as String?;
+    if (adapter == null) return null;
+    if (!await wearableEnabled(adapter)) return null;
+    return (id, adapter);
+  }
+
+  /// Makes [deviceId] the active wearable (null = none) and re-derives the
+  /// days that moves.
+  static Future<Set<String>> setActiveWearable(
+    String? deviceId, {
+    required WearableChange aroundChange,
+  }) => aroundChange(() async {
+    await setCursor(kActiveWearableCursor, deviceId ?? kNoActiveWearable);
+    await refreshSessionSensorSources();
+  });
+
+  /// Turns [adapterId]'s flag on or off (the Developer setting) and re-derives
+  /// the days that moves. Workout sensors take effect in their sessions.
+  static Future<Set<String>> setWearableEnabled(
+    String adapterId,
+    bool on, {
+    required WearableChange aroundChange,
+  }) => aroundChange(() async {
+    await setCursor(wearableEnabledCursor(adapterId), on ? '1' : '0');
+    await refreshSessionSensorSources();
+  });
+
+  /// The switch for one paired device: on makes a wearable the
+  /// active one with its flag on (a workout sensor: flag on, for its sessions);
+  /// off turns its flag off. One re-derive for the whole change.
+  static Future<Set<String>> useDevice(
+    String deviceId,
+    String adapterId,
+    bool on, {
+    required WearableChange aroundChange,
+  }) => aroundChange(() async {
+    await setCursor(wearableEnabledCursor(adapterId), on ? '1' : '0');
+    if (on && categoryOf(adapterId) == DeviceCategory.wearable) {
+      await setCursor(kActiveWearableCursor, deviceId);
+    }
+    await refreshSessionSensorSources();
+  });
+
+  /// A wearable just paired is the one device the scores come from (one main
+  /// device at a time, shown as Beta until its signals meet real hardware).
+  /// Best effort: the device is paired either way.
+  static Future<void> adoptPairedWearable(
+    String deviceId,
+    String adapterId, {
+    required WearableChange aroundChange,
+  }) async {
+    if (categoryOf(adapterId) != DeviceCategory.wearable) return;
+    try {
+      await useDevice(deviceId, adapterId, true, aroundChange: aroundChange);
+    } catch (e) {
+      debugPrint('[pair] could not make $adapterId the active wearable: $e');
+    }
+  }
+
+  /// Reloads [sessionSensorSources] from the flags: every workout-armed
+  /// sensor ([kWorkoutArmedSensors]) whose flag is on; and with it
+  /// [sessionWearableSource], the active wearable's adapter.
+  static Future<void> refreshSessionSensorSources() async {
+    sessionSensorSources = {
+      for (final id in kWorkoutArmedSensors)
+        if (await wearableEnabled(id)) id,
+    };
+    final w = await activeWearable();
+    sessionWearableSource = w?.$2;
+    sessionWearableDeviceId = w?.$1;
+  }
+
+  /// Whether paired device [deviceId]'s adapter has its flag on (rule R6).
+  static Future<bool> deviceFlagOn(String? deviceId) async {
+    if (deviceId == null) return false;
+    final adapter = (await deviceRow(deviceId))?['adapter_id'] as String?;
+    return adapter != null && await wearableEnabled(adapter);
+  }
 
   static bool _restoring = false;
 
