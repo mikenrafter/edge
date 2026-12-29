@@ -52,7 +52,7 @@ import '../compute/sleep_profile_policy.dart' show SleepProfilePolicy;
 import '../ble/adapters/_registry.dart' show kAdapterSignals;
 import '../ble/adapters/adapter.dart' show NeutralSample;
 import '../ble/adapters/signals.dart' show InputSignal;
-import '../import/import_container.dart' show inflateGzip;
+import 'transfer_container.dart' show inflateGzip;
 import 'transfer_types.dart';
 import 'coverage_resolver.dart' show CoverageInterval;
 import 'day_label.dart';
