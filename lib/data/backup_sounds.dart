@@ -17,6 +17,52 @@ Future<String> _digest(String path, int size) => Isolate.run(() async {
   return hash.toString();
 });
 
+// This manifest-only entry can never be a portable identifier or a preference.
+String _unavailableId(String key) => '.unavailable:$key';
+
+// RandomAccessFile.flush covers the bytes. Persist the directory entry separately before
+// switching the selection, including on a retry that finds the renamed file.
+// dart:io refuses to open directories as files. Keep the blocking POSIX calls
+// off the caller's isolate and pass only the owner's directory to libc.
+Future<void> _syncDirectory(String path) => Isolate.run(() {
+  final libc = ffi.DynamicLibrary.process();
+  final allocate = libc
+      .lookupFunction<
+        ffi.Pointer<ffi.Uint8> Function(ffi.Size),
+        ffi.Pointer<ffi.Uint8> Function(int)
+      >('malloc');
+  final release = libc
+      .lookupFunction<
+        ffi.Void Function(ffi.Pointer<ffi.Uint8>),
+        void Function(ffi.Pointer<ffi.Uint8>)
+      >('free');
+  final open = libc
+      .lookupFunction<
+        ffi.Int Function(ffi.Pointer<ffi.Uint8>, ffi.Int),
+        int Function(ffi.Pointer<ffi.Uint8>, int)
+      >('open');
+  final sync = libc
+      .lookupFunction<ffi.Int Function(ffi.Int), int Function(int)>('fsync');
+  final close = libc
+      .lookupFunction<ffi.Int Function(ffi.Int), int Function(int)>('close');
+  final bytes = utf8.encode(path);
+  final buffer = allocate(bytes.length + 1);
+  if (buffer == ffi.nullptr) throw const FileSystemException();
+  try {
+    buffer.asTypedList(bytes.length).setAll(0, bytes);
+    buffer[bytes.length] = 0;
+    final fd = open(buffer, 0); // O_RDONLY
+    if (fd < 0) throw const FileSystemException();
+    try {
+      if (sync(fd) != 0) throw const FileSystemException();
+    } finally {
+      close(fd);
+    }
+  } finally {
+    release(buffer);
+  }
+});
+
 /// The owner supplies its private directory and D6 file selections. The
 /// backup can never supply a folder, a new setting or a destination path.
 final class SoundFiles {
@@ -54,17 +100,14 @@ final class SoundFiles {
   File _file(String name) => File('${directory.path}/$name');
 
   Future<void> _checkDirectory() async {
-    var dir = directory.absolute;
-    while (true) {
-      if (await _type(dir.path) != FileSystemEntityType.directory) {
-        throw const FileSystemException('Unavailable sound directory');
-      }
-      if (dir.parent.path == dir.path) break;
-      dir = dir.parent;
+    // The OS may alias an ancestor of the app's own private directory.
+    if (await _type(directory.path) != FileSystemEntityType.directory) {
+      throw const FileSystemException('Unavailable sound directory');
     }
   }
 
   Future<int?> _length(String name) async {
+    if (!_soundName.hasMatch(name)) return null;
     try {
       await _checkDirectory();
       final file = _file(name);
@@ -190,7 +233,10 @@ final class SoundFiles {
   ) async {
     final stage = await _prepare();
     final dest = await _destination(name, size, digest);
-    if (dest.reuse) return dest.name;
+    if (dest.reuse) {
+      await _syncDirectory(directory.path);
+      return dest.name;
+    }
     await stage.create(exclusive: true);
     try {
       debugAfterWrite?.call('create');
@@ -225,6 +271,7 @@ final class SoundFiles {
       }
       await stage.rename(path);
       debugAfterWrite?.call('publish');
+      await _syncDirectory(directory.path);
       return dest.name;
     } finally {
       if (await _type(stage.path) == FileSystemEntityType.file) {
@@ -247,7 +294,10 @@ final class _SoundRestore {
   final _duplicates = <String>{};
   bool _manifest = false, _chunks = false;
 
-  Future<void> inspect(List<Map<String, Object?>> prefs) async {
+  Future<void> inspect(
+    List<Map<String, Object?>> prefs,
+    Future<bool> Function(String) mayReport,
+  ) async {
     final seen = <String>{};
     for (final row in prefs) {
       final key = row['key'];
@@ -257,10 +307,35 @@ final class _SoundRestore {
     }
     _manifest = await _hasTable(src, 'backup_sounds');
     _chunks = await _hasTable(src, 'backup_sound_chunks');
-    if (_manifest) receipt._filesOmitted ??= false;
+    if (!_manifest) return;
+    receipt._filesOmitted ??= false;
+    // An invalid selection has no restorable preference. The only permissible
+    // use of its reserved manifest entry is reporting the affected key.
+    for (final key in files._fields.keys.where((key) => !seen.contains(key))) {
+      final Map<String, Object?>? row;
+      try {
+        row = await _metadata(_unavailableId(key));
+      } on DatabaseException {
+        // An incompatible manifest cannot establish a missing selection.
+        continue;
+      }
+      final omitted = receipt._filesOmitted == true;
+      if (row == null ||
+          row['version'] != 1 ||
+          row['bytes'] != null ||
+          row['absent'] != 1 ||
+          row['state'] != (omitted ? 'omitted' : 'unavailable') ||
+          !await mayReport(key)) {
+        continue;
+      }
+      receipt._sounds[key] = omitted
+          ? SoundStatus.omitted
+          : SoundStatus.unavailable;
+      if (!omitted) receipt._missing.add(key);
+    }
   }
 
-  Future<Map<String, Object?>> _metadata(String name) async {
+  Future<Map<String, Object?>?> _metadata(String name) async {
     final rows = await src.rawQuery(
       "SELECT CASE WHEN typeof(version)='integer' THEN version END AS version, "
       "CASE WHEN typeof(bytes) IN ('integer','null') THEN bytes ELSE -1 END AS bytes, "
@@ -270,8 +345,7 @@ final class _SoundRestore {
       'FROM backup_sounds WHERE name COLLATE BINARY=? LIMIT 2',
       [name],
     );
-    if (rows.length != 1) throw const FormatException();
-    return rows.single;
+    return rows.length == 1 ? rows.single : null;
   }
 
   // Bind the exception to the unchanged local choice and this exact incoming
@@ -300,6 +374,7 @@ final class _SoundRestore {
     if (name == null) return null;
     try {
       final row = await _metadata(name);
+      if (row == null) return null;
       final digest = row['digest'];
       if (row['state'] != 'included' ||
           digest is! String ||
@@ -307,8 +382,6 @@ final class _SoundRestore {
         return null;
       }
       return row;
-    } on FormatException {
-      return null;
     } on DatabaseException {
       return null;
     }
@@ -359,6 +432,7 @@ final class _SoundRestore {
     }
     if (!_manifest || !_chunks) throw const FormatException();
     final row = retry ?? await _metadata(name);
+    if (row == null) throw const FormatException();
     final size = row['bytes'];
     if (row['version'] is! int ||
         row['version'] != 1 ||

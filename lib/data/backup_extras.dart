@@ -6,6 +6,7 @@ export '../store/core/settings.dart'
 // the live schema and database restore table list never include them.
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' show min;
@@ -236,7 +237,12 @@ Future<void> writeBackupPrefs(String path, {int? snapshotMs,
         final raw = prefs.get(key);
         if (sounds != null && sounds._fields.containsKey(key)) {
           final name = sounds._name(key, raw);
-          if (name == null) continue;
+          if (name == null) {
+            // Count a selection we cannot carry without copying a possible
+            // path into the preferences or ever opening it as a file.
+            if (raw is String && raw.isNotEmpty) names.add(_unavailableId(key));
+            continue;
+          }
           names.add(name);
         }
         final value = _encode(
@@ -248,8 +254,11 @@ Future<void> writeBackupPrefs(String path, {int? snapshotMs,
       }
       try {
         await sounds?._export(tx, names, includeSounds);
-      } on DatabaseException {
+      } on DatabaseException catch (error) {
         // Platform errors can include bound filenames and BLOBs.
+        if (((error.getResultCode() ?? 0) & 0xff) == 13) {
+          throw StateError('Could not write sound files because the disk is full');
+        }
         throw StateError('Could not write sound files to the backup');
       }
       // Presence only, never the credential or its denylisted preference.
@@ -351,7 +360,12 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
       await prefs.reload();
       final rows = await src.query('backup_prefs');
       final files = sounds == null ? null : _SoundRestore(sounds, src, receipt);
-      await files?.inspect(rows);
+      if (files != null) {
+        await files.inspect(rows, (key) async {
+          if (!freshInstall && prefs.containsKey(key)) return false;
+          return acceptSelection == null || await acceptSelection(key, null);
+        });
+      }
       for (final row in rows) {
         // A non-text key means an incompatible settings table. Preserve
         // the failure so a retry still gets the fresh-install verdict.
