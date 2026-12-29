@@ -11,6 +11,8 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show AsyncCallback;
+
 import 'package:openstrap_analytics/onehz.dart' as ana;
 
 import '../../band/core/device_catalogue.dart'
@@ -202,8 +204,7 @@ Future<Set<String>> substrateDays() async => {
 /// ponytail: every shared day is re-derived on a toggle, a full history pass
 /// on a long mixed install; narrow it to the days a staged night touched if
 /// the toggle gets slow.
-Future<Set<String>> rederiveAroundWearableChange(
-    Future<void> Function() change) async {
+Future<Set<String>> rederiveAroundWearableChange(AsyncCallback change) async {
   final before = await _wearableDays();
   final beforeShaped = await _wearableShapedDays();
   await refreshSessionSensorSources();
