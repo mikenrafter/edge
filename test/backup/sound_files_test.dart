@@ -121,7 +121,12 @@ void main() {
         };
         if (mode == 'encrypted') {
           final enc = '${env.root.path}/encrypted.osbk';
-          await encryptBackupFile(File(path), File(enc), 'fixture', iterations: 1000);
+          await encryptBackupFile(
+            File(path),
+            File(enc),
+            'fixture',
+            iterations: 1000,
+          );
           path = '${env.root.path}/plain.sqlite';
           await decryptBackupFile(File(enc), File(path), 'fixture');
         }
@@ -528,4 +533,55 @@ void main() {
       expect(await dst.list().length, 0);
     },
   );
+
+  test('omission belongs to the copy even when local settings win', () async {
+    final path = await settings(include: false);
+    await setPrefs({_key: 'mine.wav'});
+    final kept = await restore(path, fresh: false);
+    expect(kept.report.filesOmitted, true);
+    expect(kept.report.sounds, isEmpty);
+    expect(kept.report.missingFiles, isEmpty);
+    expect((await allPrefs())[_key], 'mine.wav');
+  });
+
+  test(
+    'explicit omission with no references is distinct from legacy',
+    () async {
+      await setPrefs({});
+      final path = await settings(include: false);
+      final blank = await restore(path);
+      expect(blank.report.filesOmitted, true);
+      expect(blank.report.sounds, isEmpty);
+      expect(blank.report.missingFiles, isEmpty);
+    },
+  );
+
+  test(
+    'a same-named file with unknown content cannot displace a working sound',
+    () async {
+      await file(src, _name).delete();
+      final path = await settings();
+      await setPrefs({_key: 'mine.wav'});
+      await file(dst, 'mine.wav').writeAsBytes(_old);
+      await file(dst, _name).writeAsBytes(_payload);
+      final result = await restore(path);
+      expect(result.report.sounds, {_key: SoundStatus.unavailable});
+      expect(result.keysWritten, isNot(contains(_key)));
+      expect((await allPrefs())[_key], 'mine.wav');
+    },
+  );
+
+  test('numeric metadata must have integer storage classes', () async {
+    final path = await settings();
+    await edit(path, [
+      'ALTER TABLE backup_sounds RENAME TO old',
+      'CREATE TABLE backup_sounds AS SELECT name, version, 1.0 AS bytes, digest, state FROM old',
+      "UPDATE backup_sounds SET digest=NULL, state='omitted'",
+      'DELETE FROM backup_sound_chunks',
+    ]);
+    await setPrefs({});
+    final result = await restore(path);
+    expect(result.report.sounds, {_key: SoundStatus.corrupt});
+    expect(result.report.filesOmitted, false);
+  });
 }
