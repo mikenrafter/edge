@@ -68,6 +68,7 @@ import '../compute/inputs/garmin_inputs.dart' show isWearableFamily;
 import '../compute/inputs/canonical.dart'
     show
         activeWearable,
+        wearableClassesFor,
         flagOnOrPrimary,
         wearableLastTs,
         onWearableDaysChanged,
@@ -189,6 +190,9 @@ LocalRepositoryImpl createLocalRepository({
   getProfileMap: getProfileMap,
   saveProfileFields: saveProfileFields,
   onActivitiesChanged: onActivitiesChanged,
+  wearableClasses: wearableClassesFor,
+  trainingZones: trainingZones,
+  skinTempBaselineNights: skinTempBaselineNights,
 );
 
 /// The onboarding/app gate states, in order. See [AppState.route].

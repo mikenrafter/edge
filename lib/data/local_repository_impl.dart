@@ -22,15 +22,12 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../days/core/staging_provenance.dart';
 import '../store/core/sampling.dart';
-import '../compute/derivation_engine.dart' show skinTempBaselineNights;
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../days/core/recovery_policy.dart' show servedReadiness;
-import '../compute/hr_max.dart' show trainingZones;
 import '../days/core/hr_max.dart';
 import '../days/core/manual_zones.dart'
     show kHrFloorBpm, manualZoneBoundsFromProfile;
-import '../compute/inputs/canonical.dart'
-    show withoutWearableEstimates;
+import '../band/core/wearable_mask.dart';
 import '../compute/manual_session.dart'
     show buildManualSessionRow, computeManualSessionStats, manualSessionId,
         reconcileSessionScore, supersededSuggestionIds;
@@ -65,8 +62,28 @@ typedef HeadlessRepositoryFactory = LocalRepositoryImpl Function({
   required Map<String, dynamic>? Function() getProfileMap,
 });
 
+/// Both zone readers supply every anchor, including an explicitly absent one.
+typedef TrainingZones = ana.HeartRateZoneSet? Function({
+  required num? age,
+  required String? deviceFamily,
+  required double? observedCeilingBpm,
+  required List<double> restingHrHistory,
+  required List<int>? manualZoneLowerBpm,
+});
+
 class LocalRepositoryImpl extends LocalRepository {
-  LocalRepositoryImpl({required this.getProfileMap, this.saveProfileFields, this.onActivitiesChanged});
+  LocalRepositoryImpl({
+    required this.getProfileMap,
+    this.saveProfileFields,
+    this.onActivitiesChanged,
+    required this.wearableClasses,
+    required this.trainingZones,
+    required this.skinTempBaselineNights,
+  });
+
+  final WearableClasses wearableClasses;
+  final TrainingZones trainingZones;
+  final Future<int> Function() skinTempBaselineNights;
 
   /// Reads the live AppState profile map (age/weight/height/sex/step_goal…).
   final Map<String, dynamic>? Function() getProfileMap;
@@ -188,7 +205,9 @@ class LocalRepositoryImpl extends LocalRepository {
     if (row == null) return null;
     bundleDecodes++;
     final b = _decode(row['payload_json']);
-    return b == null ? null : withoutWearableEstimates(b);
+    return b == null
+        ? null
+        : withoutWearableEstimates(b, wearableClasses: wearableClasses);
   }
 
   /// The most-recent COMPLETE derived day to show on Today. With the calendar-day
