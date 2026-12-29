@@ -193,7 +193,7 @@ void main() {
   test('v_series reads all three shapes', () {
     // Old rows keep the legacy shape forever — there is no rewriting migration
     // — so dropping the legacy branch would blank every un-backfilled day.
-    final src = File('lib/data/db.dart').readAsStringSync();
+    final src = File('lib/data/db_coach_views.dart').readAsStringSync();
     final view = src.substring(
       src.indexOf('CREATE VIEW IF NOT EXISTS v_series'),
       src.indexOf('CREATE VIEW IF NOT EXISTS v_hypnogram'),
