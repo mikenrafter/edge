@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/export_retention.dart';
+import 'package:openstrap_edge/data/models.dart' show kGateDroppedReason;
 import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/store/core/tables.dart';
 import 'package:openstrap_edge/store/store_gate.dart';
@@ -57,6 +58,22 @@ void main() {
     }
   });
 
+  Future<void> archiveDroppedFrame() async {
+    await db.insert(
+      LocalDb.rawArchiveTable,
+      LocalDb.rawArchiveRow(
+        deviceId: LocalDb.kPrimaryDeviceId,
+        hex: 'cafe',
+        counter: 1,
+        packetType: 12,
+        recTs: 2,
+        capturedAt: 3,
+        reason: kGateDroppedReason,
+      ),
+    );
+    expect(await LocalDb.hasGateDroppedArchive(), isTrue);
+  }
+
   test('wipe_clears_every_kind_and_exact_set_aside_family', () async {
     expect(sample.tables.map((t) => t.kind).toSet(), StoredKind.values.toSet());
     for (final table in sample.tables) {
@@ -69,6 +86,7 @@ void main() {
       );
     }
     await env.seedData();
+    await archiveDroppedFrame();
     await db.insert('dev_log', {'id': 3, 'at_ms': 21});
     await db.insert('erased', {'kind': 'note', 'id': 'n', 'at_ms': 42});
     await db.insert('sessions', {
@@ -129,45 +147,57 @@ void main() {
     }
   });
 
-  test('wipe preserves archive storage and undescribed tables', () async {
-    await db.insert(
-      LocalDb.rawArchiveTable,
-      LocalDb.rawArchiveRow(
-        deviceId: 'band',
-        hex: 'cafe',
-        counter: 1,
-        packetType: 12,
-        recTs: 2,
-        capturedAt: 3,
-        reason: 'test',
-      ),
-    );
+  test('wipe clears legacy archives and preserves undescribed tables', () async {
     for (final name in ['other_owner', 'raw_archive_legacy', 'raw_archive']) {
       await db.execute('CREATE TABLE $name (value TEXT)');
       await db.insert(name, {'value': 'preserved'});
     }
     await LocalDb.wipeAll();
-    expect(await db.query(LocalDb.rawArchiveTable), hasLength(1));
-    for (final name in ['other_owner', 'raw_archive_legacy', 'raw_archive']) {
-      expect((await db.query(name)).single['value'], 'preserved');
+    expect((await db.query('other_owner')).single['value'], 'preserved');
+    for (final name in ['raw_archive_legacy', 'raw_archive']) {
+      expect(await db.query(name), isEmpty, reason: name);
     }
+  });
+
+  test('wipe leaves no ring frames or untimed archive warning on reopen', () async {
+    await archiveDroppedFrame();
+    await db.insert(
+      LocalDb.rawArchiveTable,
+      LocalDb.rawArchiveRow(
+        deviceId: 'AA:BB',
+        hex: 'cafe01',
+        counter: 1,
+        packetType: 0,
+        recTs: 1751000000,
+        capturedAt: 1751000000000,
+        reason: 'ultrahuman_record',
+      ),
+    );
+    expect(await db.query(LocalDb.rawArchiveView), hasLength(2));
+    await LocalDb.wipeAll();
+    await LocalDb.close();
+    expect(await LocalDb.hasGateDroppedArchive(), isFalse);
+    expect(await (await LocalDb.instance).query(LocalDb.rawArchiveView), isEmpty);
   });
 
   test(
     'rollback leaves set-asides available until a committed retry',
     () async {
+      await archiveDroppedFrame();
       final saved = await File('$live.newer-3-21').writeAsString('original');
       await db.execute(
-        'CREATE TRIGGER fail_wipe BEFORE DELETE ON build_line '
+        'CREATE TRIGGER fail_wipe BEFORE INSERT ON build_line '
         "BEGIN SELECT RAISE(ABORT, 'stop'); END",
       );
       final before = LocalDb.storeGeneration;
       await expectLater(LocalDb.wipeAll(), throwsA(isA<DatabaseException>()));
       expect(await saved.readAsString(), 'original');
+      expect(await LocalDb.hasGateDroppedArchive(), isTrue);
       expect(LocalDb.storeGeneration, before);
       await db.execute('DROP TRIGGER fail_wipe');
       await LocalDb.wipeAll();
       expect(await saved.exists(), isFalse);
+      expect(await LocalDb.hasGateDroppedArchive(), isFalse);
     },
   );
 

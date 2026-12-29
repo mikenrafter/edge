@@ -184,12 +184,12 @@ void main() {
     });
   });
 
-  group('purgeSharedHealthCopies', () {
+  group('purgeResetFiles', () {
     late Directory dir;
     setUp(() async => dir = await Directory.systemTemp.createTemp('osp_'));
     tearDown(() async => dir.delete(recursive: true));
 
-    test('removes every shared or staged copy, nothing else', () async {
+    test('clears shared copies, staging and rebuilt caches, leaving unrelated files', () async {
       final share = Directory(p.join(dir.path, 'db_share'))..createSync();
       await _touch(share, 'openstrap_export_2.db');
       final csv = Directory(p.join(dir.path, 'openstrap_csv', '9'))
@@ -215,8 +215,8 @@ void main() {
       ]) {
         await _touch(dir, n);
       }
-      await purgeSharedHealthCopies(dir);
-      expect(_names(dir), ['osm_tiles', 'unrelated.db']);
+      await purgeResetFiles(cache: dir);
+      expect(_names(dir), ['unrelated.db']);
     });
   });
 }
