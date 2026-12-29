@@ -20,8 +20,9 @@ void main() {
       final lines = text.split('\n');
       for (var i = 0; i < lines.length; i++) {
         final group = lines[i].split('// reject:');
-        if (group.length == 2)
+        if (group.length == 2) {
           (expected[group.last] ??= {}).add('$path:${i + 1}');
+        }
       }
     }
 
@@ -110,8 +111,9 @@ void backup(String root) {
         errors.add(line);
       }
     }
-    if (result.exitCode != 0 && found.isEmpty && errors.isEmpty)
+    if (result.exitCode != 0 && found.isEmpty && errors.isEmpty) {
       fail('${result.stdout} ${result.stderr}');
+    }
   });
   for (final (group, name) in [
     ('open', 'preference_openers_only_shrink'),

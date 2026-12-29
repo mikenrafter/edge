@@ -50,26 +50,104 @@ const legacyOpeners = {
 // These are the remaining dynamic expressions in main. Each is limited to
 // its existing writer and count. The independent backup audit also checks
 // the underlying builders, example keys and which values can travel.
-const runtimeKeys = <(String,String,String),(int,List<String>)>{
-  ('ai/briefing.dart','setString','_slotKey(b.period)'):(1,['ai.briefing.morning']),
-  ('ecg/ecg_guard_store.dart','setBool','guardKey(serial)'):(2,['ecg.guard.S1']),
-  ('ecg/ecg_guard_store.dart','setBool','maverickKey(serial)'):(1,['ecg.maverick.S1']),
-  ('ecg/ecg_guard_store.dart','setString','wristKey(serial)'):(1,['ecg.wrist.S1']),
-  ('health/health_import_state.dart','setInt','what.key'):(1,['health_import_profile_at','health_import_workouts_at']),
-  ('health/health_weight_export.dart','setString','healthWeightAttemptsKey(id)'):(1,['health_weight_attempts:x']),
-  ('health/health_weight_export.dart','setString','healthWeightExportedKey(id)'):(1,['health_weight_exported:x']),
-  ('health/health_weight_export.dart','setString','healthWeightMaybeLandedKey(id)'):(1,['health_weight_maybe_landed:x']),
-  ('health/health_weight_export.dart','setString','healthWeightTrimmedKey(id)'):(1,['health_weight_trimmed:x']),
-  ('notify/device_alerts.dart','setInt','key'):(1,['device_alerts.last_charge_event_ts','device_alerts.last_charge_wall_sec','device_alerts.charge_shown_day','device_alerts.low_armed']),
-  ('notify/fired_keys.dart','setBool',r"'$_prefix$dedupeKey'"):(2,['notif_fired:x']),
-  ('notify/fired_keys.dart','setBool',r"'$_prefix$k'"):(1,['notif_fired:x']),
-  ('notify/notification_center.dart','setString','prefsKey'):(1,['last_recovery_notif_day','last_stepgoal_day']),
-  ('notify/notification_ids.dart','setInt','nextKey'):(2,['notif_osnext:x']),
-  ('notify/notification_ids.dart','setInt','slotKey'):(2,['notif_osid:x']),
-  ('notify/notification_ids.dart','setString','ownerKey'):(1,['notif_osslot:x']),
-  ('state/app_state.dart','setBoolAcked','key'):(2,['band.hr_broadcast.x']),
-  ('sync/paired_device.dart','setString','key'):(1,['paired_remote_id','paired_serial','paired_generation']),
-  ('ui2/nudges.dart','setBool','_dismissedKey(a)'):(1,['nudge.test.dismissed']),
-  ('ui2/nudges.dart','setInt','_lastShownKey(a)'):(3,['nudge.test.last_shown_ms']),
-  ('ui2/onboarding/pairing.dart','setBool','key'):(1,['onboard.skipped_pairing','onboard.saw_profile_setup']),
+const runtimeKeys = <(String, String, String), (int, List<String>)>{
+  ('ai/briefing.dart', 'setString', '_slotKey(b.period)'): (
+    1,
+    ['ai.briefing.morning'],
+  ),
+  ('ecg/ecg_guard_store.dart', 'setBool', 'guardKey(serial)'): (
+    2,
+    ['ecg.guard.S1'],
+  ),
+  ('ecg/ecg_guard_store.dart', 'setBool', 'maverickKey(serial)'): (
+    1,
+    ['ecg.maverick.S1'],
+  ),
+  ('ecg/ecg_guard_store.dart', 'setString', 'wristKey(serial)'): (
+    1,
+    ['ecg.wrist.S1'],
+  ),
+  ('health/health_import_state.dart', 'setInt', 'what.key'): (
+    1,
+    ['health_import_profile_at', 'health_import_workouts_at'],
+  ),
+  (
+    'health/health_weight_export.dart',
+    'setString',
+    'healthWeightAttemptsKey(id)',
+  ): (
+    1,
+    ['health_weight_attempts:x'],
+  ),
+  (
+    'health/health_weight_export.dart',
+    'setString',
+    'healthWeightExportedKey(id)',
+  ): (
+    1,
+    ['health_weight_exported:x'],
+  ),
+  (
+    'health/health_weight_export.dart',
+    'setString',
+    'healthWeightMaybeLandedKey(id)',
+  ): (
+    1,
+    ['health_weight_maybe_landed:x'],
+  ),
+  (
+    'health/health_weight_export.dart',
+    'setString',
+    'healthWeightTrimmedKey(id)',
+  ): (
+    1,
+    ['health_weight_trimmed:x'],
+  ),
+  ('notify/device_alerts.dart', 'setInt', 'key'): (
+    1,
+    [
+      'device_alerts.last_charge_event_ts',
+      'device_alerts.last_charge_wall_sec',
+      'device_alerts.charge_shown_day',
+      'device_alerts.low_armed',
+    ],
+  ),
+  ('notify/fired_keys.dart', 'setBool', r"'$_prefix$dedupeKey'"): (
+    2,
+    ['notif_fired:x'],
+  ),
+  ('notify/fired_keys.dart', 'setBool', r"'$_prefix$k'"): (
+    1,
+    ['notif_fired:x'],
+  ),
+  ('notify/notification_center.dart', 'setString', 'prefsKey'): (
+    1,
+    ['last_recovery_notif_day', 'last_stepgoal_day'],
+  ),
+  ('notify/notification_ids.dart', 'setInt', 'nextKey'): (
+    2,
+    ['notif_osnext:x'],
+  ),
+  ('notify/notification_ids.dart', 'setInt', 'slotKey'): (2, ['notif_osid:x']),
+  ('notify/notification_ids.dart', 'setString', 'ownerKey'): (
+    1,
+    ['notif_osslot:x'],
+  ),
+  ('state/app_state.dart', 'setBoolAcked', 'key'): (2, ['band.hr_broadcast.x']),
+  ('sync/paired_device.dart', 'setString', 'key'): (
+    1,
+    ['paired_remote_id', 'paired_serial', 'paired_generation'],
+  ),
+  ('ui2/nudges.dart', 'setBool', '_dismissedKey(a)'): (
+    1,
+    ['nudge.test.dismissed'],
+  ),
+  ('ui2/nudges.dart', 'setInt', '_lastShownKey(a)'): (
+    3,
+    ['nudge.test.last_shown_ms'],
+  ),
+  ('ui2/onboarding/pairing.dart', 'setBool', 'key'): (
+    1,
+    ['onboard.skipped_pairing', 'onboard.saw_profile_setup'],
+  ),
 };

@@ -21,11 +21,12 @@ final class SettingsStore {
 
   T? read<T extends Object>(StoredSetting<T> setting) {
     _check(setting);
-    if (_prefs.get(setting.key) is! String) return null;
+    final value = _prefs.get(setting.key);
+    if (value is! String) return null;
     // Keep each physical key visible to the independent backup audits.
     final raw = identical(setting, doubleTapSetting)
         ? _prefs.getString('gesture_double_tap')
-        : _prefs.getString('gesture_double_tap.capture');
+        : value;
     if (raw == null) return null;
     try {
       return setting.decode(raw);
@@ -53,7 +54,9 @@ final class SettingsStore {
     if (read(doubleTapSetting) != saved) return false;
     final pending = _capturing ??= _capture(saved);
     try {
-      return await pending && read(doubleTapSetting) == saved;
+      return await pending &&
+          read(legacyDoubleTap) == saved &&
+          read(doubleTapSetting) == saved;
     } finally {
       if (identical(pending, _capturing)) _capturing = null;
     }
@@ -67,7 +70,7 @@ final class SettingsStore {
         await _prefs.reload();
         if (read(doubleTapSetting) != saved) return false;
         if (_prefs.containsKey(legacyDoubleTap.key)) {
-          return read(legacyDoubleTap) != null;
+          return read(legacyDoubleTap) == saved;
         }
       }
       return await _prefs.setString(

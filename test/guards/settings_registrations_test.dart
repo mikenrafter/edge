@@ -57,12 +57,8 @@ const _ceiling = {
 };
 
 void main() {
-  test('the opener ceiling shrinks with resolved physical uses', () async {
+  test('the opener ceiling can only shrink', () {
     expect(legacyOpeners.difference(_ceiling), isEmpty);
-    final result = await Process.run('dart', [
-      'test/guards/preference_inventory.dart',
-    ]);
-    expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
   });
 
   test('only legacy settings have dynamic keys', () {

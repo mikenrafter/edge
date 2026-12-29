@@ -37,8 +37,9 @@ Future<void> main() async {
             .listSync(recursive: true, followLinks: false)
             .whereType<File>()) {
       if (!f.path.endsWith('.dart') ||
-          !f.readAsStringSync().contains('getInstance'))
+          !f.readAsStringSync().contains('getInstance')) {
         continue;
+      }
       final result =
           await contexts
                   .contextFor(f.path)

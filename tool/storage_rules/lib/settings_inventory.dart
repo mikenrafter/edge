@@ -84,8 +84,9 @@ class _Catalogue extends RecursiveAstVisitor<void> {
         value is SetOrMapLiteral) {
       for (final entry in value.elements.whereType<MapLiteralEntry>()) {
         final key = entry.key;
-        if (key is StringLiteral && key.stringValue != null)
+        if (key is StringLiteral && key.stringValue != null) {
           keys.add(key.stringValue!);
+        }
       }
     }
     if (node.name.lexeme == 'kPrefTypeFamilies' && value is ListLiteral) {
@@ -93,8 +94,9 @@ class _Catalogue extends RecursiveAstVisitor<void> {
         final fields = record.fields;
         if (fields.length != 3) continue;
         final prefix = _constant(fields[0]), suffix = _constant(fields[1]);
-        if (prefix != null && prefix.isNotEmpty && suffix != null)
+        if (prefix != null && prefix.isNotEmpty && suffix != null) {
           families.add((prefix, suffix));
+        }
       }
     }
     if (node.name.lexeme == 'storedFolders' && value is ListLiteral) {
@@ -196,6 +198,11 @@ class _Uses extends RecursiveAstVisitor<void> {
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (!_writes.contains(node.name) &&
+        node.name != 'getInstance' &&
+        !node.name.startsWith('create')) {
+      return;
+    }
     final element = node.element;
     if (element is! MethodElement) return;
     final uri = element.library.uri.toString(),
@@ -234,8 +241,9 @@ class _Uses extends RecursiveAstVisitor<void> {
       opener(node);
     } else if (_writes.contains(node.name)) {
       final arg = call?.argumentList.arguments.firstOrNull;
-      if (arg == null || !_known(node, arg))
+      if (arg == null || !_known(node, arg)) {
         reject(node, 'Undescribed preference write in $path.');
+      }
     }
   }
 
@@ -251,12 +259,14 @@ class _Uses extends RecursiveAstVisitor<void> {
           ?.name
           .lexeme;
       if (path == 'platform/prefs.dart' &&
-          (member == method.name || member == '${method.name}Acked'))
+          (member == method.name || member == '${method.name}Acked')) {
         return true;
+      }
       if (path == 'data/backup_extras.dart' &&
           method.thisOrAncestorOfType<FunctionDeclaration>()?.name.lexeme ==
-              '_write')
+              '_write') {
         return true;
+      }
     }
     final id = (path, method.name, arg.toSource());
     final legacy = runtimeKeys[id];

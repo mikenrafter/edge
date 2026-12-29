@@ -90,6 +90,8 @@ jobs:
         run: dart pub get --directory tool/storage_rules
       - name: Check SQL ownership plugin with valid and invalid callers
         run: dart test/guards/sql_ownership_probe.dart
+      - name: Check physical preference openers against the shrinking inventory
+        run: dart test/guards/preference_inventory.dart
       - name: Check module borders and import inventory
         run: dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
       - name: Check folded main numbers
