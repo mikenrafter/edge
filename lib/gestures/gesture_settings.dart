@@ -1,17 +1,14 @@
 // gesture_settings.dart — the persisted band-gesture → action mapping, plus the
-// per-platform set of supported actions. Same persistence pattern as ThemeController
-// (SharedPreferences) and same ChangeNotifier shape so the settings UI rebuilds and
-// the dispatcher reads a live value.
+// per-platform set of supported actions. SettingsStore owns the preference
+// writes and the one-time recovery copy before a platform reset.
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../store/store.dart' show SettingsStore, doubleTapSetting;
 
 import '../platform/device_actions.dart';
 import 'device_action.dart';
 
 class GestureSettings extends ChangeNotifier {
-  static const _kDoubleTap = 'gesture_double_tap';
-
   /// What a double-tap currently does. Defaults to nothing — opt-in, so we never
   /// surprise a user (or pay the iOS bg keep-alive cost) until they pick an action.
   DeviceAction doubleTap = DeviceAction.none;
@@ -22,8 +19,9 @@ class GestureSettings extends ChangeNotifier {
 
   /// Load the saved mapping and query native capabilities. Call once at startup.
   Future<void> bootstrap() async {
-    final prefs = await SharedPreferences.getInstance();
-    doubleTap = DeviceActionX.fromId(prefs.getString(_kDoubleTap)) ?? DeviceAction.none;
+    final settings = await SettingsStore.open();
+    final saved = settings.read(doubleTapSetting);
+    doubleTap = DeviceActionX.fromId(saved) ?? DeviceAction.none;
 
     final caps = await DeviceActions.capabilities();
     supported = {
@@ -43,7 +41,10 @@ class GestureSettings extends ChangeNotifier {
       supported.add(doubleTap); // keep the active mapping visible in the picker
     } else if (!supported.contains(doubleTap)) {
       doubleTap = DeviceAction.none;
-      await prefs.setString(_kDoubleTap, doubleTap.id);
+      // Keep the live fallback, but never destroy an uncaptured setting.
+      if (saved != null && await settings.captureBeforeReset(saved)) {
+        await settings.write(doubleTapSetting, doubleTap.id);
+      }
     }
     notifyListeners();
   }
@@ -51,8 +52,8 @@ class GestureSettings extends ChangeNotifier {
   Future<void> setDoubleTap(DeviceAction action) async {
     if (action == doubleTap) return;
     doubleTap = action;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kDoubleTap, action.id);
+    final settings = await SettingsStore.open();
+    await settings.write(doubleTapSetting, action.id);
     notifyListeners();
   }
 

@@ -87,6 +87,7 @@ const _mustStay = {
   'ui.load_memory.v1',
   'onboard.completed', 'onboard.skipped_pairing', 'onboard.saw_profile_setup',
   'device_alerts.low_armed', 'hr_alert.last_fired_ms',
+  'gesture_double_tap.capture',
   'install_device_id', 'paired_remote_id', 'paired_serial', 'paired_generation',
   'paired_worn_on', 'ble.ask_add_pending',
   'consent_telemetry', 'consent_health_data', 'consent_chosen', 'ai_journal_reasons',
@@ -271,7 +272,8 @@ void main() {
   });
 
   test('denylisted keys are real and each has a reason', () {
-    final all = lib.where((f) => f.path != 'lib/data/backup_extras.dart')
+    final all = lib.where((f) => f.path != 'lib/data/backup_extras.dart' &&
+        f.path != 'lib/store/core/settings.dart')
         .map((f) => f.readAsStringSync()).join('\n');
     final denied = policyMap('kPrefsNotBackedUp');
     expect(denied.keys.toSet(), _mustStay, reason: 'exclusions need an explicit test policy');

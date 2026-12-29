@@ -155,7 +155,7 @@
     "lib/firebase_options.dart": ["package:firebase_core/firebase_core.dart", "package:flutter/foundation.dart"],
     "lib/gestures/device_action.dart": ["lib/l10n/app_localizations.dart", "package:flutter/widgets.dart"],
     "lib/gestures/gesture_dispatcher.dart": ["lib/gestures/device_action.dart", "lib/gestures/gesture_settings.dart", "lib/platform/device_actions.dart", "package:flutter/foundation.dart"],
-    "lib/gestures/gesture_settings.dart": ["lib/gestures/device_action.dart", "lib/platform/device_actions.dart", "package:flutter/foundation.dart", "package:shared_preferences/shared_preferences.dart"],
+    "lib/gestures/gesture_settings.dart": ["lib/gestures/device_action.dart", "lib/platform/device_actions.dart", "package:flutter/foundation.dart"],
     "lib/gps/ghost_math.dart": ["dart:math", "lib/gps/route_math.dart", "lib/gps/route_models.dart"],
     "lib/gps/gps_source.dart": ["dart:io", "lib/gps/route_models.dart", "package:geolocator/geolocator.dart"],
     "lib/gps/gpx_export.dart": ["lib/gps/route_models.dart"],

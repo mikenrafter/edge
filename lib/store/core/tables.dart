@@ -2,7 +2,8 @@
 // transaction in which the live file is repaired.
 import 'package:sqflite/sqflite.dart' show Transaction;
 
-enum StoredKind { record, choice, running, claim, rebuilt }
+import 'settings.dart';
+export 'settings.dart' show StoredKind;
 
 sealed class Growth {
   const Growth();
@@ -45,7 +46,11 @@ final class StoredTable {
 }
 
 final class FeatureStore {
-  const FeatureStore(this.feature, {this.tables = const []});
+  const FeatureStore(this.feature, {
+    this.tables = const [],
+    this.settings = const [],
+  });
+  final List<StoredSetting<Object>> settings;
   final String feature;
   final List<StoredTable> tables;
 }
@@ -75,6 +80,7 @@ const devLogTable = StoredTable(
 
 const kFeatureStores = [
   FeatureStore('store', tables: [buildLineTable, devLogTable]),
+  FeatureStore('gestures', settings: [doubleTapSetting, legacyDoubleTap]),
 ];
 
 final storedTables = List<StoredTable>.unmodifiable(
