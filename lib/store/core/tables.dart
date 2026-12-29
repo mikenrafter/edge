@@ -81,10 +81,11 @@ const devLogTable = StoredTable(
   devOnly: true,
 );
 
-const kFeatureStores = [
-  FeatureStore('store', tables: [buildLineTable, devLogTable], files: storedFolders),
-  FeatureStore(gestureFeature, settings: gestureSettings),
-];
+final kFeatureStores = List<FeatureStore>.unmodifiable([
+  const FeatureStore('store', tables: [buildLineTable, devLogTable], files: storedFolders),
+  for (final entry in settingsByFeature.entries)
+    FeatureStore(entry.key, settings: entry.value),
+]);
 
 final storedTables = List<StoredTable>.unmodifiable(
     kFeatureStores.expand((feature) => feature.tables));

@@ -65,8 +65,8 @@ Future<String> _ldbExportCopy(
   try {
     final exclude = LocalDb._backupTables.excluded(backup: includePrefs)
       ..add(buildLineTable.name);
-    final vacuum = !LocalDb.debugForceAttachExport && await LocalDb._vacuumIntoSupported(db);
-    if (vacuum) {
+    var archiveCopied = true;
+    if (!LocalDb.debugForceAttachExport && await LocalDb._vacuumIntoSupported(db)) {
       await db.execute('VACUUM INTO ?', [dest]);
     } else {
       // Avoid a second archive-sized allocation on a nearly full phone.
@@ -79,16 +79,17 @@ Future<String> _ldbExportCopy(
                 : '',
         exclude: exclude,
       );
+      archiveCopied = includeSubstrateArchive;
     }
     copy = await openDatabase(dest, singleInstance: false);
     if (LocalDb.debugFailExportStrip) throw StateError('test: strip failed');
     final strip = await _ldbCopyExclusions(copy, exclude);
     await _ldbStripCopy(copy, strip);
-    if (!includeSubstrateArchive && vacuum) {
+    if (!includeSubstrateArchive && archiveCopied) {
       await copy.delete(SubstrateArchive.table);
     }
     await markBuildLine(copy);
-    if (strip.isNotEmpty || (!includeSubstrateArchive && vacuum)) {
+    if (strip.isNotEmpty || (!includeSubstrateArchive && archiveCopied)) {
       await copy.execute('VACUUM');
     }
     await copy.close();

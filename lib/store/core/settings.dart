@@ -27,13 +27,14 @@ const doubleTapSetting = StoredSetting<String>(
 const legacyDoubleTap = StoredSetting<String>(
     'gesture_double_tap.capture', StoredKind.running, _decodeSnapshot, jsonEncode);
 
-const gestureFeature = 'gestures';
-const gestureSettings = [doubleTapSetting, legacyDoubleTap];
+const settingsByFeature = {
+  'gestures': [doubleTapSetting, legacyDoubleTap],
+};
 
 final declaredSettings = Map<String, ({String feature, StoredSetting<Object> field})>.unmodifiable({
-  for (final owner in [(feature: gestureFeature, fields: gestureSettings)])
-    for (final field in owner.fields)
-      field.key: (feature: owner.feature, field: field),
+  for (final owner in settingsByFeature.entries)
+    for (final field in owner.value)
+      field.key: (feature: owner.key, field: field),
 });
 
 const Map<String, String> kPrefsNotBackedUp = {
