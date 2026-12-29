@@ -20,7 +20,10 @@ class _InterruptedListing extends Fake implements Directory {
   final Iterable<File> files;
 
   @override
-  Stream<FileSystemEntity> list({bool recursive = false, bool followLinks = true}) async* {
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) async* {
     expect(followLinks, isFalse);
     yield* Stream.fromIterable(files);
     throw const FileSystemException('directory interrupted');
@@ -58,27 +61,44 @@ void main() {
     expect(sample.tables.map((t) => t.kind).toSet(), StoredKind.values.toSet());
     for (final table in sample.tables) {
       await db.execute(table.create);
-      await db.insert(table.name, table.kind == StoredKind.choice
-          ? {'group_id': 'a', 'field': 'b', 'value': 'private'}
-          : {'id': 1});
+      await db.insert(
+        table.name,
+        table.kind == StoredKind.choice
+            ? {'group_id': 'a', 'field': 'b', 'value': 'private'}
+            : {'id': 1},
+      );
     }
     await env.seedData();
     await db.insert('dev_log', {'id': 3, 'at_ms': 21});
     await db.insert('erased', {'kind': 'note', 'id': 'n', 'at_ms': 42});
-    await db.insert('sessions', {'id': 'one', 'start_ts': 1, 'end_ts': 2,
-      'type': 'run', 'status': 'done', 'created_at': 1});
+    await db.insert('sessions', {
+      'id': 'one',
+      'start_ts': 1,
+      'end_ts': 2,
+      'type': 'run',
+      'status': 'done',
+      'created_at': 1,
+    });
     final oldId = await LocalDb.storeIdentity();
     final oldGeneration = LocalDb.storeGeneration;
     final names = [
       for (final suffix in ['', '-wal', '-shm', '-journal'])
         '$live.newer-108-2332$suffix',
-      '$live.newer-0-0', '$live.newer-001-099-journal', '$live.newer-2-22-shm',
+      '$live.newer-0-0',
+      '$live.newer-001-099-journal',
+      '$live.newer-2-22-shm',
     ];
     final controls = [
-      '$live.newer-42', '$live.newer-a-2', '$live.newer-2--3',
-      '$live.newer-2-2-wal.bak', '$live.newer-2-3-journal\n',
-      '$live.newer-2-3.tmp', '$live.newer-2-3-staging', '$live.restoring',
-      '$live.restore-note.tmp', '$live.other.newer-2-3',
+      '$live.newer-42',
+      '$live.newer-a-2',
+      '$live.newer-2--3',
+      '$live.newer-2-2-wal.bak',
+      '$live.newer-2-3-journal\n',
+      '$live.newer-2-3.tmp',
+      '$live.newer-2-3-staging',
+      '$live.restoring',
+      '$live.restore-note.tmp',
+      '$live.other.newer-2-3',
       '${env.root.path}/other.sqlite.newer-2-3',
       '${env.root.path}/copy-${LocalDb.dbName}.newer-2-3',
     ];
@@ -91,9 +111,13 @@ void main() {
     expect(LocalDb.storeGeneration, oldGeneration + 1);
     expect(await LocalDb.storeIdentity(), isNot(oldId));
     for (final table in await LocalDb.tableNames()) {
-      expect(await db.query(table, limit: 2),
-          ['build_line', 'store_identity'].contains(table) ? hasLength(1) : isEmpty,
-          reason: table);
+      expect(
+        await db.query(table, limit: 2),
+        ['build_line', 'store_identity'].contains(table)
+            ? hasLength(1)
+            : isEmpty,
+        reason: table,
+      );
     }
     for (final name in controls) {
       expect(await File(name).readAsString(), 'fixture');
@@ -106,10 +130,18 @@ void main() {
   });
 
   test('wipe preserves archive storage and undescribed tables', () async {
-    await db.insert(LocalDb.rawArchiveTable, LocalDb.rawArchiveRow(
-      deviceId: 'band', hex: 'cafe', counter: 1, packetType: 12, recTs: 2,
-      capturedAt: 3, reason: 'test',
-    ));
+    await db.insert(
+      LocalDb.rawArchiveTable,
+      LocalDb.rawArchiveRow(
+        deviceId: 'band',
+        hex: 'cafe',
+        counter: 1,
+        packetType: 12,
+        recTs: 2,
+        capturedAt: 3,
+        reason: 'test',
+      ),
+    );
     for (final name in ['other_owner', 'raw_archive_legacy', 'raw_archive']) {
       await db.execute('CREATE TABLE $name (value TEXT)');
       await db.insert(name, {'value': 'preserved'});
@@ -121,87 +153,115 @@ void main() {
     }
   });
 
-  test('rollback leaves set-asides available until a committed retry', () async {
-    final saved = await File('$live.newer-3-21').writeAsString('original');
-    await db.execute('CREATE TRIGGER fail_wipe BEFORE DELETE ON build_line '
-        "BEGIN SELECT RAISE(ABORT, 'stop'); END");
-    final before = LocalDb.storeGeneration;
-    await expectLater(LocalDb.wipeAll(), throwsA(isA<DatabaseException>()));
-    expect(await saved.readAsString(), 'original');
-    expect(LocalDb.storeGeneration, before);
-    await db.execute('DROP TRIGGER fail_wipe');
-    await LocalDb.wipeAll();
-    expect(await saved.exists(), isFalse);
-  });
-
-  test('cold reset completes a pending replacement before matching files', () async {
-    await env.seedData();
-    final incoming = await LocalDb.exportCopy(includePrefs: false);
-    await LocalDb.close();
-    final saved = '$live.newer-103-123';
-    await File(incoming).copy('$live.restoring');
-    await File('$live.restore-note').writeAsString(jsonEncode({'newer': saved}));
-    await LocalDb.wipeAll();
-    expect(await File(saved).exists(), isFalse);
-    expect(await File('$live.restore-note').exists(), isFalse);
-    expect(await File('$live.restoring').exists(), isFalse);
-    expect(await (await LocalDb.instance).query('decoded_onehz'), isEmpty);
-  });
-
-  test('interrupted cleanup reports leftovers and retries orphan sidecars', () async {
-    final files = [for (final suffix in ['', '-wal', '-journal', '-shm'])
-      File('$live.newer-97-7$suffix')];
-    for (var stop = 0; stop < files.length; stop++) {
-      for (final f in files) {
-        await f.writeAsString('saved');
-      }
-      await db.insert('samples', {'ts': 1, 'ts_ms': 1000});
-      final old = LocalDb.storeGeneration;
-      final wipe = IOOverrides.runZoned(LocalDb.wipeAll, createDirectory: (path) {
-        expect(path, env.root.path);
-        return _InterruptedListing(files.take(stop));
-      });
-      await expectLater(wipe, throwsA(isA<WipeCleanupIncomplete>()));
-      expect(LocalDb.storeGeneration, old + 1);
-      await LocalDb.close();
-      db = await LocalDb.instance;
-      expect(await db.query('samples'), isEmpty);
-      expect(files.where((f) => f.existsSync()), files.skip(stop));
+  test(
+    'rollback leaves set-asides available until a committed retry',
+    () async {
+      final saved = await File('$live.newer-3-21').writeAsString('original');
+      await db.execute(
+        'CREATE TRIGGER fail_wipe BEFORE DELETE ON build_line '
+        "BEGIN SELECT RAISE(ABORT, 'stop'); END",
+      );
+      final before = LocalDb.storeGeneration;
+      await expectLater(LocalDb.wipeAll(), throwsA(isA<DatabaseException>()));
+      expect(await saved.readAsString(), 'original');
+      expect(LocalDb.storeGeneration, before);
+      await db.execute('DROP TRIGGER fail_wipe');
       await LocalDb.wipeAll();
-      expect(files.where((f) => f.existsSync()), isEmpty);
-    }
-  });
+      expect(await saved.exists(), isFalse);
+    },
+  );
 
-  test('reset clears described caches without touching namesakes or links', () async {
-    final cache = await env.root.createTemp('cache');
-    final scratch = await env.root.createTemp('scratch');
-    final owned = [
-      for (final name in ['osm_tiles', 'db_share', 'openstrap_csv', 'backup_A12B34'])
-        Directory('${cache.path}/$name'),
-      for (final kind in ['gz', 'restore', 'import', 'noopbak', 'noopfix'])
-        Directory('${scratch.path}/openstrap_${kind}_AA11BB'),
-    ];
-    final keep = [
-      Directory('${cache.path}/backup_personal'),
-      Directory('${cache.path}/openstrap_import_AA11BB'),
-      Directory('${scratch.path}/openstrap_import_AA11BB.more'),
-      Directory('${scratch.path}/osm_tiles'),
-      Directory('${scratch.path}/openstrap_other_AA11BB'),
-    ];
-    for (final dir in [...owned, ...keep]) {
-      await dir.create();
-      await File('${dir.path}/item').writeAsString('test');
-    }
-    final link = await Link('${cache.path}/backup_ABCDEF').create(keep.first.path);
-    await purgeResetFiles(cache: cache, scratch: scratch);
-    for (final dir in owned) {
-      expect(await dir.exists(), isFalse, reason: dir.path);
-    }
-    expect(await link.exists(), isTrue);
-    for (final dir in keep) {
-      expect(await File('${dir.path}/item').readAsString(), 'test');
-    }
-  });
+  test(
+    'cold reset completes a pending replacement before matching files',
+    () async {
+      await env.seedData();
+      final incoming = await LocalDb.exportCopy(includePrefs: false);
+      await LocalDb.close();
+      final saved = '$live.newer-103-123';
+      await File(incoming).copy('$live.restoring');
+      await File(
+        '$live.restore-note',
+      ).writeAsString(jsonEncode({'newer': saved}));
+      await LocalDb.wipeAll();
+      expect(await File(saved).exists(), isFalse);
+      expect(await File('$live.restore-note').exists(), isFalse);
+      expect(await File('$live.restoring').exists(), isFalse);
+      expect(await (await LocalDb.instance).query('decoded_onehz'), isEmpty);
+    },
+  );
+
+  test(
+    'interrupted cleanup reports leftovers and retries orphan sidecars',
+    () async {
+      final files = [
+        for (final suffix in ['', '-wal', '-journal', '-shm'])
+          File('$live.newer-97-7$suffix'),
+      ];
+      for (var stop = 0; stop < files.length; stop++) {
+        for (final f in files) {
+          await f.writeAsString('saved');
+        }
+        await db.insert('samples', {'ts': 1, 'ts_ms': 1000});
+        final old = LocalDb.storeGeneration;
+        final wipe = IOOverrides.runZoned(
+          LocalDb.wipeAll,
+          createDirectory: (path) {
+            expect(path, env.root.path);
+            return _InterruptedListing(files.take(stop));
+          },
+        );
+        await expectLater(wipe, throwsA(isA<WipeCleanupIncomplete>()));
+        expect(LocalDb.storeGeneration, old + 1);
+        await LocalDb.close();
+        db = await LocalDb.instance;
+        expect(await db.query('samples'), isEmpty);
+        expect(files.where((f) => f.existsSync()), files.skip(stop));
+        await LocalDb.wipeAll();
+        expect(files.where((f) => f.existsSync()), isEmpty);
+      }
+    },
+  );
+
+  test(
+    'reset clears described caches without touching namesakes or links',
+    () async {
+      final cache = await env.root.createTemp('cache');
+      final scratch = await env.root.createTemp('scratch');
+      final owned = [
+        for (final name in [
+          'osm_tiles',
+          'db_share',
+          'openstrap_csv',
+          'backup_A12B34',
+        ])
+          Directory('${cache.path}/$name'),
+        for (final kind in ['gz', 'restore', 'import', 'noopbak', 'noopfix'])
+          Directory('${scratch.path}/openstrap_${kind}_AA11BB'),
+      ];
+      final keep = [
+        Directory('${cache.path}/backup_personal'),
+        Directory('${cache.path}/openstrap_import_AA11BB'),
+        Directory('${scratch.path}/openstrap_import_AA11BB.more'),
+        Directory('${scratch.path}/osm_tiles'),
+        Directory('${scratch.path}/openstrap_other_AA11BB'),
+      ];
+      for (final dir in [...owned, ...keep]) {
+        await dir.create();
+        await File('${dir.path}/item').writeAsString('test');
+      }
+      final link = await Link(
+        '${cache.path}/backup_ABCDEF',
+      ).create(keep.first.path);
+      await purgeResetFiles(cache: cache, scratch: scratch);
+      for (final dir in owned) {
+        expect(await dir.exists(), isFalse, reason: dir.path);
+      }
+      expect(await link.exists(), isTrue);
+      for (final dir in keep) {
+        expect(await File('${dir.path}/item').readAsString(), 'test');
+      }
+    },
+  );
 
   test('pre_wipe_store_write_and_calculation_cannot_repopulate', () async {
     await env.seedData();
@@ -210,10 +270,12 @@ void main() {
     final path = await LocalDb.exportCopy(includePrefs: false);
     final go = Completer<void>();
     var entered = false;
-    final writer = go.future.then((_) => StoreGate().write((tx) async {
-      entered = true;
-      await tx.insert('samples', {'ts': 7, 'ts_ms': 7000});
-    }, generation: generation));
+    final writer = go.future.then(
+      (_) => StoreGate().write((tx) async {
+        entered = true;
+        await tx.insert('samples', {'ts': 7, 'ts_ms': 7000});
+      }, generation: generation),
+    );
     final failure = expectLater(writer, throwsStateError);
     final wiping = withStorageOperation(() async {
       expect(await DerivationEngine.acquireForReset(), isTrue);
@@ -225,8 +287,10 @@ void main() {
         DerivationEngine.releaseForReset();
       }
     });
-    final queued = expectLater(LocalDb.importFromDbFile(path, resetGeneration: reset),
-        throwsStateError);
+    final queued = expectLater(
+      LocalDb.importFromDbFile(path, resetGeneration: reset),
+      throwsStateError,
+    );
     await wiping;
     go.complete();
     await failure;
@@ -235,8 +299,10 @@ void main() {
     expect(await db.query('day_result'), isEmpty);
     expect(await db.query('decoded_onehz'), isEmpty);
     expect(await db.query('samples'), isEmpty);
-    await StoreGate().write((tx) => tx.insert('samples', {'ts': 7, 'ts_ms': 7000}),
-        generation: LocalDb.storeGeneration);
+    await StoreGate().write(
+      (tx) => tx.insert('samples', {'ts': 7, 'ts_ms': 7000}),
+      generation: LocalDb.storeGeneration,
+    );
     expect(await db.query('samples'), hasLength(1));
   });
 }

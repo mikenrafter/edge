@@ -30,20 +30,32 @@ void main() {
     final src = await openDatabase(path, singleInstance: false);
     try {
       if (mode == 'archive') {
-        await src.execute('CREATE TABLE raw_archive (hex TEXT PRIMARY KEY, '
-            'counter INTEGER, packet_type INTEGER, rec_ts INTEGER, '
-            'captured_at INTEGER, reason TEXT)');
+        await src.execute(
+          'CREATE TABLE raw_archive (hex TEXT PRIMARY KEY, '
+          'counter INTEGER, packet_type INTEGER, rec_ts INTEGER, '
+          'captured_at INTEGER, reason TEXT)',
+        );
         await src.insert('raw_archive', {
-          'hex': 'cafe', 'packet_type': 1, 'captured_at': 2, 'reason': 'test',
+          'hex': 'cafe',
+          'packet_type': 1,
+          'captured_at': 2,
+          'reason': 'test',
         });
       } else {
-        await src.execute('CREATE TABLE events (hex TEXT, captured_at INTEGER)');
+        await src.execute(
+          'CREATE TABLE events (hex TEXT, captured_at INTEGER)',
+        );
         await src.insert('events', {'hex': 'cafe', 'captured_at': 2});
       }
-      await src.execute('CREATE TABLE metric_series '
-          '(date TEXT, key TEXT, value REAL, PRIMARY KEY(date,key))');
-      await src.insert('metric_series',
-          {'date': '2026-01-01', 'key': 'rhr', 'value': 55});
+      await src.execute(
+        'CREATE TABLE metric_series '
+        '(date TEXT, key TEXT, value REAL, PRIMARY KEY(date,key))',
+      );
+      await src.insert('metric_series', {
+        'date': '2026-01-01',
+        'key': 'rhr',
+        'value': 55,
+      });
     } finally {
       await src.close();
     }
@@ -53,10 +65,13 @@ void main() {
 
   Future<void> refused(int generation) async {
     var entered = false;
-    await expectLater(StoreGate().write((tx) async {
-      entered = true;
-      await tx.insert('samples', {'ts': 1, 'ts_ms': 1000});
-    }, generation: generation), throwsStateError);
+    await expectLater(
+      StoreGate().write((tx) async {
+        entered = true;
+        await tx.insert('samples', {'ts': 1, 'ts_ms': 1000});
+      }, generation: generation),
+      throwsStateError,
+    );
     expect(entered, isFalse);
   }
 
@@ -70,12 +85,14 @@ void main() {
         final atSecond = Completer<void>(), release = Completer<void>();
         final finished = Completer<void>();
         Future<int> read() => LocalDb.withReadExecutor(
-            (x) async => (await x.query(table, limit: 1)).length);
+          (x) async => (await x.query(table, limit: 1)).length,
+        );
         // Delay delivery, never the read lease. A held lease would block
         // retirement before the first page could start.
         final old = await read();
-        final delivered = finished.future.then((_) =>
-            before == LocalDb.storeGeneration ? Future.value(old) : read());
+        final delivered = finished.future.then(
+          (_) => before == LocalDb.storeGeneration ? Future.value(old) : read(),
+        );
         final stamp = finished.future.then((_) => refused(before));
         var pages = 0;
         LocalDb.debugBeforePageCommit = (txn) async {
@@ -86,8 +103,12 @@ void main() {
           }
         };
         final merge = LocalDb.importFromDbFile(path, progress: progress);
-        final failed = expectLater(merge, throwsA(isA<StateError>()
-            .having((e) => e.message, 'error', 'page two')));
+        final failed = expectLater(
+          merge,
+          throwsA(
+            isA<StateError>().having((e) => e.message, 'error', 'page two'),
+          ),
+        );
         await Future.any([atSecond.future, failed]);
         final mid = LocalDb.storeGeneration;
         final committed = progress.committed;
@@ -125,55 +146,77 @@ void main() {
         final before = LocalDb.storeGeneration;
         final identity = await LocalDb.storeIdentity();
         final progress = RestoreProgress();
-        LocalDb.debugBeforePageCommit = (_) async => throw StateError('rollback');
-        await expectLater(LocalDb.importFromDbFile(path, progress: progress),
-            throwsStateError);
+        LocalDb.debugBeforePageCommit = (_) async =>
+            throw StateError('rollback');
+        await expectLater(
+          LocalDb.importFromDbFile(path, progress: progress),
+          throwsStateError,
+        );
         expect(await db.query(table), isEmpty);
         expect(progress.committed, isFalse);
         expect(LocalDb.storeGeneration, before);
         expect(await LocalDb.storeIdentity(), identity);
-        await StoreGate().write((tx) => tx.insert('samples',
-            {'ts': 1, 'ts_ms': 1000}), generation: before);
+        await StoreGate().write(
+          (tx) => tx.insert('samples', {'ts': 1, 'ts_ms': 1000}),
+          generation: before,
+        );
       });
     }
 
-    test('source close observes the new generation even when it fails', () async {
-      final table = await source('row');
-      final before = LocalDb.storeGeneration;
-      final progress = RestoreProgress();
-      int? observed;
-      final original = databaseFactory;
-      // Report failure immediately after the real source connection closes.
-      // ignore: experimental_member_use
-      databaseFactory = SqfliteDatabaseFactoryLogger(
-        databaseFactoryFfi,
-        options: SqfliteLoggerOptions(
-          type: SqfliteDatabaseFactoryLoggerType.all,
-          log: (e) {
-            if (e is SqfliteLoggerDatabaseCloseEvent &&
-                progress.committed && observed == null) {
-              observed = LocalDb.storeGeneration;
-              throw StateError('source close');
-            }
-          },
-        ),
-      );
-      try {
-        await expectLater(LocalDb.importFromDbFile(path, progress: progress),
-            throwsA(isA<StateError>().having((e) => e.message, 'error', 'source close')));
-      } finally {
-        databaseFactory = original;
-      }
-      await refused(before);
-      expect(await LocalDb.withReadExecutor((x) => x.query(table)), hasLength(1));
-      expect(observed, before + 1);
-      expect(LocalDb.storeGeneration, before + 1);
-    });
+    test(
+      'source close observes the new generation even when it fails',
+      () async {
+        final table = await source('row');
+        final before = LocalDb.storeGeneration;
+        final progress = RestoreProgress();
+        int? observed;
+        final original = databaseFactory;
+        // Report failure immediately after the real source connection closes.
+        // ignore: experimental_member_use
+        databaseFactory = SqfliteDatabaseFactoryLogger(
+          databaseFactoryFfi,
+          options: SqfliteLoggerOptions(
+            type: SqfliteDatabaseFactoryLoggerType.all,
+            log: (e) {
+              if (e is SqfliteLoggerDatabaseCloseEvent &&
+                  progress.committed &&
+                  observed == null) {
+                observed = LocalDb.storeGeneration;
+                throw StateError('source close');
+              }
+            },
+          ),
+        );
+        try {
+          await expectLater(
+            LocalDb.importFromDbFile(path, progress: progress),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'error',
+                'source close',
+              ),
+            ),
+          );
+        } finally {
+          databaseFactory = original;
+        }
+        await refused(before);
+        expect(
+          await LocalDb.withReadExecutor((x) => x.query(table)),
+          hasLength(1),
+        );
+        expect(observed, before + 1);
+        expect(LocalDb.storeGeneration, before + 1);
+      },
+    );
 
     test('checkpoint failure after commit cannot undo publication', () async {
       await source('attached');
-      await db.execute('CREATE TRIGGER reject_cleanup BEFORE DELETE ON day_checkpoint '
-          "BEGIN SELECT RAISE(ABORT, 'checkpoint'); END");
+      await db.execute(
+        'CREATE TRIGGER reject_cleanup BEFORE DELETE ON day_checkpoint '
+        "BEGIN SELECT RAISE(ABORT, 'checkpoint'); END",
+      );
       final before = LocalDb.storeGeneration;
       final generations = <int>[];
       LocalDb.debugBeforePageCommit = (tx) async {
@@ -181,12 +224,16 @@ void main() {
         // Rotation already cleared old checkpoints in this transaction.
         // Fail only the final cleanup of a checkpoint written during merge.
         if (generations.length == 1) {
-          await tx.execute("INSERT INTO day_checkpoint VALUES "
-              "('2026-01-01', 1, 1, '', 1, X'00', X'00', NULL, 1)");
+          await tx.execute(
+            "INSERT INTO day_checkpoint VALUES "
+            "('2026-01-01', 1, 1, '', 1, X'00', X'00', NULL, 1)",
+          );
         }
       };
-      await expectLater(LocalDb.importFromDbFile(path),
-          throwsA(isA<DatabaseException>()));
+      await expectLater(
+        LocalDb.importFromDbFile(path),
+        throwsA(isA<DatabaseException>()),
+      );
       expect(await db.query('metric_series'), hasLength(1));
       await refused(before);
       expect(LocalDb.storeGeneration, before + 1);

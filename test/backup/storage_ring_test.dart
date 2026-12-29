@@ -21,8 +21,14 @@ class _App extends AppState {
   List<AlarmItem> get alarms {
     if (!due) return const [];
     final then = DateTime.now().add(const Duration(minutes: 2));
-    return [AlarmItem(id: 'daily', hour: then.hour, minute: then.minute,
-        weekdaysMask: kAlarmEveryDayMask)];
+    return [
+      AlarmItem(
+        id: 'daily',
+        hour: then.hour,
+        minute: then.minute,
+        weekdaysMask: kAlarmEveryDayMask,
+      ),
+    ];
   }
 }
 
@@ -74,8 +80,10 @@ void main() {
           'restore' => app.importEdgeBackup('${env.root.path}/absent.sqlite'),
           _ => app.compactDatabase(onStep: steps.add),
         };
-        final refused = expectLater(started,
-            throwsA(predicate((e) => '$e'.contains('alarm'), 'alarm refusal')));
+        final refused = expectLater(
+          started,
+          throwsA(predicate((e) => '$e'.contains('alarm'), 'alarm refusal')),
+        );
         // Let reset finish its sensor lookup and queue before changing time.
         await LocalDb.deviceRows();
         app.due = true;
@@ -124,8 +132,10 @@ void main() {
       final tmp = File('${env.root.path}/snapshot');
       void after(String stage) {
         if (stage == 'delete') deletes++;
-        if (!retried && stage == boundary) ring = const StorageRingWindow(ringing: true);
+        if (!retried && stage == boundary)
+          ring = const StorageRingWindow(ringing: true);
       }
+
       final store = _Destination(destination, after);
       for (var day = 1; day <= 8; day++) {
         final name = backupFileName(DateTime(2026, 1, day));
@@ -134,7 +144,9 @@ void main() {
       Future<BackupOutcome> run() => runBackupIfDue(
         cadence: () => BackupCadence.daily,
         lastRun: () => null,
-        markRun: (_) async { stamps++; },
+        markRun: (_) async {
+          stamps++;
+        },
         storage: store,
         ringWindow: () => ring,
         exportSnapshot: () async {
@@ -161,75 +173,97 @@ void main() {
       expect(stamps, published ? 1 : 0);
       expect(deletes, ['write', 'delete'].contains(boundary) ? 1 : 0);
       expect(await tmp.exists(), isFalse);
-      expect((await store.list()).length,
-          published && boundary == 'rename' ? 9 : 8);
+      expect(
+        (await store.list()).length,
+        published && boundary == 'rename' ? 9 : 8,
+      );
       expect(await tryStorageOperation(0, () async => 1), 1);
       retried = true;
       ring = const StorageRingWindow(ringing: false);
-      expect((await runBackupIfDue(
-        cadence: () => BackupCadence.daily, lastRun: () => null,
-        markRun: (_) async { stamps++; }, storage: store,
-        ringWindow: () => ring,
-        exportSnapshot: () async => (await tmp.writeAsString('retry')).path,
-      )).succeeded, isTrue);
+      expect(
+        (await runBackupIfDue(
+          cadence: () => BackupCadence.daily,
+          lastRun: () => null,
+          markRun: (_) async {
+            stamps++;
+          },
+          storage: store,
+          ringWindow: () => ring,
+          exportSnapshot: () async => (await tmp.writeAsString('retry')).path,
+        )).succeeded,
+        isTrue,
+      );
       expect(stamps, published ? 2 : 1);
       expect(await store.list(), hasLength(kBackupsKept));
     });
   }
 
-  test('cleanup waits between archive buckets and before the final purge', () async {
-    final db = await LocalDb.instance;
-    const at = 1790000000;
-    await db.insert('samples', {'ts': at, 'ts_ms': at * 1000});
-    for (final ts in [at, at + 90000]) {
-      await db.insert('decoded_onehz', {
-        'device_id': '', 'rec_ts': ts, 'ts_ms': ts * 1000, 'hr': 60,
-      });
-    }
-    var paused = false, buckets = 0;
-    StorageRingWindow window() => StorageRingWindow(ringing: paused);
-    Future<int> prune() => LocalDb.pruneDecodedBeforeRecTs(
-      at + 200000,
-      archive: const SubstrateArchivePolicy(-1),
-      ringWindow: window,
-    );
-    SubstrateArchive.debugBeforeBucket = () async { paused = ++buckets == 2; };
-    try {
+  test(
+    'cleanup waits between archive buckets and before the final purge',
+    () async {
+      final db = await LocalDb.instance;
+      const at = 1790000000;
+      await db.insert('samples', {'ts': at, 'ts_ms': at * 1000});
+      for (final ts in [at, at + 90000]) {
+        await db.insert('decoded_onehz', {
+          'device_id': '',
+          'rec_ts': ts,
+          'counter': ts,
+          'ts_ms': ts * 1000,
+          'hr': 60,
+        });
+      }
+      var paused = false, buckets = 0;
+      StorageRingWindow window() => StorageRingWindow(ringing: paused);
+      Future<int> prune() => LocalDb.pruneDecodedBeforeRecTs(
+        at + 200000,
+        archive: const SubstrateArchivePolicy(-1),
+        ringWindow: window,
+      );
+      SubstrateArchive.debugBeforeBucket = () async {
+        paused = ++buckets == 2;
+      };
+      try {
+        await prune();
+      } finally {
+        SubstrateArchive.debugBeforeBucket = null;
+      }
+      expect(buckets, 2);
+      expect(await db.query('substrate_archive'), hasLength(1));
+      expect(await db.query('decoded_onehz'), hasLength(1));
+      expect(await db.query('samples'), hasLength(1));
+      paused = false;
       await prune();
-    } finally {
-      SubstrateArchive.debugBeforeBucket = null;
-    }
-    expect(buckets, 2);
-    expect(await db.query('substrate_archive'), hasLength(1));
-    expect(await db.query('decoded_onehz'), hasLength(1));
-    expect(await db.query('samples'), hasLength(1));
-    paused = false;
-    await prune();
-    expect(await db.query('substrate_archive'), hasLength(2));
-    expect(await db.query('decoded_onehz'), isEmpty);
-    expect(await db.query('samples'), isEmpty);
-  });
+      expect(await db.query('substrate_archive'), hasLength(2));
+      expect(await db.query('decoded_onehz'), isEmpty);
+      expect(await db.query('samples'), isEmpty);
+    },
+  );
 
-  test('a ring after compact starts defers housekeeping until the next pass', () async {
-    final db = await LocalDb.instance;
-    Future<bool> hasIndex() async => (await db.rawQuery(
-        "SELECT 1 FROM sqlite_master WHERE name = 'idx_raw_archive_reason_ts'")).isNotEmpty;
-    var window = const StorageRingWindow();
-    final engine = DerivationEngine(ringWindow: () => window);
-    await db.execute('DROP INDEX IF EXISTS idx_raw_archive_reason_ts');
-    await engine.compactStorage(
-      freeDiskBytes: () async => 0,
-      onStep: (step) {
-        if (step == CompactStep.prune) {
-          window = const StorageRingWindow(untilRing: Duration(minutes: 2));
-        }
-      },
-    );
-    expect(await hasIndex(), isFalse);
-    window = const StorageRingWindow();
-    await engine.compactStorage(freeDiskBytes: () async => 0);
-    expect(await hasIndex(), isTrue);
-  });
+  test(
+    'a ring after compact starts defers housekeeping until the next pass',
+    () async {
+      final db = await LocalDb.instance;
+      Future<bool> hasIndex() async => (await db.rawQuery(
+        "SELECT 1 FROM sqlite_master WHERE name = 'idx_raw_archive_reason_ts'",
+      )).isNotEmpty;
+      var window = const StorageRingWindow();
+      final engine = DerivationEngine(ringWindow: () => window);
+      await db.execute('DROP INDEX IF EXISTS idx_raw_archive_reason_ts');
+      await engine.compactStorage(
+        freeDiskBytes: () async => 0,
+        onStep: (step) {
+          if (step == CompactStep.prune) {
+            window = const StorageRingWindow(untilRing: Duration(minutes: 2));
+          }
+        },
+      );
+      expect(await hasIndex(), isFalse);
+      window = const StorageRingWindow();
+      await engine.compactStorage(freeDiskBytes: () async => 0);
+      expect(await hasIndex(), isTrue);
+    },
+  );
 
   test('compact rechecks after waiting for the calculation lock', () async {
     var window = const StorageRingWindow();
@@ -238,7 +272,9 @@ void main() {
     DerivationEngine.debugRunning = true;
     try {
       final pending = engine.compactStorage(
-          freeDiskBytes: () async => 0, onStep: steps.add);
+        freeDiskBytes: () async => 0,
+        onStep: steps.add,
+      );
       await Future<void>.delayed(Duration.zero);
       window = const StorageRingWindow(untilRing: Duration(minutes: 15));
       DerivationEngine.debugRunning = false;
