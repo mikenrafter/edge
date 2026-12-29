@@ -7,7 +7,7 @@ import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/slot_comparison.dart';
 import 'package:openstrap_edge/ui2/pairing/device_slot_card.dart';
 import 'package:openstrap_edge/ui2/profile/devices.dart';
-import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart' show DeviceUseSwitch;
+import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart' show DeviceUseSwitch, slotColumnFor;
 
 import 'support/pair_ui_support.dart';
 
@@ -86,7 +86,7 @@ void main() {
 
     testWidgets('a strap: heart rate and beat timing are ✓ under Workouts only, sleep ✗ in both', (t) async {
       await pumpPair(t, _card(kBleHrs, DeviceSlot.workoutsOnly), size: const Size(412, 1100));
-      final cmp = slotComparisonFor(kBleHrs);
+      final cmp = slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id));
       expect(cmp.workoutsOnly.sends, isNotEmpty);
       for (final k in cmp.workoutsOnly.sends.keys) {
         expect(_icon(t, _mark('workoutsOnly', k), LucideIcons.check), isTrue, reason: k.name);

@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/slot_comparison.dart';
+import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart' show slotColumnFor;
 import 'package:openstrap_edge/compute/inputs/canonical.dart'
     show MetricClass, capabilities, columnFor, kWorkoutArmedSensors;
 
@@ -35,6 +36,43 @@ List<BandEntry> _columnEntries() =>
     [for (final e in kBandRegistry) if (columnFor(e.id) != null) e];
 
 void main() {
+  test('slot_columns_preserve_classes_traces_and_absence', () {
+    for (final e in kBandRegistry) {
+      final raw = columnFor(e.id);
+      final column = slotColumnFor(e.id);
+      if (raw == null) {
+        expect(column, isNull, reason: e.id);
+      } else {
+        final best = capabilities(raw);
+        expect(column, {
+          for (final cell in raw.entries)
+            cell.key: (cls: best[cell.key], provisional: cell.value.provisionalAt != null),
+        }, reason: e.id);
+      }
+      final cmp = slotComparisonFor(e, column: column);
+      for (final slot in DeviceSlot.values) {
+        for (final c in DeviceCapability.values) {
+          final claim = cmp.side(slot).sends.containsKey(c);
+          final trace = capabilityTrace(e, c, column: column, slot: slot);
+          expect(trace != null, claim, reason: '${e.id} $slot $c');
+          if (c == C.bloodOxygen) expect(claim, isFalse);
+        }
+      }
+    }
+    expect(slotComparisonFor(kOura, column: null).slot, isNull);
+    final empty = slotComparisonFor(kOura, column: const {});
+    expect(empty.slot, DeviceSlot.everyDay);
+    expect(empty.everyDay.sends, isEmpty);
+    // The supplied facts decide the claim, even when they differ from Oura.
+    for (final provisional in [true, false]) {
+      final column = {'resting_hr': (cls: MetricClass.ours, provisional: provisional)};
+      final cmp = slotComparisonFor(kOura, column: column);
+      expect(cmp.everyDay.sends.keys, [C.heartRate]);
+      expect(cmp.everyDay.sends[C.heartRate]!.kind, provisional ? K.conditional : K.native);
+      expect(capabilityTrace(kOura, C.sleep, column: column, slot: DeviceSlot.everyDay), isNull);
+    }
+  });
+
   test('the table rows are the eight whole-day rows, then the two workout rows', () {
     // WHY: every sheet and the device card draw the same rows in the same
     // order; a drifting list changes every table at once.
@@ -50,7 +88,7 @@ void main() {
         // WHY: the native pipeline (onehz_pipeline.dart) computes sleep,
         // recovery, strain, resting HR, HRV, respiration and skin temperature,
         // and the band records workouts.
-        final cmp = slotComparisonFor(e);
+        final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
         expect(cmp.slot, DeviceSlot.everyDay);
         final d = cmp.everyDay.sends;
         expect(d.keys.toSet(), {..._dayRows, ..._workoutRows});
@@ -66,7 +104,7 @@ void main() {
       test('${e.id}: workouts only, read as a heart-rate sensor', () {
         // WHY: a WHOOP kept for workouts is paired under ble_hrs, so it sends
         // heart rate, and beat timing only if the band sends RR intervals.
-        final w = slotComparisonFor(e).workoutsOnly.sends;
+        final w = slotComparisonFor(e, column: slotColumnFor(e.id)).workoutsOnly.sends;
         expect(w.keys.toSet(), _workoutRows.toSet());
         expect(w[C.workoutHeartRate]?.kind, K.native);
         expect(w[C.workoutBeatToBeat]?.kind, K.conditional);
@@ -79,10 +117,10 @@ void main() {
       // _stepCounterModulus), so its steps come only from the strap's 100 Hz
       // pedometer over a live link (live_step_runs.dart). gen5's cumulative
       // counter rides every synced row (decoded_onehz.step_count).
-      final g4 = slotComparisonFor(kWhoopGen4).everyDay.sends[C.steps];
+      final g4 = slotComparisonFor(kWhoopGen4, column: slotColumnFor(kWhoopGen4.id)).everyDay.sends[C.steps];
       expect(g4?.kind, K.conditional);
       expect(g4?.reasonKey, kReasonLiveSessions);
-      expect(slotComparisonFor(kWhoopGen5).everyDay.sends[C.steps]?.kind,
+      expect(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id)).everyDay.sends[C.steps]?.kind,
           K.native);
     });
   });
@@ -99,7 +137,7 @@ void main() {
       // WHY: oura_inputs.dart: sleep off the ring's own stages, readiness
       // provisional until 14 nights of baseline, skin temperature after a few
       // nights, strain and steps not decoded; not workout-armed.
-      final cmp = slotComparisonFor(kOura);
+      final cmp = slotComparisonFor(kOura, column: slotColumnFor(kOura.id));
       expect(cmp.slot, DeviceSlot.everyDay);
       final d = cmp.everyDay.sends;
       expect(d.keys.toSet(), {C.sleep, C.recovery, C.heartRate, C.hrv,
@@ -119,7 +157,7 @@ void main() {
       for (final e in _columnEntries()) {
         final col = columnFor(e.id)!;
         final cls = capabilities(col);
-        final cmp = slotComparisonFor(e);
+        final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
         expect(cmp.slot, DeviceSlot.everyDay, reason: e.id);
         expect(cmp.workoutsOnly.sends, isEmpty, reason: e.id);
         final sends = cmp.everyDay.sends;
@@ -148,7 +186,7 @@ void main() {
     });
 
     test('Pebble HR rows are Pebble 2 only; SE keeps reported sleep and steps', () {
-      final cmp = slotComparisonFor(kPebble);
+      final cmp = slotComparisonFor(kPebble, column: slotColumnFor(kPebble.id));
       final d = cmp.everyDay.sends;
       expect(d.keys.toSet(), {C.sleep, C.recovery, C.strain, C.heartRate, C.steps});
       for (final c in [C.recovery, C.strain, C.heartRate]) {
@@ -169,7 +207,7 @@ void main() {
     test('hand-read anchors: Garmin', () {
       // garmin_inputs.dart: HRV the watch's own unless a strap gave beats,
       // readiness an estimate without a strap, strain ours, no skin temp.
-      final g = slotComparisonFor(kGarmin).everyDay.sends;
+      final g = slotComparisonFor(kGarmin, column: slotColumnFor(kGarmin.id)).everyDay.sends;
       expect(g.containsKey(C.skinTemperature), isFalse);
       expect(g[C.hrv]?.kind, K.vendorReported);
       expect(g[C.recovery]?.kind, K.conditional);
@@ -181,7 +219,7 @@ void main() {
     test('a chest strap: heart rate; beat timing if the strap sends it', () {
       // WHY: kWorkoutArmedSensors arms ble_hrs; RR intervals are optional in
       // the Heart Rate Service.
-      final cmp = slotComparisonFor(kBleHrs);
+      final cmp = slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id));
       expect(cmp.slot, DeviceSlot.workoutsOnly);
       expect(cmp.everyDay.sends, isEmpty);
       final w = cmp.workoutsOnly.sends;
@@ -191,16 +229,16 @@ void main() {
     });
 
     test('Polar PMD: its PPI stream is beats, so no "not confirmed" caption', () {
-      final w = slotComparisonFor(kPolarPmd).workoutsOnly.sends;
+      final w = slotComparisonFor(kPolarPmd, column: slotColumnFor(kPolarPmd.id)).workoutsOnly.sends;
       expect(w[C.workoutBeatToBeat]?.kind, K.native);
       expect(w[C.workoutHeartRate]?.reasonKey, isNull);
-      expect(slotComparisonFor(kPolarPmd).slot, DeviceSlot.workoutsOnly);
+      expect(slotComparisonFor(kPolarPmd, column: slotColumnFor(kPolarPmd.id)).slot, DeviceSlot.workoutsOnly);
     });
 
     test('only the armed sensors and a WHOOP send anything for workouts', () {
       expect(kWorkoutArmedSensors, {'ble_hrs', 'polar_pmd'});
       for (final e in kBandRegistry) {
-        final w = _keys(slotComparisonFor(e).workoutsOnly);
+        final w = _keys(slotComparisonFor(e, column: slotColumnFor(e.id)).workoutsOnly);
         final armed = {'ble_hrs', 'polar_pmd', 'gen4', 'gen5'}.contains(e.id);
         expect(w, armed ? _workoutRows.toSet() : isEmpty, reason: e.id);
       }
@@ -213,7 +251,7 @@ void main() {
     final unconfirmed = {
       for (final e in kBandRegistry)
         for (final s in DeviceSlot.values)
-          for (final m in slotComparisonFor(e).side(s).sends.entries)
+          for (final m in slotComparisonFor(e, column: slotColumnFor(e.id)).side(s).sends.entries)
             if (m.value.reasonKey == kReasonUnconfirmed) '${e.id}:${m.key.name}',
     };
     expect(unconfirmed, {
@@ -229,7 +267,7 @@ void main() {
     expect(declaredSignals('coros').map((s) => s.name), contains('rrIntervals'),
         reason: 'positive control: Coros does declare beats');
     for (final e in [kCoros, kThermometer, kMiScale2, kMiScaleComposition]) {
-      final cmp = slotComparisonFor(e);
+      final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
       expect(cmp.slot, isNull, reason: e.id);
       expect(cmp.everyDay.sends, isEmpty, reason: e.id);
       expect(cmp.workoutsOnly.sends, isEmpty, reason: e.id);
@@ -240,13 +278,13 @@ void main() {
     expect(capabilities(columnFor('oura')!)['spo2'], MetricClass.device,
         reason: 'positive control: a column does offer a vendor spo2');
     for (final e in kBandRegistry) {
-      final cmp = slotComparisonFor(e);
+      final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
       for (final s in DeviceSlot.values) {
         expect(cmp.side(s).sends.containsKey(C.bloodOxygen), isFalse,
             reason: '${e.id} $s');
         expect(cmp.side(s).doesNotSend.contains(C.bloodOxygen), isFalse,
             reason: '${e.id} $s');
-        expect(capabilityTrace(e, C.bloodOxygen, slot: s), isNull,
+        expect(capabilityTrace(e, C.bloodOxygen, column: slotColumnFor(e.id), slot: s), isNull,
             reason: '${e.id} $s');
       }
     }
@@ -254,7 +292,7 @@ void main() {
 
   test('doesNotSend is the table rows minus sends, for every entry and column', () {
     for (final e in kBandRegistry) {
-      final cmp = slotComparisonFor(e);
+      final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
       for (final s in DeviceSlot.values) {
         final side = cmp.side(s);
         expect(side.doesNotSend, kTableRows.toSet().difference(_keys(side)),
@@ -267,11 +305,11 @@ void main() {
     test('every claim traces to an eligibility rule in an existing file', () {
       var claims = 0;
       for (final e in kBandRegistry) {
-        final cmp = slotComparisonFor(e);
+        final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
         for (final s in DeviceSlot.values) {
           for (final c in cmp.side(s).sends.keys) {
             claims++;
-            final t = capabilityTrace(e, c, slot: s);
+            final t = capabilityTrace(e, c, column: slotColumnFor(e.id), slot: s);
             final why = '${e.id} $s $c';
             expect(t, isNotNull, reason: why);
             expect(t!.rule.trim(), isNotEmpty, reason: why);
@@ -287,7 +325,7 @@ void main() {
         final eligible =
             columnFor(e.id) != null || e.id == 'gen4' || e.id == 'gen5';
         if (!eligible) {
-          expect(slotComparisonFor(e).everyDay.sends, isEmpty, reason: e.id);
+          expect(slotComparisonFor(e, column: slotColumnFor(e.id)).everyDay.sends, isEmpty, reason: e.id);
         }
       }
     });
@@ -304,7 +342,7 @@ void main() {
   test('every label and reason key the table can show has text in every locale', () {
     final keys = <String>{for (final c in kTableRows) kCapabilityLabelKey[c]!};
     for (final e in kBandRegistry) {
-      final cmp = slotComparisonFor(e);
+      final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
       for (final s in DeviceSlot.values) {
         for (final st in cmp.side(s).sends.values) {
           if (st.reasonKey != null) keys.add(st.reasonKey!);

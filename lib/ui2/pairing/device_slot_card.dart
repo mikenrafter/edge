@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../ble/adapters/_registry.dart';
 import '../../ble/slot_comparison.dart';
+import '../profile/wearable_numbers.dart' show slotColumnFor;
 import '../ui2.dart';
 import 'pair_text.dart';
 import 'pair_widgets.dart';
@@ -16,7 +17,7 @@ import 'slot_comparison_view.dart';
 /// band: a ring or a watch fills every day, a workout sensor workouts only.
 /// Null for a WHOOP (its own page), a Coros watch or a scale.
 DeviceSlot? pairedDeviceSlot(BandEntry e) =>
-    e.canBeMainDevice ? null : slotComparisonFor(e).slot;
+    e.canBeMainDevice ? null : slotComparisonFor(e, column: slotColumnFor(e.id)).slot;
 
 class DeviceSlotCard extends StatelessWidget {
   final BandEntry entry;
@@ -48,7 +49,7 @@ class DeviceSlotCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: S.x3),
-        SlotTable(comparison: slotComparisonFor(entry), dim: other),
+        SlotTable(comparison: slotComparisonFor(entry, column: slotColumnFor(entry.id)), dim: other),
         slot == DeviceSlot.everyDay
             ? PairNote(LucideIcons.flaskConical, l.pairWearableCardNote,
                 color: C.orange)

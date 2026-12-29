@@ -31,6 +31,20 @@ import '../screens/home_screen.dart' show unitsOf;
 import '../ui2.dart';
 import 'profile.dart';
 
+/// Give pairing only the facts it displays. The canonical column decides
+/// eligibility, including overrides to the usual best class.
+SlotColumn? slotColumnFor(String adapterId) {
+  final column = columnFor(adapterId);
+  if (column == null) return null;
+  return {
+    for (final entry in capabilities(column).entries)
+      entry.key: (
+        cls: entry.value,
+        provisional: column[entry.key]!.provisionalAt != null,
+      ),
+  };
+}
+
 /// The two presentation settings, read synchronously off [Prefs] and
 /// broadcast so an open screen redraws when Settings flips one.
 class WearableDisplay extends ChangeNotifier {

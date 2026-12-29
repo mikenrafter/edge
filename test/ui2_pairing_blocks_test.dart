@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/slot_comparison.dart';
+import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart' show slotColumnFor;
 import 'package:openstrap_edge/ui2/pairing/category_filter_pills.dart';
 import 'package:openstrap_edge/ui2/ui2.dart' show S;
 import 'package:openstrap_edge/ui2/pairing/pair_text.dart';
@@ -190,11 +191,11 @@ void main() {
   });
 
   group('slot rows (pure)', () {
-    final whoop = slotComparisonFor(kWhoopGen5);
-    final strap = slotComparisonFor(kBleHrs);
+    final whoop = slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id));
+    final strap = slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id));
 
     test('every comparison lists the whole table, in order, and never blood oxygen', () {
-      for (final c in [whoop, strap, slotComparisonFor(kOura), slotComparisonFor(kCoros)]) {
+      for (final c in [whoop, strap, slotComparisonFor(kOura, column: slotColumnFor(kOura.id)), slotComparisonFor(kCoros, column: slotColumnFor(kCoros.id))]) {
         expect([for (final r in slotRowsFor(c)) r.capability], [
           DeviceCapability.sleep,
           DeviceCapability.recovery,
@@ -255,7 +256,7 @@ void main() {
     ];
 
     testWidgets('every row is drawn, under the two column heads', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kWhoopGen5)));
+      await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
       expect(find.text('Every day'), findsOneWidget);
       expect(find.text('Workouts only'), findsOneWidget);
       expect(find.byKey(const ValueKey('slot-head-everyDay')), findsOneWidget);
@@ -272,7 +273,7 @@ void main() {
     });
 
     testWidgets('the header leaves room above the column icons', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kWhoopGen5)));
+      await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
       final top = t.getTopLeft(find.byType(SlotTable)).dy;
       final icon = t.getTopLeft(find.descendant(
               of: find.byKey(const ValueKey('slot-cell-everyDay')).first,
@@ -283,13 +284,13 @@ void main() {
     });
 
     testWidgets('blood oxygen is never a row', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kWhoopGen5)));
+      await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
       expect(find.byKey(const ValueKey('slot-row-bloodOxygen')), findsNothing);
       expect(find.text('Blood oxygen'), findsNothing);
     });
 
     testWidgets('the workout rows come last, after Steps', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kWhoopGen5)));
+      await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
       final steps = t.getTopLeft(find.text('Steps')).dy;
       expect(t.getTopLeft(find.text('Heart rate during workouts')).dy, greaterThan(steps));
       expect(t.getTopLeft(find.text('Beat-to-beat timing during workouts')).dy,
@@ -297,7 +298,7 @@ void main() {
     });
 
     testWidgets('a check in the column that sends, a cross in the one that does not', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kWhoopGen5)));
+      await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
       expect(_hasIcon(t, _mark('everyDay', DeviceCapability.sleep), LucideIcons.check), isTrue);
       expect(_hasIcon(t, _mark('workoutsOnly', DeviceCapability.sleep), LucideIcons.x), isTrue);
       expect(_hasIcon(t, _mark('workoutsOnly', DeviceCapability.sleep), LucideIcons.check), isFalse);
@@ -307,7 +308,7 @@ void main() {
     });
 
     testWidgets('a heart-rate strap crosses the whole-day column out', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kBleHrs)));
+      await pumpPair(t, table(slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id))));
       for (final c in kDayCapabilities) {
         expect(_hasIcon(t, _mark('everyDay', c), LucideIcons.x), isTrue, reason: c.name);
         expect(_hasIcon(t, _mark('workoutsOnly', c), LucideIcons.x), isTrue, reason: c.name);
@@ -318,19 +319,19 @@ void main() {
 
     testWidgets('no dash anywhere: a "no" is a cross', (t) async {
       for (final e in [kWhoopGen5, kBleHrs, kOura, kCoros]) {
-        await pumpPair(t, table(slotComparisonFor(e)));
+        await pumpPair(t, table(slotComparisonFor(e, column: slotColumnFor(e.id))));
         expect(find.byIcon(LucideIcons.minus), findsNothing, reason: e.id);
       }
     });
 
     testWidgets('marks name the capability, column and sends status to a screen reader', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kWhoopGen5)));
+      await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
       expect(t.getSemantics(_mark('everyDay', DeviceCapability.sleep)).label, 'Sleep, Every day: Sends');
       expect(t.getSemantics(_mark('workoutsOnly', DeviceCapability.sleep)).label, 'Sleep, Workouts only: Doesn’t send');
     });
 
     testWidgets('a conditional capability shows its caption under the label', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kWhoopGen5)));
+      await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
       expect(find.text('Every day: After a few nights'), findsOneWidget);
       // Read as a workout sensor, a WHOOP's beat timing is conditional too.
       expect(find.text('Workouts only: If this device sends it, not confirmed'), findsOneWidget);
@@ -345,12 +346,12 @@ void main() {
     });
 
     testWidgets('a strap says its beat timing is only if it sends it', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kBleHrs)));
+      await pumpPair(t, table(slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id))));
       expect(find.text('Workouts only: If this device sends it, not confirmed'), findsOneWidget);
     });
 
     testWidgets('a ring’s captions: its own sleep stages and the first 14 nights', (t) async {
-      await pumpPair(t, table(slotComparisonFor(kOura)));
+      await pumpPair(t, table(slotComparisonFor(kOura, column: slotColumnFor(kOura.id))));
       expect(find.text('Every day: From the ring’s own sleep stages'), findsOneWidget);
       expect(find.text('Every day: Estimated for the first 14 nights'), findsOneWidget);
     });
@@ -374,13 +375,13 @@ void main() {
       Color? colorOf(String s) => t
           .widget<Container>(find.byKey(ValueKey('slot-cell-$s')).first)
           .color;
-      await pumpPair(t, table(slotComparisonFor(kBleHrs), focus: DeviceSlot.workoutsOnly));
+      await pumpPair(t, table(slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id)), focus: DeviceSlot.workoutsOnly));
       expect(colorOf('workoutsOnly'), isNotNull);
       expect(colorOf('everyDay'), isNull);
-      await pumpPair(t, table(slotComparisonFor(kOura), focus: DeviceSlot.everyDay));
+      await pumpPair(t, table(slotComparisonFor(kOura, column: slotColumnFor(kOura.id)), focus: DeviceSlot.everyDay));
       expect(colorOf('everyDay'), isNotNull);
       expect(colorOf('workoutsOnly'), isNull);
-      await pumpPair(t, table(slotComparisonFor(kOura)));
+      await pumpPair(t, table(slotComparisonFor(kOura, column: slotColumnFor(kOura.id))));
       expect(colorOf('everyDay'), isNull);
       expect(colorOf('workoutsOnly'), isNull);
     });
@@ -392,10 +393,10 @@ void main() {
                   matching: find.byType(Opacity))
               .first)
           .opacity;
-      await pumpPair(t, table(slotComparisonFor(kBleHrs), dim: DeviceSlot.everyDay));
+      await pumpPair(t, table(slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id)), dim: DeviceSlot.everyDay));
       expect(opacityIn('everyDay'), 0.28);
       expect(opacityIn('workoutsOnly'), 1);
-      await pumpPair(t, table(slotComparisonFor(kOura), dim: DeviceSlot.workoutsOnly));
+      await pumpPair(t, table(slotComparisonFor(kOura, column: slotColumnFor(kOura.id)), dim: DeviceSlot.workoutsOnly));
       expect(opacityIn('workoutsOnly'), 0.28);
       expect(opacityIn('everyDay'), 1);
     });
@@ -412,7 +413,7 @@ void main() {
 
     testWidgets('German heads and rows render without overflow at 2x text', (t) async {
       for (final e in [kWhoopGen5, kBleHrs, kOura]) {
-        await pumpPair(t, table(slotComparisonFor(e), focus: DeviceSlot.everyDay, dim: DeviceSlot.workoutsOnly),
+        await pumpPair(t, table(slotComparisonFor(e, column: slotColumnFor(e.id)), focus: DeviceSlot.everyDay, dim: DeviceSlot.workoutsOnly),
             locale: const Locale('de'), textScale: 2, size: const Size(360, 900));
         expect(t.takeException(), isNull, reason: e.id);
         expect(find.text('Schlaf'), findsOneWidget);

@@ -4,8 +4,7 @@
 // come from the compute layer's eligibility rules, never from raw-signal
 // membership.
 import '../band/core/device_catalogue.dart' show kWorkoutArmedSensors;
-import '../compute/inputs/canonical.dart'
-    show Cell, MetricClass, capabilities, columnFor;
+import '../band/core/metric_class.dart';
 import 'adapters/_registry.dart';
 
 /// The two columns. A WHOOP fills [everyDay] as the main band; a ring or a
@@ -188,9 +187,9 @@ CapabilityStatus _when(String reasonKey) =>
 bool _nativeWhoop(BandEntry e) => kWhoopGen4.id == e.id || kWhoopGen5.id == e.id;
 
 /// The column [e] goes into, or null when it fits neither.
-DeviceSlot? _slotOf(BandEntry e) {
+DeviceSlot? _slotOf(BandEntry e, SlotColumn? column) {
   if (_nativeWhoop(e)) return DeviceSlot.everyDay;
-  if (e.category == DeviceCategory.wearable && columnFor(e.id) != null) {
+  if (e.category == DeviceCategory.wearable && column != null) {
     return DeviceSlot.everyDay;
   }
   if (kWorkoutArmedSensors.contains(e.id)) return DeviceSlot.workoutsOnly;
@@ -199,19 +198,19 @@ DeviceSlot? _slotOf(BandEntry e) {
 
 /// Every capability [e] gives in [slot], each with the rule behind it. The one
 /// place claims are made, so a claim cannot exist without its trace.
-Map<DeviceCapability, _Claim> _claims(BandEntry e, DeviceSlot slot,
+Map<DeviceCapability, _Claim> _claims(BandEntry e, DeviceSlot slot, SlotColumn? column,
     {bool modelKnown = true}) =>
     switch (slot) {
-      DeviceSlot.everyDay => _everyDayClaims(e, modelKnown: modelKnown),
+      DeviceSlot.everyDay => _everyDayClaims(e, column, modelKnown: modelKnown),
       DeviceSlot.workoutsOnly => _workoutClaims(e),
     };
 
-Map<DeviceCapability, _Claim> _everyDayClaims(BandEntry e,
+Map<DeviceCapability, _Claim> _everyDayClaims(BandEntry e, SlotColumn? column,
     {bool modelKnown = true}) {
   if (!_nativeWhoop(e)) {
     // The active wearable: its column's rows, behind its own switch. Coros has
     // no column (and wearableEnabled() is false for it): nothing.
-    return e.category == DeviceCategory.wearable ? _columnClaims(e) : {};
+    return e.category == DeviceCategory.wearable ? _columnClaims(e, column) : {};
   }
   // The native pipeline (onehz_pipeline.dart): sleep, rmssd, resting HR,
   // respiration, strain, readiness. Skin temperature needs a nightly mean,
@@ -267,18 +266,16 @@ Map<DeviceCapability, _Claim> _workoutClaims(BandEntry e) {
 }
 
 /// [e]'s rows of the metric x device table, or none without a column.
-Map<DeviceCapability, _Claim> _columnClaims(BandEntry e) {
+Map<DeviceCapability, _Claim> _columnClaims(BandEntry e, SlotColumn? col) {
   final out = <DeviceCapability, _Claim>{};
-  final col = columnFor(e.id);
   if (col == null) return out; // Coros, sensors, scales: no column, no claim.
-  final cls = capabilities(col);
   for (final m in kCapabilityRow.entries) {
-    var status = _statusOf(cls[m.value], col[m.value]);
+    var status = _statusOf(col[m.value]);
     if (status == null) continue;
     if (status.kind == CapabilityKind.native) {
       status = switch (m.key) {
         // Ours is the window; the stages are the device's own.
-        DeviceCapability.sleep when cls['sleep_stages'] == MetricClass.device =>
+        DeviceCapability.sleep when col['sleep_stages']?.cls == MetricClass.device =>
           _when(e.kind == DeviceKind.ring
               ? kReasonOwnStagesRing
               : kReasonOwnStages),
@@ -313,11 +310,11 @@ Map<DeviceCapability, _Claim> _columnClaims(BandEntry e) {
   return out;
 }
 
-CapabilityStatus? _statusOf(MetricClass? cls, Cell? cell) => switch (cls) {
+CapabilityStatus? _statusOf(SlotMetric? cell) => switch (cell?.cls) {
   null || MetricClass.unavailable => null,
   MetricClass.device => const CapabilityStatus(CapabilityKind.vendorReported),
   MetricClass.estimated => _when(kReasonEstimated),
-  MetricClass.ours => cell?.provisionalAt != null ? _when(kReasonEarly) : _native,
+  MetricClass.ours => cell!.provisional ? _when(kReasonEarly) : _native,
 };
 
 /// The rule behind [c] for [e] in [slot], or null when no eligibility rule
@@ -326,12 +323,14 @@ CapabilityTrace? capabilityTrace(
   BandEntry e,
   DeviceCapability c, {
   required DeviceSlot slot,
+  required SlotColumn? column,
   bool modelKnown = true,
-}) => _claims(e, slot, modelKnown: modelKnown)[c]?.trace;
+}) => _claims(e, slot, column, modelKnown: modelKnown)[c]?.trace;
 
-SlotSide _side(BandEntry e, DeviceSlot slot, {bool modelKnown = true}) {
+SlotSide _side(BandEntry e, DeviceSlot slot, SlotColumn? column,
+    {bool modelKnown = true}) {
   final sends = {
-    for (final m in _claims(e, slot, modelKnown: modelKnown).entries) m.key: m.value.status,
+    for (final m in _claims(e, slot, column, modelKnown: modelKnown).entries) m.key: m.value.status,
   };
   return SlotSide(
     sends: sends,
@@ -339,8 +338,11 @@ SlotSide _side(BandEntry e, DeviceSlot slot, {bool modelKnown = true}) {
   );
 }
 
-SlotComparison slotComparisonFor(BandEntry e, {bool modelKnown = true}) => SlotComparison(
-  everyDay: _side(e, DeviceSlot.everyDay, modelKnown: modelKnown),
-  workoutsOnly: _side(e, DeviceSlot.workoutsOnly, modelKnown: modelKnown),
-  slot: _slotOf(e),
+SlotComparison slotComparisonFor(BandEntry e, {
+  required SlotColumn? column,
+  bool modelKnown = true,
+}) => SlotComparison(
+  everyDay: _side(e, DeviceSlot.everyDay, column, modelKnown: modelKnown),
+  workoutsOnly: _side(e, DeviceSlot.workoutsOnly, column, modelKnown: modelKnown),
+  slot: _slotOf(e, column),
 );

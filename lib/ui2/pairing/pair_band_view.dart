@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../ble/adapters/_registry.dart';
 import '../../ble/slot_comparison.dart';
 import '../../l10n/display_text.dart';
+import '../profile/wearable_numbers.dart' show slotColumnFor;
 import '../ui2.dart';
 import 'category_filter_pills.dart';
 import 'pair_help.dart';
@@ -159,7 +160,7 @@ class _BandRow extends StatelessWidget {
   Widget build(BuildContext c) {
     final p = P.of(c);
     final l = pairL10n(c);
-    final slot = slotComparisonFor(entry).slot;
+    final slot = slotComparisonFor(entry, column: slotColumnFor(entry.id)).slot;
     return Surface(
       key: ValueKey('band-row-${entry.id}'),
       onTap: onTap,

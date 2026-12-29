@@ -54,7 +54,7 @@
     "lib/ble/scale_presence.dart": ["dart:async", "lib/ble/adapters/_registry.dart", "lib/ble/ble_state.dart", "lib/ble/session_link.dart", "lib/data/db.dart", "package:flutter/foundation.dart", "package:flutter_blue_plus/flutter_blue_plus.dart"],
     "lib/ble/sensor_firmware.dart": ["package:flutter/foundation.dart"],
     "lib/ble/session_link.dart": ["dart:async", "lib/ble/adapters/_registry.dart", "lib/ble/adapters/adapter.dart", "lib/ble/adapters/gatt_link.dart", "lib/ble/adapters/host.dart", "lib/ble/adapters/miscale.dart", "lib/ble/adapters/thermometer.dart", "lib/ble/ble_state.dart", "lib/data/db.dart", "lib/data/models.dart", "lib/sync/reset_gate.dart", "package:flutter/foundation.dart", "package:flutter_blue_plus/flutter_blue_plus.dart"],
-    "lib/ble/slot_comparison.dart": ["lib/ble/adapters/_registry.dart", "lib/compute/inputs/canonical.dart"],
+    "lib/ble/slot_comparison.dart": ["lib/ble/adapters/_registry.dart"],
     "lib/ble/transport.dart": ["lib/ble/ble_engine.dart"],
     "lib/ble/ultrahuman_link.dart": ["dart:async", "dart:io", "lib/ble/adapters/_registry.dart", "lib/ble/adapters/adapter.dart", "lib/ble/adapters/gatt_link.dart", "lib/ble/adapters/host.dart", "lib/ble/adapters/ultrahuman.dart", "lib/ble/ble_state.dart", "lib/data/db.dart", "lib/data/models.dart", "lib/sync/reset_gate.dart", "package:flutter/foundation.dart", "package:flutter_blue_plus/flutter_blue_plus.dart", "package:openstrap_protocol/openstrap_protocol.dart"],
     "lib/cloud/backend_client.dart": ["dart:convert", "package:http/http.dart"],

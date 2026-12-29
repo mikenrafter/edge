@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/slot_comparison.dart';
+import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart' show slotColumnFor;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/ui2/onboarding/pairing.dart';
 import 'package:openstrap_edge/ui2/pairing/pair_help.dart';
@@ -154,7 +155,7 @@ void main() {
 
   testWidgets('WHOOP unconfirmed beat timing caption names only Workouts only', (t) async {
     await pumpPair(t, Scaffold(body: SingleChildScrollView(
-        child: SlotTable(comparison: slotComparisonFor(kWhoopGen5)))),
+        child: SlotTable(comparison: slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))))),
         size: const Size(412, 2000));
     final row = find.byKey(const ValueKey('slot-row-workoutBeatToBeat'));
     expect(find.descendant(of: row, matching: find.text(
@@ -181,7 +182,7 @@ void main() {
 
   testWidgets('each table mark announces its capability, column and status', (t) async {
     await pumpPair(t, Scaffold(body: SingleChildScrollView(
-        child: SlotTable(comparison: slotComparisonFor(kWhoopGen5)))),
+        child: SlotTable(comparison: slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))))),
         size: const Size(412, 2000));
     for (final (key, label) in [
       ('slot-everyDay-sleep', 'Sleep, Every day: Sends'),
@@ -258,7 +259,7 @@ void main() {
       String reason(String key) => capabilityReason(l,
           CapabilityStatus(CapabilityKind.conditional, reasonKey: key))!;
       await pumpPair(t, Scaffold(body: SingleChildScrollView(
-          child: SlotTable(comparison: slotComparisonFor(kPebble)))),
+          child: SlotTable(comparison: slotComparisonFor(kPebble, column: slotColumnFor(kPebble.id))))),
           locale: locale, textScale: 2, size: const Size(360, 900));
       for (final (cap, key) in [
         (DeviceCapability.recovery, kReasonPebble2OnlyEstimated),
@@ -284,7 +285,7 @@ void main() {
     for (final locale in AppLocalizations.supportedLocales) {
       final l = lookupAppLocalizations(locale);
       for (final e in kBandRegistry) {
-        final cmp = slotComparisonFor(e);
+        final cmp = slotComparisonFor(e, column: slotColumnFor(e.id));
         for (final side in [cmp.everyDay, cmp.workoutsOnly]) {
           for (final MapEntry(key: cap, value: st) in side.sends.entries) {
             if (st.kind != CapabilityKind.conditional) continue;

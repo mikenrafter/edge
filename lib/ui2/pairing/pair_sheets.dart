@@ -11,6 +11,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../ble/adapters/_registry.dart';
 import '../../ble/slot_comparison.dart';
 import '../../l10n/display_text.dart';
+import '../profile/wearable_numbers.dart' show slotColumnFor;
 import '../ui2.dart';
 import 'pair_choice_sheet.dart';
 import 'pair_text.dart';
@@ -47,7 +48,7 @@ Future<BandSheetChoice?> showBandFoundSheet(
 }) async {
   final l = pairL10n(c);
   final label = modelKnown ? uiText(c, band.label) : 'WHOOP';
-  final cmp = slotComparisonFor(band, modelKnown: modelKnown);
+  final cmp = slotComparisonFor(band, column: slotColumnFor(band.id), modelKnown: modelKnown);
   final icon = deviceKindIcon(band.kind);
   final name = deviceName ?? label;
   if (!band.canBeMainDevice) {
@@ -167,7 +168,7 @@ Future<bool> showStrapSheet(BuildContext c,
     {required BandEntry sensor, String? deviceName}) async {
   final l = pairL10n(c);
   final label = uiText(c, sensor.label);
-  final cmp = slotComparisonFor(sensor);
+  final cmp = slotComparisonFor(sensor, column: slotColumnFor(sensor.id));
   final choice = await showPairChoiceSheet(
     c,
     PairChoiceSheet(

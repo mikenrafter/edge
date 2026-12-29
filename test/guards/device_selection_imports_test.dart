@@ -34,17 +34,42 @@ final _selection = RegExp(
 
 String _compact(AstNode node) => node.toSource().replaceAll(RegExp(r'\s+'), '');
 
-// Follow actual directives, including conditional branches. An export can
-// forward the policy without naming it. For a wrapper, follow imports only
-// when its body uses selection. Other compute dependencies are out of scope.
+// An export can forward policy without naming it. A helper that returns a
+// selection call also forwards it. A derive pass that merely consults its own
+// active wearable is not itself a selection API.
+class _Forwarding extends RecursiveAstVisitor<void> {
+  bool found = false;
+  void inspect(Expression? expr) {
+    if (expr == null) return;
+    final expression = expr.unParenthesized;
+    if (expression is AwaitExpression) {
+      inspect(expression.expression);
+    } else if (expression is MethodInvocation) {
+      found |= _selection.hasMatch(expression.methodName.name);
+    } else if (expression is Identifier || expression is PropertyAccess) {
+      found |= _selection.hasMatch(expression.toSource());
+    }
+  }
+
+  @override
+  void visitExpressionFunctionBody(ExpressionFunctionBody node) {
+    inspect(node.expression);
+    super.visitExpressionFunctionBody(node);
+  }
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    inspect(node.expression);
+    super.visitReturnStatement(node);
+  }
+}
+
 Set<String> _violations(Map<String, String> files) {
   final next = <String, Set<String>>{};
-  final direct = <String>{};
   for (final MapEntry(key: path, value: text) in files.entries) {
     final unit = parseString(content: text).unit;
-    final uses = unit.declarations.any(
-      (n) => _selection.hasMatch(n.toSource()),
-    );
+    final forward = _Forwarding();
+    unit.accept(forward);
     final targets = next[path] = {};
     for (final d in unit.directives.whereType<NamespaceDirective>()) {
       for (final uri in [d.uri, ...d.configurations.map((c) => c.uri)]) {
@@ -53,14 +78,11 @@ Set<String> _violations(Map<String, String> files) {
             target == _canonical &&
             d is ImportDirective &&
             d.combinators.singleOrNull?.toSource() ==
-                'show withoutWearableEstimates')
+                'show withoutWearableEstimates') {
           continue;
-        if (target == _canonical &&
-            (path.startsWith('lib/ble/') || path.startsWith('lib/data/'))) {
-          direct.add(path);
         }
         if (d is ExportDirective ||
-            uses ||
+            forward.found ||
             path.startsWith('lib/ble/') ||
             path.startsWith('lib/data/')) {
           targets.add(target);
@@ -77,7 +99,6 @@ Set<String> _violations(Map<String, String> files) {
     if (reach.length == size) break;
   }
   return {
-    ...direct,
     for (final path in reach)
       if (path.startsWith('lib/ble/') || path.startsWith('lib/data/')) path,
   };
@@ -100,6 +121,7 @@ void main() {
       for (final route in [
         "export '../compute/inputs/canonical.dart';",
         "import 'package:openstrap_edge/compute/inputs/canonical.dart' as c; dynamic read()=>c.pairedRowOf('a');",
+        "import '../compute/inputs/canonical.dart' as c; Future<bool> flag() async { return await c.deviceFlagOn('a'); }",
         "export 'safe.dart' if (dart.library.io) '../compute/inputs/canonical.dart';",
       ]) {
         expect(
@@ -112,6 +134,14 @@ void main() {
         contains(path),
       );
     }
+    expect(
+      _violations({
+        _repo: "import '../compute/derivation_engine.dart';",
+        'lib/compute/derivation_engine.dart':
+            "import 'inputs/canonical.dart'; Future<void> run() async { final w = await activeWearable(); print(w); }",
+      }),
+      isEmpty,
+    );
     final sources = {
       for (final f in Directory(
         'lib',
@@ -133,8 +163,9 @@ void main() {
     for (final file in [..._links.map((l) => '${l}_link'), 'slot_comparison']) {
       final path = 'lib/ble/$file.dart';
       expect(edges[path], isNot(contains(_canonical)), reason: path);
-      if (file != 'slot_comparison')
+      if (file != 'slot_comparison') {
         expect(sources[path], contains('LocalDb.pairedRowOf('), reason: path);
+      }
     }
     final repo = parseString(content: sources[_repo]!).unit;
     expect(_compact(repo), contains('LocalDb.deviceFlagOn(n.deviceId)'));

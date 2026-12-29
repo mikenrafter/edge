@@ -20,6 +20,7 @@ import '../../band/core/device_catalogue.dart'
         categoryOf,
         declaredSignals,
         kDeviceRmssdFamilies;
+import '../../band/core/metric_class.dart' show MetricClass;
 import '../../band/core/signals.dart' show InputSignal;
 import '../../data/day_label.dart';
 import '../../data/db.dart';
@@ -38,6 +39,7 @@ import 'ultrahuman_inputs.dart';
 import 'validation_bands.dart';
 
 export '../../band/core/device_catalogue.dart' show kWorkoutArmedSensors;
+export '../../band/core/metric_class.dart' show MetricClass, SlotColumn;
 
 /// The method tag of our readiness on a wearable's day: the composite over
 /// resting HR and skin temperature only (no beats, so no HRV), with the
@@ -69,11 +71,6 @@ bool deviceHrvNight(Map bundle) =>
     ((bundle['clinical'] as Map?)?['readiness_composite'] as Map?)?[
         'hrv_source'] ==
     kDeviceRmssdHrvSource;
-
-/// What a served number is. Ours collapses A and B (the method says which
-/// resolution it came from); device is the wearable's own value, labelled;
-/// estimated only where the device gives nothing; unavailable says why.
-enum MetricClass { ours, device, estimated, unavailable }
 
 /// Why a row is unavailable, as a stable code the UI words (in every locale)
 /// with the wearable's name; one code per distinct cause, not per device.

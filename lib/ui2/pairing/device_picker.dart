@@ -54,6 +54,7 @@ import '../../data/db.dart' show LocalDb;
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
 import '../onboarding/pairing.dart' show PairingScreen;
+import '../profile/wearable_numbers.dart' show slotColumnFor;
 import '../ui2.dart';
 import 'add_device_flow.dart';
 import 'pair_band_view.dart';
@@ -933,7 +934,7 @@ String _foundTitle(BuildContext c, BandCandidate f) =>
 /// the device fits neither column.
 
 Widget? _slotChip(BuildContext c, BandEntry e) {
-  final slot = slotComparisonFor(e).slot;
+  final slot = slotComparisonFor(e, column: slotColumnFor(e.id)).slot;
   if (slot == null) return null;
   return Align(
     key: ValueKey('row-slot-${e.id}'),
