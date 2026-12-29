@@ -86,6 +86,7 @@ part 'db_input_revisions.dart';
 part 'db_session_ceiling_revisions.dart';
 part 'db_schema_decoded.dart';
 part 'db_schema_raw.dart';
+part 'db_schema_devices.dart';
 
 /// The two backfills can create a sibling but cannot override a lock.
 /// Readiness calibration also updates its trend without taking ownership
@@ -3083,139 +3084,13 @@ class LocalDb {
   // REFERENCES clause would be inert. The reading→packet cascade is manual,
   // inside one transaction ([deleteEcgReading]) — the same discipline
   // decoded_onehz/decoded_rr use.
-  static Future<void> _createEcgTables(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS ecg_reading (
-        id                    TEXT PRIMARY KEY,
-        device_id             TEXT NOT NULL,
-        source                TEXT NOT NULL,
-        wrist                 TEXT NOT NULL,
-        start_ts              INTEGER NOT NULL,
-        end_ts                INTEGER NOT NULL,
-        strap_terminal_ts     INTEGER,
-        strap_terminal_subsec INTEGER,
-        result_code           INTEGER NOT NULL,
-        category              TEXT NOT NULL,
-        avg_hr                INTEGER,
-        quality               INTEGER,
-        unreadable_mask       INTEGER NOT NULL DEFAULT 0,
-        interruptions         INTEGER NOT NULL DEFAULT 0,
-        sample_rate_hz        INTEGER NOT NULL DEFAULT 100,
-        sample_unit           TEXT NOT NULL DEFAULT 'filtered_input_referred_uv',
-        sample_count          INTEGER NOT NULL,
-        min_uv                INTEGER,
-        max_uv                INTEGER,
-        rms_uv                REAL,
-        missing_segments      INTEGER NOT NULL DEFAULT 0,
-        status                TEXT NOT NULL,
-        notes                 TEXT,
-        created_at            INTEGER NOT NULL
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_ecg_reading_start '
-      'ON ecg_reading(start_ts DESC)',
-    );
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS ecg_reading_packet (
-        reading_id     TEXT NOT NULL,
-        ordinal        INTEGER NOT NULL,
-        sequence       INTEGER NOT NULL,
-        strap_seconds  INTEGER,
-        strap_subsec   INTEGER,
-        sample_count   INTEGER NOT NULL,
-        samples        BLOB NOT NULL,
-        inner_hex      TEXT NOT NULL,
-        is_placeholder INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (reading_id, ordinal)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS ecg_raw_packet (
-        hex           TEXT PRIMARY KEY,
-        device_id     TEXT NOT NULL,
-        sequence      INTEGER,
-        strap_seconds INTEGER,
-        strap_subsec  INTEGER,
-        captured_at   INTEGER NOT NULL,
-        reading_id    TEXT
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_ecg_raw_packet_strap '
-      'ON ecg_raw_packet(strap_seconds)',
-    );
-  }
+  static Future<void> _createEcgTables(Database db) =>
+      _ldbCreateEcgTables(db);
 
   /// Step calibration: one profile per (device_family, wearing), and the
   /// per-day observations it is fitted from.
-  static Future<void> _createStepCalibration(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS step_calibration (
-        device_family TEXT NOT NULL,
-        wearing       INTEGER NOT NULL,
-        factor        REAL NOT NULL,
-        n_days        INTEGER NOT NULL,
-        version       INTEGER NOT NULL,
-        updated_ts    INTEGER NOT NULL,
-        PRIMARY KEY (device_family, wearing)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS step_calibration_day (
-        day           TEXT NOT NULL,
-        device_family TEXT NOT NULL,
-        wearing       INTEGER NOT NULL,
-        reference_steps INTEGER,
-        counter_ticks   INTEGER,
-        PRIMARY KEY (day, device_family, wearing)
-      )
-    ''');
-    // Live 100 Hz pedometer calibration — a DIFFERENT model from
-    // `step_calibration*` above and deliberately in its own tables.
-    //
-    // That pair calibrates the gen5 ON-CHIP counter: a multiplicative factor on
-    // raw ticks, per (device family, wearing). These calibrate the LIVE 100 Hz
-    // pedometer `pedometer()` feeds: a scale per ACTIVITY family (slow / brisk
-    // / jog against the wearer's own count, everyday against the phone), with
-    // its own version namespace. Sharing a table would let one model overwrite
-    // the other's stored value — the same reasoning that keeps
-    // `kLiveStepGainVersion` away from `kStepCalibrationVersion`.
-    //
-    // `live_step_calibration_run` keeps the individual runs, not just the fit,
-    // because re-calibrating is meant to REFINE: the estimator is a ratio of
-    // sums, so a stored history is what lets a second walk outweigh the first
-    // by the steps it carried. Same shape as `step_calibration_day`.
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS live_step_calibration (
-        category   TEXT NOT NULL,
-        gain       REAL NOT NULL,
-        n_runs     INTEGER NOT NULL,
-        version    INTEGER NOT NULL,
-        updated_ts INTEGER NOT NULL,
-        PRIMARY KEY (category)
-      )
-    ''');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS live_step_calibration_run (
-        category       TEXT NOT NULL,
-        run_ts         INTEGER NOT NULL,
-        reference      TEXT NOT NULL,
-        expected_steps INTEGER NOT NULL,
-        raw_steps      INTEGER NOT NULL,
-        cadence_spm    REAL NOT NULL,
-        -- Nullable on purpose: a routine whose caller never measured these
-        -- stores NULL rather than a fabricated 0.0, which would be
-        -- indistinguishable from a real still reading.
-        p2p_g          REAL,
-        confidence     REAL,
-        -- `kLiveStepCounterVersion` that produced raw_steps. NULL = a row
-        -- banked before runs were tagged, i.e. the original counter.
-        counter_version INTEGER,
-        PRIMARY KEY (category, run_ts)
-      )
-    ''');
-  }
+  static Future<void> _createStepCalibration(Database db) =>
+      _ldbCreateStepCalibration(db);
 
   /// Tag column for calibration runs, and drop the runs and profiles the
   /// current step counter did not produce.
@@ -3228,26 +3103,8 @@ class LocalDb {
   /// Cleared rather than kept-and-ignored because a stale run is not evidence
   /// for anything this build computes, and leaving it would make the
   /// calibration screen count routines that no longer contribute to the fit.
-  static Future<void> _ensureLiveStepCalibrationCounterVersion(
-    Database db,
-  ) async {
-    await _addColumnIfMissing(
-      db,
-      'live_step_calibration_run',
-      'counter_version',
-      'INTEGER',
-    );
-    await db.delete(
-      'live_step_calibration_run',
-      where: 'counter_version IS NULL OR counter_version != ?',
-      whereArgs: [kLiveStepCounterVersion],
-    );
-    await db.delete(
-      'live_step_calibration',
-      where: 'version IS NULL OR version != ?',
-      whereArgs: [kLiveStepGainVersion],
-    );
-  }
+  static Future<void> _ensureLiveStepCalibrationCounterVersion(Database db) =>
+      _ldbEnsureLiveStepCalibrationCounterVersion(db);
 
   /// Idempotent by key. NULL reference_steps = the phone did not cover the day.
   static Future<void> putStepCalibrationDay({
@@ -3776,26 +3633,8 @@ class LocalDb {
   /// `stages4` words. `night_onset_ts` chains an epoch onto the night of the
   /// same device's epoch that ended at most [_kVendorNightChainSec] before it.
   /// Read only by the `vendor_staged` sleep rung, after its plausibility gate.
-  static Future<void> _createVendorSleepEpoch(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS vendor_sleep_epoch (
-        device_id TEXT NOT NULL,
-        night_onset_ts INTEGER NOT NULL,
-        start_ts INTEGER NOT NULL,
-        end_ts INTEGER NOT NULL,
-        stage TEXT NOT NULL,
-        source TEXT NOT NULL,
-        decoded_at INTEGER NOT NULL,
-        PRIMARY KEY (device_id, start_ts)
-      )
-    ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_vendor_sleep_epoch_night '
-        'ON vendor_sleep_epoch(night_onset_ts)');
-    // The overlap and chain lookups in [_putVendorSleepEpochs] range on
-    // end_ts: through the PK the newest night would walk every older row.
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_vendor_sleep_epoch_end '
-        'ON vendor_sleep_epoch(device_id, end_ts)');
-  }
+  static Future<void> _createVendorSleepEpoch(Database db) =>
+      _ldbCreateVendorSleepEpoch(db);
 
   static const int _kVendorNightChainSec = 30 * 60;
 
@@ -4074,22 +3913,8 @@ class LocalDb {
   /// reading with one of ours, no "your blood pressure" without the cuff's name
   /// attached. see health/health_measurement_import.dart, which states the same
   /// guard on the write side; it is in both places on purpose.
-  static Future<void> _createImportedMeasurement(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS imported_measurement (
-        uuid TEXT PRIMARY KEY,
-        ts INTEGER NOT NULL,
-        kind TEXT NOT NULL,
-        value REAL NOT NULL,
-        unit TEXT NOT NULL,
-        source TEXT NOT NULL
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_imported_measurement_kind '
-      'ON imported_measurement(kind, ts)',
-    );
-  }
+  static Future<void> _createImportedMeasurement(Database db) =>
+      _ldbCreateImportedMeasurement(db);
 
   /// Upsert imported readings. Idempotent on the source store's uuid.
   static Future<int> putImportedMeasurements(
@@ -4210,21 +4035,8 @@ class LocalDb {
   /// ponytail: no `UPSERT`. `INSERT … ON CONFLICT DO UPDATE` needs SQLite 3.24
   /// and minSdk 26 ships 3.18 (the same floor the `observation` index reasons
   /// about), so [upsertDevice] is INSERT OR IGNORE + UPDATE.
-  static Future<void> _createDevice(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS device (
-        id          TEXT PRIMARY KEY,
-        adapter_id  TEXT,
-        remote_id   TEXT,
-        label       TEXT,
-        tier        TEXT,
-        first_seen  INTEGER NOT NULL,
-        last_seen   INTEGER NOT NULL,
-        role        TEXT NOT NULL DEFAULT 'paired',
-        wearing     INTEGER NOT NULL DEFAULT 1
-      )
-    ''');
-  }
+  static Future<void> _createDevice(Database db) =>
+      _ldbCreateDevice(db);
 
   /// Record that [id] exists and was seen now. Every field except [id] is
   /// COALESCED, so a caller that only knows the remote id cannot blank out a
@@ -4409,30 +4221,8 @@ class LocalDb {
   /// ponytail: scalars only (`value REAL` + `unit TEXT`). A vendor hypnogram
   /// or a vendor GPS track is not a scalar and has no consumer — give it a
   /// table of its own when something is actually going to read it.
-  static Future<void> _createObservation(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS observation (
-        device_id    TEXT NOT NULL DEFAULT '',
-        ts_ms        INTEGER NOT NULL,
-        date         TEXT NOT NULL,
-        source_kind  TEXT NOT NULL,
-        vendor_key   TEXT,
-        key          TEXT,
-        value        REAL,
-        unit         TEXT,
-        attribution  TEXT NOT NULL,
-        CHECK (vendor_key IS NOT NULL OR key IS NOT NULL)
-      )
-    ''');
-    await db.execute(
-      'CREATE UNIQUE INDEX IF NOT EXISTS idx_observation_identity '
-      'ON observation(device_id, ts_ms, source_kind, COALESCE(vendor_key, key))',
-    );
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_observation_date '
-      'ON observation(date, source_kind)',
-    );
-  }
+  static Future<void> _createObservation(Database db) =>
+      _ldbCreateObservation(db);
 
   /// Upsert observations. Idempotent on `(device_id, ts_ms, source_kind, name)`
   /// so re-running an import re-states rather than duplicates.
@@ -4583,24 +4373,8 @@ class LocalDb {
   /// keep apart. What it buys is the existing map: no second route table, no
   /// second reader, no second renderer. [deleteImportedWorkout] cascades, since
   /// [deleteSession] never sees these ids.
-  static Future<void> _createImportedWorkout(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS imported_workout (
-        uuid TEXT PRIMARY KEY,
-        start_ts INTEGER NOT NULL,
-        end_ts INTEGER NOT NULL,
-        kind TEXT NOT NULL,
-        energy_kcal REAL,
-        distance_m REAL,
-        steps INTEGER,
-        source TEXT NOT NULL
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_imported_workout_start '
-      'ON imported_workout(start_ts)',
-    );
-  }
+  static Future<void> _createImportedWorkout(Database db) =>
+      _ldbCreateImportedWorkout(db);
 
   /// Upsert imported workouts. Idempotent on the health store's uuid.
   static Future<int> putImportedWorkouts(
@@ -4746,22 +4520,8 @@ class LocalDb {
   /// One row per (second, sensor). A sensor notifies about once per second; two
   /// notifications inside the same second REPLACE, which loses a beat count but
   /// never invents one.
-  static Future<void> _createExternalHr(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS external_hr (
-        ts INTEGER NOT NULL,
-        source TEXT NOT NULL,
-        hr INTEGER NOT NULL,
-        rr_ms TEXT,
-        session_id TEXT,
-        PRIMARY KEY (ts, source)
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_external_hr_session '
-      'ON external_hr(session_id)',
-    );
-  }
+  static Future<void> _createExternalHr(Database db) =>
+      _ldbCreateExternalHr(db);
 
   /// Append one notification's worth of external-sensor HR. Batched by the
   /// caller: a sensor notifies ~1 Hz and a one-insert-per-beat transaction on
@@ -4813,22 +4573,8 @@ class LocalDb {
   // and the derivation's minute test (`s + 60 > start && s < end`) still
   // excludes the minute containing the row, so such a row under-excludes but
   // never crashes or double-adds its steps.
-  static Future<void> _createLiveCoverage(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS live_coverage (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        start_ts INTEGER NOT NULL,
-        end_ts INTEGER NOT NULL,
-        steps INTEGER NOT NULL,
-        day TEXT NOT NULL,
-        source TEXT NOT NULL DEFAULT '$kStepSourceBand',
-        device_id TEXT NOT NULL DEFAULT '$kPrimaryDeviceId'
-      )
-    ''');
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_live_coverage_day ON live_coverage(day)',
-    );
-  }
+  static Future<void> _createLiveCoverage(Database db) =>
+      _ldbCreateLiveCoverage(db, kStepSourceBand, kPrimaryDeviceId);
 
   /// device_coverage — WHEN a device was physically emitting a signal. NEVER a
   /// conclusion, never a value, never physiology: five integers saying "this
@@ -4852,31 +4598,8 @@ class LocalDb {
   /// INTERVALS FROM ONE DEVICE MAY OVERLAP. The key is only `start_ts`, and
   /// `mergeFrom` can import a foreign export's intervals over local ones. Every
   /// reader must union same-device intervals rather than assume disjointness.
-  static Future<void> _createDeviceCoverage(DatabaseExecutor db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS device_coverage (
-        device_id TEXT NOT NULL,
-        signal    TEXT NOT NULL,
-        start_ts  INTEGER NOT NULL,
-        end_ts    INTEGER NOT NULL,
-        PRIMARY KEY (device_id, signal, start_ts)
-      )
-    ''');
-    // The resolver's only query shape: every device's coverage for ONE signal
-    // over ONE window. `signal` leads because it is always an equality, then
-    // start_ts for the range scan.
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_coverage_window '
-      'ON device_coverage(signal, start_ts, end_ts)',
-    );
-    // The ingest writer's query: the OPEN interval for one (device, signal),
-    // which is the one with the highest start_ts. Without this, extending an
-    // interval on every commit is a scan of the whole table.
-    await db.execute(
-      'CREATE INDEX IF NOT EXISTS idx_coverage_device '
-      'ON device_coverage(device_id, signal, start_ts DESC)',
-    );
-  }
+  static Future<void> _createDeviceCoverage(DatabaseExecutor db) =>
+      _ldbCreateDeviceCoverage(db);
 
   /// signal_priority — the user's explicit per-signal device order.
   ///
@@ -4893,17 +4616,8 @@ class LocalDb {
   ///
   /// `signal` is an `InputSignal.name`, same as `device_coverage.signal`.
   /// Priority for a METRIC has no meaning: readiness has four inputs.
-  static Future<void> _createSignalPriority(DatabaseExecutor db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS signal_priority (
-        signal    TEXT NOT NULL,
-        device_id TEXT NOT NULL,
-        rank      INTEGER NOT NULL,
-        user_set  INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (signal, device_id)
-      )
-    ''');
-  }
+  static Future<void> _createSignalPriority(DatabaseExecutor db) =>
+      _ldbCreateSignalPriority(db);
 
   /// v51 step 6: coverage intervals for the substrate rows that survive.
   ///
@@ -5183,14 +4897,8 @@ class LocalDb {
   ///
   /// Uses the shared guarded helper — an unguarded ALTER TABLE on an
   /// already-migrated db bricks the upgrade (that has bitten this file twice).
-  static Future<void> _ensureLiveCoverageSource(Database db) async {
-    await _addColumnIfMissing(
-      db,
-      'live_coverage',
-      'source',
-      "TEXT NOT NULL DEFAULT '$kStepSourceBand'",
-    );
-  }
+  static Future<void> _ensureLiveCoverageSource(Database db) =>
+      _ldbEnsureLiveCoverageSource(db, kStepSourceBand);
 
   /// Ensure `live_coverage.device_id` exists (v49).
   ///
@@ -5201,14 +4909,8 @@ class LocalDb {
   /// gained `CoverageSpan.deviceId`, and could never fire because this column
   /// did not exist. Existing rows take the DEFAULT — the primary band — which
   /// is exactly what they have always meant, so no day's total moves.
-  static Future<void> _ensureLiveCoverageDeviceId(Database db) async {
-    await _addColumnIfMissing(
-      db,
-      'live_coverage',
-      'device_id',
-      "TEXT NOT NULL DEFAULT '$kPrimaryDeviceId'",
-    );
-  }
+  static Future<void> _ensureLiveCoverageDeviceId(Database db) =>
+      _ldbEnsureLiveCoverageDeviceId(db, kPrimaryDeviceId);
 
   /// Step-count provenance for a `live_coverage` row.
   ///
