@@ -44,7 +44,7 @@ Future<String> exportSettingsCopy({
   final dest = p.join(into.path, 'openstrap_settings_$stamp.db');
   try {
     await (await openDatabase(dest, singleInstance: false)).close();
-    await writeBackupPrefs(dest);
+    await writeBackupPrefs(dest, snapshotMs: stamp);
   } catch (_) {
     try {
       await deleteDatabase(dest);

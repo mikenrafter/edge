@@ -83,7 +83,7 @@ const devLogTable = StoredTable(
 
 const kFeatureStores = [
   FeatureStore('store', tables: [buildLineTable, devLogTable], files: storedFolders),
-  FeatureStore('gestures', settings: [doubleTapSetting, legacyDoubleTap]),
+  FeatureStore(gestureFeature, settings: gestureSettings),
 ];
 
 final storedTables = List<StoredTable>.unmodifiable(
@@ -92,13 +92,44 @@ final storedTables = List<StoredTable>.unmodifiable(
 final privateTables = Set<String>.unmodifiable(
     storedTables.where((t) => t.privateWords).map((t) => t.name));
 
-Set<String> excludedFromCopy({required bool backup}) => {
-  for (final t in storedTables)
-    if (backup
-        ? {StoredKind.running, StoredKind.claim, StoredKind.rebuilt}.contains(t.kind)
-        : t.privateWords)
-      t.name,
+// Older files may contain state whose owner is not installed in this build.
+// These names only deny transfer. They never introduce a creator or a reader.
+const _localState = {
+  'archived_day', 'health_export_redo', 'device_task', 'day_edit',
+  'day_shown', 'outcome_reader', 'unreadable_row', 'band_fact',
+  'feature_claim', 'sleep_streak_point',
 };
+
+const backupOnlyTables = {'backup_prefs', 'backup_secrets', 'backup_snapshot'};
+
+Set<String> excludedFromCopy({
+  required bool backup,
+  Iterable<StoredTable>? descriptions,
+}) => {
+  ..._localState,
+  ...backupOnlyTables,
+  for (final t in descriptions ?? storedTables)
+    if (!t.kind.travels || (!backup && t.privateWords)) t.name,
+};
+
+/// The marker describes the file format. Only the destination may write it.
+final class BackupTables {
+  BackupTables(Iterable<FeatureStore> stores)
+      : entries = {
+          for (final store in stores)
+            for (final table in store.tables)
+              table.name: (feature: store.feature, table: table),
+        };
+
+  final Map<String, ({String feature, StoredTable table})> entries;
+
+  Iterable<String> get mergeNames => entries.keys.where((name) =>
+      name != buildLineTable.name && !_localState.contains(name) &&
+      entries[name]!.table.kind.travels);
+
+  Set<String> excluded({required bool backup}) => excludedFromCopy(
+      backup: backup, descriptions: entries.values.map((e) => e.table));
+}
 
 /// Called by the inventory check with the fixed pre-feature list. Missing
 /// optional tables are fine. Duplicate owners and unaccounted storage fail.

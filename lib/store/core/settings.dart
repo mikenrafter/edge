@@ -1,6 +1,10 @@
 import 'dart:convert';
 
-enum StoredKind { record, choice, running, claim, rebuilt }
+enum StoredKind {
+  record, choice, running, claim, rebuilt;
+
+  bool get travels => this == record || this == choice;
+}
 
 /// New settings have one fixed key and a codec for their stored string.
 /// Legacy preferences keep their original platform types below.
@@ -22,6 +26,15 @@ const doubleTapSetting = StoredSetting<String>(
     'gesture_double_tap', StoredKind.choice, _identity, _identity);
 const legacyDoubleTap = StoredSetting<String>(
     'gesture_double_tap.capture', StoredKind.running, _decodeSnapshot, jsonEncode);
+
+const gestureFeature = 'gestures';
+const gestureSettings = [doubleTapSetting, legacyDoubleTap];
+
+final declaredSettings = Map<String, ({String feature, StoredSetting<Object> field})>.unmodifiable({
+  for (final owner in [(feature: gestureFeature, fields: gestureSettings)])
+    for (final field in owner.fields)
+      field.key: (feature: owner.feature, field: field),
+});
 
 const Map<String, String> kPrefsNotBackedUp = {
   'gesture_double_tap.capture': 'one-time recovery of an unsupported choice on this phone',

@@ -1,5 +1,5 @@
 import '../store/core/transaction_scope.dart';
-import '../store/core/settings.dart' show kPrefsNotBackedUp, expectedPrefType;
+import '../store/core/settings.dart' show kPrefsNotBackedUp, expectedPrefType, declaredSettings;
 export '../store/core/settings.dart'
     show kPrefsNotBackedUp, kPrefTypes, kPrefTypeFamilies, expectedPrefType;
 // Settings carried by full exports. These tables exist only in the copy;
@@ -34,15 +34,47 @@ const Map<String, String> kSecretsNotBackedUp = {
 /// The app root reloads presentation controllers after AppState adopts prefs.
 final settingsRestoredSignal = ValueNotifier<int>(0);
 
+/// Public counts contain only local feature names. No row keys, values,
+/// filenames or installation identifiers are taken from the source.
+final class RestoreReport {
+  const RestoreReport({
+    this.restored = const {},
+    this.snapshotMs,
+    this.unreadable = 0,
+    this.erasedAgain = 0,
+    this.missingFiles = const [],
+    this.filesOmitted,
+  });
+
+  final Map<String, int> restored;
+  final int? snapshotMs;
+  final int unreadable, erasedAgain;
+  final List<String> missingFiles;
+  final bool? filesOmitted;
+
+  // A tie does not prove a recreation. An undated copy cannot establish
+  // when it was taken, even if the filesystem supplies a modification time.
+  bool? olderThanLastDelete(int? latestDeleteMs) {
+    final snapshot = snapshotMs;
+    if (snapshot == null) return null;
+    return latestDeleteMs != null && snapshot <= latestDeleteMs;
+  }
+
+  bool mayShowPrivateWords(int? latestDeleteMs) =>
+      olderThanLastDelete(latestDeleteMs) == false;
+}
+
 /// Keeps the existing row-count API while reporting settings and lost secrets.
 class ImportSummary extends MapView<String, int> {
   ImportSummary(super.map, {
+    this.report = const RestoreReport(),
     this.keysWritten = const {},
     this.needsReentry = const [],
     this.unreadableSecrets = const [],
     this.refusedPrefs = const [],
   });
 
+  final RestoreReport report;
   final Set<String> keysWritten;
   final List<String> needsReentry;
   /// Read failed or timed out; absence is unknown. A later import retries it.
@@ -56,6 +88,21 @@ class ImportSummary extends MapView<String, int> {
 /// unchanged, this only says how far the merge got. Rows are for tables that
 /// finished; [days] counts days of a committed day_result page.
 class RestoreProgress {
+  final _restored = <String, int>{};
+  int? snapshotMs;
+  int unreadableRows = 0;
+
+  // Called after the page transaction or settings write has returned.
+  void recordRestored(String feature, int changed) {
+    if (changed > 0) _restored[feature] = (_restored[feature] ?? 0) + changed;
+  }
+
+  RestoreReport get report => RestoreReport(
+    restored: Map.unmodifiable(_restored),
+    snapshotMs: snapshotMs,
+    unreadable: unreadableRows + refusedPrefs.length,
+  );
+
   /// Table (or step) being worked on, so it names where a failure happened.
   String phase = 'opening backup';
   final Map<String, int> counts = {};
@@ -75,7 +122,8 @@ class RestoreProgress {
       .fold(0, (a, e) => a + e.value);
 }
 
-bool _backedUp(String key) => !kPrefsNotBackedUp.containsKey(key);
+bool _backedUp(String key) => !kPrefsNotBackedUp.containsKey(key) &&
+    (declaredSettings[key]?.field.kind.travels ?? true);
 
 (String, String)? _encode(Object? value) => switch (value) {
   bool b => ('bool', '$b'),
@@ -102,12 +150,15 @@ Object? _withoutReproState(Object? raw) {
   }
 }
 
-Future<void> writeBackupPrefs(String path) async {
+Future<void> writeBackupPrefs(String path, {int? snapshotMs}) async {
+  final stamp = snapshotMs ?? DateTime.now().millisecondsSinceEpoch;
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
   final copy = await openDatabase(path, singleInstance: false);
   try {
     await copy.scopedTransaction((tx) async {
+      await tx.execute('CREATE TABLE backup_snapshot (at_ms INTEGER NOT NULL)');
+      await tx.insert('backup_snapshot', {'at_ms': stamp});
       await tx.execute('CREATE TABLE backup_prefs '
           '(key TEXT PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL)');
       for (final key in prefs.getKeys()) {
@@ -184,13 +235,25 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
 }) async {
   final src = await openDatabase(path, readOnly: true, singleInstance: false);
   try {
-    final written = progress?.keysWritten ?? <String>{};
-    final refused = progress?.refusedPrefs ?? <String>[];
+    final receipt = progress ?? RestoreProgress();
+    final written = receipt.keysWritten;
+    final refused = receipt.refusedPrefs;
+    if (await _hasTable(src, 'backup_snapshot')) {
+      final rows = await src.query('backup_snapshot', limit: 2);
+      final stamp = rows.length == 1 ? rows.single['at_ms'] : null;
+      if (stamp is int && stamp > 0 && stamp <= DateTime.now().millisecondsSinceEpoch) {
+        receipt.snapshotMs = stamp;
+      }
+    }
     if (await _hasTable(src, 'backup_prefs')) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       for (final row in await src.query('backup_prefs')) {
-        final key = row['key'] as String;
+        final key = row['key'];
+        if (key is! String || key.isEmpty) {
+          receipt.unreadableRows++;
+          continue;
+        }
         if (!_backedUp(key) || (!freshInstall && prefs.containsKey(key))) {
           continue;
         }
@@ -201,12 +264,18 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
         // block every setting after it. Storage refusing a write is a real
         // failure and must not be reported as a successful restore.
         final want = expectedPrefType(key);
-        if (want != null && row['type'] != want) {
+        if ((want != null && row['type'] != want) ||
+            row['value'] is! String || row['type'] is! String) {
           refused.add(key);
           continue;
         }
         final bool ok;
         try {
+          final declared = declaredSettings[key];
+          if (declared != null && declared.field.decode(row['value'] as String) == null) {
+            refused.add(key);
+            continue;
+          }
           ok = await _write(prefs, key, '${row['type']}', '${row['value']}');
         } on FormatException {
           refused.add(key);
@@ -214,6 +283,7 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
         }
         if (!ok) throw StateError('Could not restore preference $key');
         written.add(key);
+        receipt.recordRestored(declaredSettings[key]?.feature ?? 'settings', 1);
       }
     }
     final needs = <String>[];
@@ -242,7 +312,7 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
         (await SharedPreferences.getInstance()).get('coach_chatgpt_present') != true) {
       needs.add('coach_chatgpt');
     }
-    return ImportSummary(counts,
+    return ImportSummary(counts, report: receipt.report,
         keysWritten: Set.unmodifiable(written), needsReentry: List.unmodifiable(needs),
         unreadableSecrets: List.unmodifiable(unreadable),
         refusedPrefs: List.unmodifiable(refused));

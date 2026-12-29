@@ -61,7 +61,9 @@ final _transientOpenError = RegExp(
 /// retry, and SQLite corruption (11/26) escapes for the caller's recovery.
 /// Ordinary judgment leaves main/WAL unchanged. Only 776 permits rollback to
 /// the last committed data; platform writer-open metadata may also change.
-Future<StoreState?> inspectStoreFile(String path) async {
+Future<StoreState?> inspectStoreFile(String path, {
+  Future<void> Function(Database)? inspectAdmitted,
+}) async {
   if (!await File(path).exists()) return null;
   for (var attempt = 0; ; attempt++) {
     try {
@@ -73,6 +75,7 @@ Future<StoreState?> inspectStoreFile(String path) async {
         await db.execute(';BEGIN');
         try {
           final state = await judgeDatabase(db);
+          if (state == null) await inspectAdmitted?.call(db);
           await db.execute(';COMMIT');
           return state;
         } catch (_) {

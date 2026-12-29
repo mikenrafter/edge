@@ -180,9 +180,9 @@ Future<String?> _where(DatabaseExecutor db, String table, int cutoff,
     await FileLog.write('[report] slice: unlisted table $table -> '
         '${rule.$1.name}${rule.$2 == null ? '' : ' on ${rule.$2}'}');
   }
+  if (table == 'occurrence') return " WHERE state = 'ended'";
   if (table == 'sync_cursor') {
-    return "WHERE name NOT IN ('${LocalDb.alarmSnapshot}', '${LocalDb.alarmPendingMirror}', 'alarm_deleted_weekdays_mask') "
-        "AND name NOT LIKE 'alarm_deleted:%'";
+    return ' WHERE NOT (${LocalDb.localCursorSql})';
   }
   final col = rule.$2;
   return switch (rule.$1) {

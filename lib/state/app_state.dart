@@ -887,6 +887,7 @@ class AppState extends ChangeNotifier {
   int lastImportPrefsRestored = 0;
   int lastImportPrefsRefused = 0;
   int lastImportRowsRestored = 0;
+  RestoreReport? lastRestoreReport;
 
   /// Settings an import wrote take effect now, without a restart.
   Future<void> _adoptRestoredSettings(ImportSummary counts) async {
@@ -925,6 +926,7 @@ class AppState extends ChangeNotifier {
     lastImportArchiveSkipped = 0;
     lastImportArchiveRestored = 0;
     lastImportRowsRestored = 0;
+    lastRestoreReport = null;
     // Gzipped auto-backups (`.db.gz`) are inflated INSIDE importFromDbFile —
     // do not add it back here. Its inflate checks the gzip trailer, so a
     // truncated backup fails loudly; `gzip.decoder` returns partial output
@@ -960,11 +962,13 @@ class AppState extends ChangeNotifier {
               'stopped: ${progress.phase}: $e';
       _log('[import] $lastImportPartial');
       counts = ImportSummary({...progress.counts, '_days': progress.days},
+          report: progress.report,
           keysWritten: progress.keysWritten,
           needsReentry: progress.settings?.needsReentry ?? const [],
           unreadableSecrets: progress.settings?.unreadableSecrets ?? const [],
           refusedPrefs: progress.refusedPrefs);
     }
+    lastRestoreReport = counts.report;
     // Rows are committed from here on. A later failure must not discard the
     // day count, so it is surfaced through importRollupError instead.
     try {

@@ -3,7 +3,8 @@ import 'open_schema.dart';
 import 'store_open.dart';
 import '../store/core/numbers.dart';
 import '../store/core/open_file.dart';
-import '../store/core/tables.dart' show excludedFromCopy;
+import '../store/core/tables.dart' show BackupTables, FeatureStore,
+    kFeatureStores, buildLineTable;
 import 'main_upgrade.dart';
 import '../store/core/restore_copy.dart';
 import '../store/core/store_state.dart';
@@ -5446,6 +5447,22 @@ class LocalDb {
   /// Only ever raised; the derive engine refuses to re-derive a day whose
   /// window reaches below it.
   static const String kDecodedPrunedBeforeCursor = 'decoded_pruned_before';
+  // Only these exact names and prefixes are local. In particular the
+  // decoded prune edge and the steps purge/retry group must stay together.
+  static const _localCursorNames = {
+    ..._kHealthStoreCursors, alarmSnapshot, alarmPendingMirror,
+    _kAlarmDeletedWeekdaysCursor, _kSettingsImported, _kSettingsPending,
+    _kVo2maxPaceGuardCursor,
+  };
+  static const _localCursorPrefixes = [_kAlarmDeletedPrefix, 'garmin_range_reconciled:'];
+
+  // All literals come from this library. GLOB treats underscores literally,
+  // matching the case-sensitive prefix test used on incoming rows.
+  static final localCursorSql = [
+    "name IN ('${_localCursorNames.join("', '")}')",
+    for (final prefix in _localCursorPrefixes) "name GLOB '$prefix*'",
+  ].join(' OR ');
+
   static const Set<String> _kHealthStoreCursors = {
     'health_export_through',
     'health_export_retry_state',
@@ -5666,12 +5683,41 @@ class LocalDb {
       _db = null;
       final path = p.join(await getDatabasesPath(), dbName);
       await installStoreCopy(path, source, freeBytes: freeBytes,
-          inspect: inspectStoreFile, afterStep: afterStep);
+          inspect: _prepareRestoreStage, afterStep: afterStep);
       _markStoreReplaced();
     } finally {
       _restoring = false; // Caller deadlines do not end this underlying work.
     }
   }));
+
+  // The recovery note may only refer to a complete, rechecked main file.
+  // Leave clean stages read-only so installing one preserves its exact bytes.
+  static Future<StoreState?> _prepareRestoreStage(String staged) async {
+    final exclude = _backupTables.excluded(backup: true);
+    late Map<String, String?> strip;
+    final refusal = await inspectStoreFile(staged, inspectAdmitted: (source) async {
+      strip = await _ldbCopyExclusions(source, exclude);
+    });
+    if (refusal != null || strip.isEmpty) return refusal;
+    final copy = await openDatabase(staged, singleInstance: false);
+    try {
+      // Only the main file is renamed. No committed cleanup may remain
+      // solely in a WAL when installStoreCopy removes inspection sidecars.
+      final mode = await copy.rawQuery('PRAGMA journal_mode=DELETE');
+      if (mode.single.values.single != 'delete') {
+        throw StateError('Cannot seal restored copy');
+      }
+      await _ldbStripCopy(copy, strip);
+      await copy.execute('VACUUM');
+    } finally {
+      await copy.close();
+    }
+    return inspectStoreFile(staged, inspectAdmitted: (checked) async {
+      if ((await _ldbCopyExclusions(checked, exclude)).isNotEmpty) {
+        throw const StoreRefused(StoreUnknown());
+      }
+    });
+  }
 
   static Future<T> _withCommitGate<T>(Future<T> Function() body) {
     final completer = Completer<T>();
@@ -10432,6 +10478,16 @@ class LocalDb {
     return _ldbExportCopy(db, includeSubstrateArchive: includeSubstrateArchive,
         includePrefs: includePrefs, into: into);
   }
+
+  // Exercise future feature descriptions against both real copy engines
+  // without adding fixture tables to the app's schema.
+  @visibleForTesting
+  static FeatureStore? debugAdditionalStore;
+
+  static BackupTables get _backupTables => BackupTables([
+    ...kFeatureStores,
+    if (kDebugMode && debugAdditionalStore != null) debugAdditionalStore!,
+  ]);
 
   /// Test seam: fail [exportCopy] after the copy exists, before it is cleaned.
   @visibleForTesting

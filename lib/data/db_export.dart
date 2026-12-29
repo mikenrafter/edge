@@ -2,6 +2,54 @@ part of 'db.dart';
 
 // LocalDb owns the handles, storage gates, capability cache and reader registry.
 
+// Inspect the private snapshot, not the live schema. A null predicate
+// discards the table. The keys and predicates are all local constants.
+Future<Map<String, String?>> _ldbCopyExclusions(
+  Database db,
+  Set<String> exclude,
+) async {
+  final names = {
+    for (final row in await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table'"))
+      (row['name'] as String).toLowerCase(),
+  };
+  final strip = <String, String?>{
+    for (final name in exclude)
+      if (names.contains(name)) name: null,
+  };
+  for (final rule in {
+    'sync_cursor': LocalDb.localCursorSql,
+    'occurrence': "state IS NULL OR state <> 'ended'",
+  }.entries) {
+    if (!names.contains(rule.key) || strip.containsKey(rule.key)) continue;
+    if ((await db.rawQuery(
+        'SELECT 1 FROM "${rule.key}" WHERE ${rule.value} LIMIT 1')).isNotEmpty) {
+      strip[rule.key] = rule.value;
+    }
+  }
+  return strip;
+}
+
+Future<void> _ldbStripCopy(Database db, Map<String, String?> strip) async {
+  for (final entry in strip.entries) {
+    final name = entry.key;
+    if (entry.value == null) {
+      await db.execute('DROP TABLE IF EXISTS "$name"');
+    } else {
+      // A foreign trigger must never execute as part of sanitizing a copy.
+      // There are no app triggers on these mixed state tables.
+      final triggers = await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type='trigger' AND lower(tbl_name)=?",
+          [name]);
+      for (final trigger in triggers) {
+        final quoted = (trigger['name'] as String).replaceAll('"', '""');
+        await db.execute('DROP TRIGGER "$quoted"');
+      }
+      await db.delete(name, where: entry.value);
+    }
+  }
+}
+
 Future<String> _ldbExportCopy(
   Database db, {
   required bool includeSubstrateArchive,
@@ -15,67 +63,37 @@ Future<String> _ldbExportCopy(
   if (await f.exists()) await f.delete(); // VACUUM INTO requires a fresh path
   Database? copy;
   try {
-    final exclude = excludedFromCopy(backup: includePrefs);
-    var archiveCopied = true;
-    var stripTables = const <String>[];
-    if (!LocalDb.debugForceAttachExport && await LocalDb._vacuumIntoSupported(db)) {
+    final exclude = LocalDb._backupTables.excluded(backup: includePrefs)
+      ..add(buildLineTable.name);
+    final vacuum = !LocalDb.debugForceAttachExport && await LocalDb._vacuumIntoSupported(db);
+    if (vacuum) {
       await db.execute('VACUUM INTO ?', [dest]);
-      // Inspect the snapshot itself, including dev data left on a release
-      // install. A live schema probe could race with snapshot creation.
-      if (exclude.isNotEmpty) {
-        copy = await openDatabase(dest, singleInstance: false);
-        final names = await copy.rawQuery(
-            "SELECT name FROM sqlite_master WHERE type='table'");
-        stripTables = names.map((r) => r['name'] as String)
-            .where((name) => exclude.contains(name.toLowerCase())).toList();
-        if (stripTables.isEmpty) {
-          await copy.close();
-          copy = null;
-        }
-      }
     } else {
-      // Leave the archive out at copy time: copying it only to delete it
-      // and VACUUM again needs roughly three times its size in free space,
-      // which fails every backup on a nearly full phone.
+      // Avoid a second archive-sized allocation on a nearly full phone.
       await attachCopy(
         db.path,
         dest,
-        (_, table) async => !includeSubstrateArchive && table == SubstrateArchive.table
-            ? null
-            : (!includePrefs && table == 'sync_cursor'
-                  ? "WHERE name NOT IN ('${LocalDb.alarmSnapshot}', '${LocalDb.alarmPendingMirror}', '${LocalDb._kAlarmDeletedWeekdaysCursor}') "
-                        "AND name NOT LIKE '${LocalDb._kAlarmDeletedPrefix}%'"
-                  : ''),
+        (_, table) async =>
+            !includeSubstrateArchive && table == SubstrateArchive.table
+                ? null
+                : '',
         exclude: exclude,
       );
-      archiveCopied = includeSubstrateArchive;
     }
-    if (stripTables.isNotEmpty || (!includeSubstrateArchive && archiveCopied) || !includePrefs) {
-      copy ??= await openDatabase(dest, singleInstance: false);
-      if (LocalDb.debugFailExportStrip) throw StateError('test: strip failed');
-      for (final table in stripTables) {
-        await copy.execute('DROP TABLE IF EXISTS "$table"');
-      }
-      if (!includeSubstrateArchive && archiveCopied) {
-        await copy.delete(SubstrateArchive.table);
-      }
-      if (!includePrefs) {
-        await copy.delete(
-          'sync_cursor',
-          where: 'name IN (?, ?, ?) OR name LIKE ?',
-          whereArgs: [
-            LocalDb.alarmSnapshot,
-            LocalDb.alarmPendingMirror,
-            LocalDb._kAlarmDeletedWeekdaysCursor,
-            '${LocalDb._kAlarmDeletedPrefix}%',
-          ],
-        );
-      }
+    copy = await openDatabase(dest, singleInstance: false);
+    if (LocalDb.debugFailExportStrip) throw StateError('test: strip failed');
+    final strip = await _ldbCopyExclusions(copy, exclude);
+    await _ldbStripCopy(copy, strip);
+    if (!includeSubstrateArchive && vacuum) {
+      await copy.delete(SubstrateArchive.table);
+    }
+    await markBuildLine(copy);
+    if (strip.isNotEmpty || (!includeSubstrateArchive && vacuum)) {
       await copy.execute('VACUUM');
-      await copy.close();
-      copy = null;
     }
-    if (includePrefs) await writeBackupPrefs(dest);
+    await copy.close();
+    copy = null;
+    if (includePrefs) await writeBackupPrefs(dest, snapshotMs: stamp);
   } catch (_) {
     // The caller never learns the path of a failed copy, so nobody else
     // could ever delete it: a full copy of the database left in temp.
