@@ -285,8 +285,6 @@ BleEngine createHeadlessSyncEngine({
   return engine;
 }
 
-/// Post-connect work every headless connect owes the band, whichever entry
-/// point made it: pin the discovered generation, then program the HighFreq
 Future<SharedPreferences> _headlessAlarmPreferences() async {
   // Another isolate may have saved or removed a one-time alarm.
   final prefs = await SharedPreferences.getInstance();
@@ -367,6 +365,8 @@ Future<List<AlarmItem>> loadPersistedAlarms(
   }
 }
 
+/// Post-connect work every headless connect owes the band, whichever entry
+/// point made it: pin the discovered generation, then program the HighFreq
 /// wake window for the imminent alarm.
 Future<void> prepareHeadlessLink(BleEngine engine, PairedDevice paired) async {
   // Pin the discovered generation onto the pairing record, exactly like the
