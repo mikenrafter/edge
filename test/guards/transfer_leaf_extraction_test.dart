@@ -48,9 +48,10 @@ void main() {
         contains('defaultBaseUrl = kDefaultCoachBaseUrl;'));
   });
 
-  test('U37 data uses leaves and the approved existing gzip-only import', () {
+  test('U37 data uses leaves and the approved same-folder gzip adapter', () {
     final db = File('lib/data/db.dart').readAsStringSync();
-    expect(db, contains("import '../import/import_container.dart' show inflateGzip;"));
+    expect(db, contains("import 'transfer_container.dart' show inflateGzip;"));
+    expect(db, isNot(contains("import '../import/import_container.dart'")));
     expect(db, isNot(contains('CoachDb')),
         reason: 'LocalDb owns maintenance reader invalidation');
     expect(File('lib/data/food_csv_import.dart').readAsStringSync(),

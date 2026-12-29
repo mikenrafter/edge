@@ -30,6 +30,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:io' as io show ZLibDecoder;
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart' hide ZLibDecoder;
 import 'package:flutter/foundation.dart' show debugPrint;
