@@ -67,8 +67,9 @@ void main() {
 
   Future<void> failPublication({bool partial = false}) async {
     receiver.debugAfterWrite = (step) {
-      if (step == 'chunk')
+      if (step == 'chunk') {
         throw const FileSystemException('synthetic disk full');
+      }
     };
     final progress = RestoreProgress();
     if (partial) {
@@ -193,8 +194,9 @@ void main() {
       'a source marked $mode never grants permission to replace startup',
       () async {
         final included = await settings('included');
-        if (mode == 'unavailable')
+        if (mode == 'unavailable') {
           await File('${senderDir.path}/remote.wav').delete();
+        }
         snapshot = await settings(mode, include: mode != 'omitted');
         await setPrefs({_key: 'startup.wav'});
         final result = await restore();
