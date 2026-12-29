@@ -2,6 +2,7 @@
 // transaction in which the live file is repaired.
 import 'package:sqflite/sqflite.dart' show Transaction;
 
+import 'files.dart';
 import 'settings.dart';
 export 'settings.dart' show StoredKind;
 
@@ -49,8 +50,10 @@ final class FeatureStore {
   const FeatureStore(this.feature, {
     this.tables = const [],
     this.settings = const [],
+    this.files = const [],
   });
   final List<StoredSetting<Object>> settings;
+  final List<StoredFolder> files;
   final String feature;
   final List<StoredTable> tables;
 }
@@ -79,7 +82,7 @@ const devLogTable = StoredTable(
 );
 
 const kFeatureStores = [
-  FeatureStore('store', tables: [buildLineTable, devLogTable]),
+  FeatureStore('store', tables: [buildLineTable, devLogTable], files: storedFolders),
   FeatureStore('gestures', settings: [doubleTapSetting, legacyDoubleTap]),
 ];
 

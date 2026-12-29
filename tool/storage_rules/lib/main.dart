@@ -16,6 +16,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 
 import 'relations.dart';
+import 'settings_inventory.dart';
 
 final plugin = StorageRules();
 
@@ -26,6 +27,7 @@ class StorageRules extends Plugin {
   @override
   void register(PluginRegistry registry) {
     registry.registerWarningRule(SqlOwnership());
+    registry.registerWarningRule(SettingsInventory());
   }
 }
 
