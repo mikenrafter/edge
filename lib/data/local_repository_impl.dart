@@ -25,7 +25,10 @@ import '../store/core/sampling.dart';
 import '../compute/derivation_engine.dart' hide kAlgoVersion;
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../days/core/recovery_policy.dart' show servedReadiness;
-import '../compute/hr_max.dart';
+import '../compute/hr_max.dart' show trainingZones;
+import '../days/core/hr_max.dart';
+import '../days/core/manual_zones.dart'
+    show kHrFloorBpm, manualZoneBoundsFromProfile;
 import '../compute/inputs/canonical.dart'
     show withoutWearableEstimates;
 import '../compute/manual_session.dart'
@@ -34,7 +37,7 @@ import '../compute/manual_session.dart'
 import '../days/core/manual_window.dart';
 import '../days/core/absence_notes.dart'
     show kUnknownAbsenceNote, needInputNote, skinTempAbsentNote;
-import '../compute/profile.dart';
+import '../days/core/profile.dart';
 import '../compute/quiet_level.dart';
 import '../days/core/vendor_sleep.dart'
     show vendorHypnogram, vendorSleepMinutes, vendorStageMinutes;
