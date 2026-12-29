@@ -7,7 +7,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:openstrap_edge/state/locale_controller.dart';
+import 'package:openstrap_edge/l10n/locale_controller.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show hm, nbsp;
 
 /// True iff a word joiner sits between every adjacent pair of code points, so

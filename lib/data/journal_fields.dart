@@ -16,7 +16,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:openstrap_analytics/onehz.dart' show journalFieldLagDays;
 
-import '../state/clock_format.dart';
+import '../l10n/clock_format.dart';
 import 'day_label.dart';
 import 'habit_schedule.dart';
 

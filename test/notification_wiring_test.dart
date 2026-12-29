@@ -15,7 +15,7 @@ import 'package:openstrap_edge/notify/notification_center.dart';
 import 'package:openstrap_edge/notify/notification_event.dart';
 import 'package:openstrap_edge/notify/notification_prefs.dart';
 import 'package:openstrap_edge/notify/tap_router.dart';
-import 'package:openstrap_edge/state/clock_format.dart';
+import 'package:openstrap_edge/l10n/clock_format.dart';
 
 NotificationEvent _ev(NotifCategory c, NotifPriority p, String route) =>
     NotificationEvent(

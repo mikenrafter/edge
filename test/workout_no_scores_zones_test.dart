@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/state/app_state.dart';
-import 'package:openstrap_edge/state/locale_controller.dart';
+import 'package:openstrap_edge/l10n/locale_controller.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/platform/vitals_only.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';

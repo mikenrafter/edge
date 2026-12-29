@@ -5,11 +5,11 @@
 // the production repository returns (the same keys test/wearable_screens_wiring_ test.dart relies on). Nothing is stubbed in the code under test.
 //
 // Not a test file (no _test suffix).
-import 'package:openstrap_edge/state/clock_format.dart';
+import 'package:openstrap_edge/l10n/clock_format.dart';
 import 'package:openstrap_edge/coach/coach_config.dart';
 import 'dart:convert'; import 'package:flutter/material.dart'; import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/app.dart' show AppMainShell; import 'package:openstrap_edge/data/day_label.dart';
-import 'package:openstrap_edge/state/locale_controller.dart'; import 'package:openstrap_edge/ble/ble_engine.dart';
+import 'package:openstrap_edge/l10n/locale_controller.dart'; import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/data/db.dart'; import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart'; import 'package:openstrap_edge/models/activity_suggestion.dart';
 import 'package:openstrap_edge/sync/paired_device.dart'; import 'package:openstrap_edge/state/app_state.dart'; import 'package:openstrap_edge/platform/prefs.dart';

@@ -35,7 +35,7 @@ import '../ai/reminder_plan.dart';
 import '../data/day_label.dart';
 import '../data/journal_fields.dart';
 import '../data/med_store.dart';
-import '../state/clock_format.dart' show formatClockMinute;
+import '../l10n/clock_format.dart' show formatClockMinute;
 import 'fired_keys.dart';
 import 'notification_event.dart';
 import 'notification_prefs.dart';

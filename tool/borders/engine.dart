@@ -30,15 +30,20 @@ const mainLeaves = {
   // Signed U26 placement: untangle/scope.md:197/304.
   'lib/platform/prefs.dart',
   'lib/platform/vitals_only.dart',
+  // U27-L10N-ADMISSION keeps presentation out of state (scope.md:305).
+  'lib/l10n/clock_format.dart',
+  'lib/l10n/locale_controller.dart',
   // U37 portable leaves: scope.md:202/315 and the approved placement decision.
   'lib/data/transfer_types.dart',
   'lib/data/transfer_container.dart',
   'lib/data/csv_parser.dart',
   'lib/platform/coach_defaults.dart',
 };
-// Owner U37-TRANSFER-ADMISSION: "Allow listed data files"; scope.md:202/315.
-// These collaborators are private imports of this adapter, never public exports.
+// A leaf can import its listed collaborators but cannot re-export them.
 const mainLeafImports = {
+  // U27-L10N-ADMISSION grants only the locale controller this generated file.
+  'lib/l10n/locale_controller.dart': {'lib/l10n/app_localizations.dart'},
+  // Owner U37-TRANSFER-ADMISSION: "Allow listed data files"; scope.md:202/315.
   'lib/data/transfer_container.dart': {
     'lib/data/disk_space.dart',
     'lib/data/storage_operation.dart',

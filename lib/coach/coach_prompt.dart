@@ -11,7 +11,7 @@
 import 'package:flutter/widgets.dart' show Locale, StringCharacters;
 
 import '../l10n/app_localizations.dart';
-import '../state/locale_controller.dart';
+import '../l10n/locale_controller.dart';
 
 const Map<String, String> _kLanguageNames = {
   'de': 'German',

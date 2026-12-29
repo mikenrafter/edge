@@ -37,7 +37,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../l10n/app_localizations.dart';
 import '../l10n/display_text.dart';
-import '../state/locale_controller.dart';
+import '../l10n/locale_controller.dart';
 import 'notification_event.dart';
 import 'notification_ids.dart';
 

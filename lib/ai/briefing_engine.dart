@@ -22,7 +22,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import '../coach/coach_config.dart';
 import '../coach/coach_engine.dart';
 import '../coach/coach_prompt.dart' show kVitalsOnlyRule, withLanguage;
-import '../state/locale_controller.dart';
+import '../l10n/locale_controller.dart';
 import '../data/day_label.dart';
 import '../data/local_repository.dart';
 import '../models/metric.dart' show whyFromNote;

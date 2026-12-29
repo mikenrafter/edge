@@ -194,7 +194,7 @@ name, a unit), add `<code>:<key>` to `_sameOnPurpose`.
 every language it checks, and it doesn't check notification text.
 
 If your language's time picker should follow the app's 12/24-hour setting, ask
-a maintainer. That needs a new class in `lib/state/clock_format.dart`, not just
+a maintainer. That needs a new class in `lib/l10n/clock_format.dart`, not just
 a code in `_langs`.
 
 Open a PR.

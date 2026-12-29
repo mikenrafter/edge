@@ -2,7 +2,7 @@
 import 'package:flutter/material.dart'; import 'package:lucide_icons_flutter/lucide_icons.dart'; import 'package:flutter/semantics.dart'; import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart'; import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart'; import 'package:openstrap_edge/state/app_state.dart';
-import 'package:openstrap_edge/state/clock_format.dart'; import 'package:openstrap_edge/state/locale_controller.dart';
+import 'package:openstrap_edge/l10n/clock_format.dart'; import 'package:openstrap_edge/l10n/locale_controller.dart';
 import 'package:openstrap_edge/state/units_controller.dart'; import 'package:openstrap_edge/theme/theme_controller.dart';
 import 'package:openstrap_edge/sync/paired_device.dart'; import 'package:openstrap_edge/ui2/guides/guide.dart';
 import 'package:openstrap_edge/ui2/guides/guide_catalogue.dart'; import 'package:openstrap_edge/ui2/guides/guide_target.dart';

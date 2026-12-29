@@ -14,7 +14,7 @@ import 'package:openstrap_edge/compute/vendor_sleep.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/models/metric.dart';
-import 'package:openstrap_edge/state/clock_format.dart';
+import 'package:openstrap_edge/l10n/clock_format.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';
 import 'package:openstrap_edge/ui2/screens/slot_scrub.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';

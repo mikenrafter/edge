@@ -53,7 +53,7 @@ import 'package:provider/provider.dart';
 import '../../data/day_label.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
-import '../../state/locale_controller.dart';
+import '../../l10n/locale_controller.dart';
 import '../../platform/vitals_only.dart';
 import '../ui2.dart';
 import 'detail_load.dart';

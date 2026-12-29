@@ -37,7 +37,7 @@ import '../../import/backup_crypto.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart' show displayDate;
 import '../../state/app_state.dart';
-import '../../state/clock_format.dart' show formatClockOf;
+import '../../l10n/clock_format.dart' show formatClockOf;
 import '../../platform/vitals_only.dart';
 import '../activity/share.dart' show shareOrigin;
 import '../onboarding/welcome.dart'

@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:openstrap_edge/state/alarm_schedule.dart';
-import 'package:openstrap_edge/state/clock_format.dart';
+import 'package:openstrap_edge/l10n/clock_format.dart';
 import 'package:openstrap_edge/ui2/profile/alarm.dart';
 
 void main() {

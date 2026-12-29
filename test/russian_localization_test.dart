@@ -13,7 +13,7 @@ import 'package:openstrap_edge/l10n/display_text.dart';
 import 'package:openstrap_edge/l10n/sweep_text.dart';
 import 'package:openstrap_edge/compute/findings.dart';
 import 'package:openstrap_edge/ui2/screens/findings_log.dart';
-import 'package:openstrap_edge/state/locale_controller.dart';
+import 'package:openstrap_edge/l10n/locale_controller.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart'

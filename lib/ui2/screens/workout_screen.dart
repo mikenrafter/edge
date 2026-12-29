@@ -36,7 +36,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/decimal_text.dart';
 import '../../models/metric.dart';
 import '../../state/app_state.dart';
-import '../../state/clock_format.dart' show formatClockOf;
+import '../../l10n/clock_format.dart' show formatClockOf;
 import '../../state/units_controller.dart';
 import '../../telemetry/telemetry_service.dart';
 import '../activity/catalogue.dart';

@@ -41,7 +41,7 @@
 import 'skeleton/guide_plot.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/decimal_text.dart';
-import '../state/locale_controller.dart';
+import '../l10n/locale_controller.dart';
 import 'spiral_ring.dart';
 import 'dart:math';
 import 'dart:typed_data';

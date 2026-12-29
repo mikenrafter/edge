@@ -20,7 +20,7 @@
 
 import '../../l10n/display_text.dart';
 import '../../platform/vitals_only.dart';
-import '../../state/locale_controller.dart';
+import '../../l10n/locale_controller.dart';
 import 'package:http/http.dart' show ClientException;
 import 'package:intl/intl.dart';
 import '../../l10n/date_text.dart';
@@ -45,7 +45,7 @@ import '../../integrations/tcx.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
-import '../../state/clock_format.dart' show formatClockOf;
+import '../../l10n/clock_format.dart' show formatClockOf;
 import '../../platform/prefs.dart';
 import '../../state/units_controller.dart';
 import '../charts.dart';

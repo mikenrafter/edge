@@ -17,7 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../state/clock_format.dart' show formatClockOf;
+import '../../l10n/clock_format.dart' show formatClockOf;
 import '../ui2.dart';
 
 // ── loose parsing (the model is not a schema) ────────────────────────────────

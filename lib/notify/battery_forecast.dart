@@ -28,7 +28,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../state/clock_format.dart' show formatClockOf;
+import '../l10n/clock_format.dart' show formatClockOf;
 
 /// One battery observation from `band_battery`.
 class BatterySample {

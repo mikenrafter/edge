@@ -117,7 +117,11 @@ void main() {
       for (final helper in _helpers) 'lib/data/$helper',
     });
     expect(mainLeaves, contains(_adapter));
-    expect(mainLeafImports.keys, [_adapter]);
+    // U27 adds a private import for locale only. The adapter keeps both helpers.
+    expect(mainLeafImports.keys, unorderedEquals([
+      _adapter,
+      'lib/l10n/locale_controller.dart',
+    ]));
     expect(mainLeafImports[_adapter], {
       for (final helper in _helpers) 'lib/data/$helper',
     });

@@ -29,7 +29,7 @@ import 'package:flutter/widgets.dart';
 import 'app_lock.dart';
 import '../voice/voice_store.dart';
 import '../ai/ai_prefs.dart';
-import 'locale_controller.dart';
+import '../l10n/locale_controller.dart';
 import '../ai/briefing.dart';
 import '../ai/briefing_engine.dart';
 import '../ai/nightly_sweep.dart';

@@ -24,7 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
-import '../../state/locale_controller.dart';
+import '../../l10n/locale_controller.dart';
 import '../screens/detail_load.dart';
 import '../skeleton/guide_plot.dart' show GuideDecoration;
 import '../ui2.dart';

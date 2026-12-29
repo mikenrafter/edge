@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart' show Color, Locale;
 import '../data/day_label.dart' show calendarDaysBetween, todayLabel;
 import '../l10n/app_localizations.dart';
 import '../l10n/display_text.dart';
-import '../state/locale_controller.dart';
+import '../l10n/locale_controller.dart';
 import '../platform/vitals_only.dart';
 import '../data/local_repository.dart';
 import '../models/metric.dart';

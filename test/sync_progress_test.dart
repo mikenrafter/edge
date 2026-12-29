@@ -13,7 +13,7 @@ import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
-import 'package:openstrap_edge/state/clock_format.dart';
+import 'package:openstrap_edge/l10n/clock_format.dart';
 import 'package:openstrap_edge/state/derive_coordinator.dart';
 import 'package:openstrap_edge/sync/sync_policy.dart' show kMinPlausibleUnix;
 import 'package:openstrap_edge/sync/sync_progress.dart';

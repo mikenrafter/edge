@@ -18,7 +18,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
-import '../state/clock_format.dart' show formatClockMinute;
+import '../l10n/clock_format.dart' show formatClockMinute;
 import 'day_label.dart';
 
 // ══════════════════ SCHEMA ══════════════════

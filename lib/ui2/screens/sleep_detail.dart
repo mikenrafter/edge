@@ -31,7 +31,7 @@ import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/decimal_text.dart';
 import '../../state/app_state.dart';
-import '../../state/locale_controller.dart';
+import '../../l10n/locale_controller.dart';
 import '../../platform/prefs.dart';
 import '../../platform/vitals_only.dart';
 import '../../models/metric.dart';

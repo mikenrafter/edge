@@ -25,7 +25,7 @@ import '../../data/day_label.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
-import '../../state/locale_controller.dart';
+import '../../l10n/locale_controller.dart';
 import '../../models/metric.dart';
 import '../ui2.dart';
 import 'detail_load.dart';

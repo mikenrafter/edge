@@ -23,7 +23,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
-import '../state/locale_controller.dart';
+import '../l10n/locale_controller.dart';
 
 /// Re-read on [AppState.insightsRevision].
 ///

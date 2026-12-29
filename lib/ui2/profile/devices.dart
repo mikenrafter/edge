@@ -90,7 +90,7 @@ import '../../platform/prefs.dart' show Prefs;
 import '../../sync/paired_device.dart' show cleanDeviceLabel;
 import '../../state/app_state.dart';
 import '../../platform/vitals_only.dart';
-import '../../state/clock_format.dart' show formatClockOf;
+import '../../l10n/clock_format.dart' show formatClockOf;
 import '../pairing/device_picker.dart' show DevicePickerScreen;
 import '../pairing/whoop_firmware_warning.dart';
 import '../pairing/pair_text.dart' show pairL10n, slotPill;

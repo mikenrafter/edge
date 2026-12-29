@@ -33,7 +33,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/display_text.dart';
 import '../../state/alarm_schedule.dart';
 import '../../state/app_state.dart';
-import '../../state/clock_format.dart' show formatClock, use24HourClock;
+import '../../l10n/clock_format.dart' show formatClock, use24HourClock;
 import '../screens/home_screen.dart' show go, weekdayShortName;
 import '../screens/metric_detail.dart' show detailLinkRow;
 import '../skeleton/shown.dart' show Fast;

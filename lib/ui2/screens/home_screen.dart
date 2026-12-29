@@ -65,7 +65,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/presentation_text.dart';
 import '../../l10n/display_text.dart';
 import '../../l10n/decimal_text.dart';
-import '../../state/locale_controller.dart';
+import '../../l10n/locale_controller.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:openstrap_analytics/onehz.dart'
@@ -75,7 +75,7 @@ import '../../models/payloads.dart' show todayHeadlineOf;
 import '../../notify/notification_prefs.dart' show NotificationPrefs;
 import '../../compute/inputs/pebble_inputs.dart' show kPebbleFamily;
 import '../../state/app_state.dart';
-import '../../state/clock_format.dart' show formatClockOf;
+import '../../l10n/clock_format.dart' show formatClockOf;
 import '../../state/units_controller.dart';
 import '../../platform/vitals_only.dart';
 import '../../sync/background_sync.dart' show syncPairedSensors;
@@ -913,7 +913,7 @@ String unitBeside(String unit) => unit == 'min'
 /// rendered the same field 12-hour, so a target bedtime read `22:40` on Home
 /// and `10:40 PM` two screens away. Both now go through the journal layer's
 /// [formatMinuteOfDay], which follows the user's 12/24-hour choice
-/// (`state/clock_format.dart`).
+/// (`l10n/clock_format.dart`).
 String clock(num? minOfDay) =>
     minOfDay == null ? '' : formatMinuteOfDay(minOfDay.round());
 
