@@ -10401,6 +10401,11 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "Для этой резервной копии нужна более новая версия приложения.",
+  "importBackupFromPilot": "Ваши данные ещё не перенесены.",
+  "importBackupUnsupported": "Эта версия приложения не может прочитать файл.",
+  "importRestoreInProgress": "Восстановление уже идёт.",
+  "importRetryAfterRestore": "Повторите попытку после восстановления.",
   "importStepRestoring": "Восстанавливаем {name} ({i} из {n}). Большая копия займёт несколько минут",
   "@importStepRestoring": {
     "description": "Data > Import.",

@@ -18282,6 +18282,11 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "ข้อมูลสำรองนี้ต้องใช้แอปเวอร์ชันใหม่กว่า",
+  "importBackupFromPilot": "ยังไม่ได้ย้ายข้อมูลของคุณ",
+  "importBackupUnsupported": "แอปเวอร์ชันนี้อ่านไฟล์นี้ไม่ได้",
+  "importRestoreInProgress": "กำลังกู้คืนข้อมูลอยู่",
+  "importRetryAfterRestore": "ลองอีกครั้งเมื่อกู้คืนข้อมูลเสร็จแล้ว",
   "importStepRestoring": "กำลังกู้คืน {name} ({i} จาก {n}) ข้อมูลสำรองขนาดใหญ่ใช้เวลาสักครู่",
   "@importStepRestoring": {
     "description": "Data > Import.",
