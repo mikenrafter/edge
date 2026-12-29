@@ -102,11 +102,11 @@ void main() {
 
   test('every value survives the rewrite exactly', () async {
     await seedLegacy(db, '2026-01-01', t0);
-    await LocalDb.reencodeLegacyDayResults();
-
-    final after = SeriesCodec.decodePayloadJson(
-      (await db.query('day_result', columns: ['payload_json'])).first['payload_json'],
-    );
+    expect(await LocalDb.finalizedDayIds(47), {'2026-01-01'});
+    expect(await LocalDb.reencodeLegacyDayResults(), 1);
+    expect(await LocalDb.finalizedDayIds(47), {'2026-01-01'});
+    final row = (await LocalDb.dayResult('2026-01-01'))!;
+    final after = SeriesCodec.decodePayloadJson(row['payload_json']);
     expect(jsonEncode(after), jsonEncode(bundleFor(t0)));
   });
 

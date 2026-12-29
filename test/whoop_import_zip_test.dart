@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/compute/derivation_engine.dart' show kAlgoVersion;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/import/import_container.dart';
 import 'package:openstrap_edge/import/whoop_import.dart';
@@ -108,6 +109,36 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+
+  test('a fresh ZIP replaces finalized snapshots and keeps measured days', () async {
+    final tmp = await Directory.systemTemp.createTemp('whoop_refresh');
+    LocalDb.dbName = p.join(tmp.path, 'test.db');
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() async {
+      await LocalDb.close();
+      await tmp.delete(recursive: true);
+    });
+    for (final day in ['2026-03-06', '2026-03-08']) {
+      await LocalDb.putDayResult(
+        dayId: day,
+        algoVersion: kAlgoVersion,
+        payloadJson: day == '2026-03-06'
+            ? '{"imported":true}'
+            : '{"scalars":{"readiness":42}}',
+        windowJson: '{}',
+        readiness: 42,
+        finalized: true,
+      );
+    }
+    final measured = await LocalDb.dayResult('2026-03-08');
+    final zip = _exportZip(tmp, _englishHeaders, napValues: ['true']);
+    await WhoopImporter.importFiles([zip.path]);
+    expect(await LocalDb.dayResult('2026-03-08'), measured);
+    final snapshot = (await LocalDb.dayResult('2026-03-06'))!;
+    expect(snapshot['readiness'], 66);
+    expect(snapshot['finalized'], 1);
+    expect(LocalDb.isMeasuredDayRow(snapshot), isFalse);
+  });
 
   for (final (language, headers, napValues) in [
     ('French', _frenchHeaders, ['true', 'Vrai', 'Oui', 'YES']),

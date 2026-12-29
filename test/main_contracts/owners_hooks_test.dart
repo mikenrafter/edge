@@ -187,7 +187,12 @@ void main() {
     );
     test('throwing post-write hook rolls back actual day row', () async {
       final owners = buildOwners();
-      MainTransactionHooks.dayStored = (_, _) async {
+      var called = false;
+      MainTransactionHooks.dayStored = (txn, day) async {
+        expect((await LocalDb.dayResult(day, executor: txn))!['rhr'], 51);
+        expect((await txn.query('metric_series')).single['value'], 51);
+        expect((await txn.query('metric_series_version')).single['source'], 'test');
+        called = true;
         throw StateError('judgment failed');
       };
       await expectLater(
@@ -197,10 +202,15 @@ void main() {
           payloadJson: '{}',
           windowJson: '{}',
           source: 'test',
+          rhr: 51,
+          series: const {'rhr': 51},
         ),
         throwsStateError,
       );
-      expect(await (await LocalDb.instance).query('day_result'), isEmpty);
+      expect(called, isTrue);
+      for (final table in ['day_result', 'metric_series', 'metric_series_version']) {
+        expect(await (await LocalDb.instance).query(table), isEmpty);
+      }
       await owners.close();
     });
     test(
