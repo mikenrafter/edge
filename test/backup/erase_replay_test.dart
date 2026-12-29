@@ -91,10 +91,126 @@ void main() {
     LocalDb.debugAdditionalStore = fixtures;
   });
   tearDown(() {
+    LocalDb.debugBeforeSourceReads = null;
     LocalDb.debugBeforePageCommit = null;
     LocalDb.debugAdditionalStore = null;
     LocalDb.debugForceAttachExport = false;
     LocalDb.debugRowByRowMerge = false;
+  });
+
+  // Advance beyond the millisecond in which the import read its first clock.
+  Future<int> nextStamp() async {
+    final start = DateTime.now().millisecondsSinceEpoch;
+    while (DateTime.now().millisecondsSinceEpoch == start) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    return DateTime.now().millisecondsSinceEpoch;
+  }
+
+  test('a deletion during restore blocks the older incoming note', () async {
+    final db = await live();
+    await db.insert('fixture_note', item('gone', 100));
+    final path = await LocalDb.exportCopy();
+    late int deleted;
+    LocalDb.debugBeforeSourceReads = (_) async {
+      deleted = await nextStamp();
+      await db.transaction((txn) async {
+        await txn.insert('erased', marker('note', 'gone', deleted));
+        await txn.delete('fixture_note', where: "id = 'gone'");
+      });
+    };
+    final result = await LocalDb.importFromDbFile(path);
+    expect(await ids(db, 'note'), isEmpty);
+    // A final sweep alone would still expose the note between page commits.
+    expect(result['fixture_note'], 0);
+    expect(result.report.latestDeleteMs, deleted);
+    expect(result.report.unreadable, 0);
+    expect(result.report.mayShowPrivateWords(), isFalse);
+  });
+
+  test('an edit during restore survives an older incoming marker', () async {
+    final db = await live();
+    await db.insert('fixture_alarm', item('edited', 10));
+    final path = await sourceFile(env, [marker('alarm', 'edited', 50)]);
+    late int edited;
+    LocalDb.debugBeforeSourceReads = (_) async {
+      edited = await nextStamp();
+      await db.update('fixture_alarm', {'edited': edited}, where: "id = 'edited'");
+    };
+    final result = await LocalDb.importFromDbFile(path);
+    expect(await db.query('fixture_alarm'), [item('edited', edited)]);
+    expect(result.report.erasedAgain, 0);
+  });
+
+  test('NUL in kind or ID is masked by SQLite before the driver reads text', () async {
+    final db = await live();
+    await db.insert('fixture_note', item('keep', 10));
+    final path = await sourceFile(env, []);
+    final src = await openDatabase(path, singleInstance: false);
+    try {
+      await src.execute("INSERT INTO erased VALUES "
+          "('note' || char(0) || 'x', 'keep', 50), "
+          "('note', 'keep' || char(0) || 'x', 55)");
+      final rows = await EraseMarker.pages(src).single;
+      expect(rows, hasLength(2));
+      expect(rows.first['kind'], isNull);
+      expect(rows.last['id'], isNull);
+    } finally {
+      await src.close();
+    }
+    await writeBackupPrefs(path);
+    final result = await LocalDb.importFromDbFile(path);
+    expect(result.report.unreadable, 2);
+    expect(result.report.mayShowPrivateWords(), isFalse);
+    expect(await ids(db, 'note'), {'keep'});
+    expect(await db.query('erased'), isEmpty);
+  });
+
+  test('a clock-ahead local marker withholds private words after a clock correction', () async {
+    final db = await live();
+    await db.insert('fixture_note', item('gone', 10));
+    final path = await LocalDb.exportCopy();
+    await db.delete('fixture_note');
+    final ahead = DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch;
+    await db.insert('erased', marker('note', 'gone', ahead));
+    final result = await LocalDb.importFromDbFile(path);
+    expect(result.report.snapshotMs, isNotNull);
+    expect(result.report.unreadable, 1);
+    expect(result.report.mayShowPrivateWords(), isFalse);
+    expect(await db.query('erased'), [marker('note', 'gone', ahead)]);
+  });
+
+  test('a marker unreadable only on final replay still withholds private words', () async {
+    await live();
+    final path = await sourceFile(env, [marker('alarm', 'ok', 20)]);
+    await writeBackupPrefs(path);
+    LocalDb.debugBeforePageCommit = (txn) async {
+      await txn.insert('erased', marker('note', 'late', 1 << 62));
+    };
+    final result = await LocalDb.importFromDbFile(path);
+    expect(result.report.latestDeleteMs, 20);
+    expect(result.report.mayShowPrivateWords(), isFalse);
+  });
+
+  test('salvage reports the first durable marker page when the second fails', () async {
+    final path = await sourceFile(env, [
+      for (var i = 0; i < 401; i++) marker('note', 'n$i', 30),
+    ]);
+    final seed = await openDatabase(path, singleInstance: false);
+    await seed.setVersion(2);
+    await seed.execute('CREATE TABLE metric_series (bogus INTEGER)');
+    await seed.close();
+    await File(path).copy('${env.dbDir}/${LocalDb.dbName}');
+    var page = 0;
+    LocalDb.debugBeforePageCommit = (_) async {
+      if (++page == 2) throw StateError('second page failed');
+    };
+    LocalDb.lastRebuild = null;
+    final db = await LocalDb.instance;
+    final rebuild = LocalDb.lastRebuild!;
+    addTearDown(() => deleteDatabase(rebuild.quarantinePath));
+    expect(await db.query('erased'), hasLength(400));
+    expect(rebuild.salvaged['erased'], 400);
   });
 
   test('only verified single-item markers travel and malformed rows are counted', () async {
@@ -259,6 +375,8 @@ void main() {
     await db.insert('erased', marker('alarm', 'gone', deleted));
     final result = await LocalDb.importFromDbFile(path);
     expect(result.report.latestDeleteMs, deleted);
+    expect(result.refusedPrefs, ['selected_alarm']);
+    expect(result.report.unreadable, 1);
     expect(result.report.olderThanLastDelete(), isTrue);
     expect(result.report.mayShowPrivateWords(), isFalse);
     expect(await allPrefs(), {'theme_choice': 'dark'});
