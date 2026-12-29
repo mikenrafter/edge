@@ -20,11 +20,11 @@ const localTables = [
 const localCursors = [
   'health_export_through', 'health_sleep_export_epoch',
   'health_export_retry_state', 'backup_settings_pending',
-  'backup_settings_imported', 'vo2max_pace_guard_v1',
+  'backup_settings_imported',
   'garmin_range_reconciled:one', LocalDb.alarmSnapshot,
   LocalDb.alarmPendingMirror, 'alarm_deleted:test', 'alarm_deleted_weekdays_mask',
 ];
-const portable = ['bookmark', 'health_steps_prefix_purged',
+const portable = ['bookmark', 'vo2max_pace_guard_v1', 'health_steps_prefix_purged',
   'health_steps_purge_pending', 'health_steps_purged_through',
   'alarmXdeleted:other', LocalDb.kDecodedPrunedBeforeCursor];
 

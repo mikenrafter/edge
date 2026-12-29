@@ -5450,7 +5450,7 @@ class LocalDb {
   // Only these exact names and prefixes are local. In particular the
   // decoded prune edge and the steps purge/retry group must stay together.
   static const _setupCursors = {
-    _kSettingsImported, _kSettingsPending, _kVo2maxPaceGuardCursor,
+    _kSettingsImported, _kSettingsPending,
   };
   static const _cleanupPrefix = 'garmin_range_reconciled:';
   static const _alarmCursors = {
@@ -11688,8 +11688,11 @@ class LocalDb {
                 if (t == 'sync_cursor') {
                   final name = '${row['name']}';
                   // Same-install salvage keeps health and alarm state.
-                  // Setup and cleanup markers always belong to the target.
-                  if (_setupCursors.contains(name) || name.startsWith(_cleanupPrefix)) {
+                  // The pace guard describes the sessions in a whole copy.
+                  // A merge cannot certify the target's existing estimates.
+                  if (name == _kVo2maxPaceGuardCursor ||
+                      _setupCursors.contains(name) ||
+                      name.startsWith(_cleanupPrefix)) {
                     continue;
                   }
                   if (!tolerant && (_alarmCursors.contains(name) ||
