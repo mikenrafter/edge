@@ -3,30 +3,36 @@ import 'settings.dart' show StoredKind;
 /// A folder is identified by its creator and path pattern. The trailing star
 /// marks a unique suffix supplied by Directory.createTemp.
 final class StoredFolder {
-  const StoredFolder(this.creator, this.path, this.kind, this.contents,
-      {this.cache = false, this.scratch = false});
-
-  // Only direct children of a private root can be swept. Nested folders
-  // follow their parent. Voice and automatic backup have their own owners.
-  final bool cache;
-  final bool scratch;
-
-  bool matchesReset(String name, {required bool system, required bool sharesOnly}) {
-    if (!(system ? scratch : cache)) return false;
-    if (sharesOnly && kind != StoredKind.running) return false;
-    final leaf = path.split('/').last;
-    if (!leaf.endsWith('*')) return name == leaf;
-    final prefix = leaf.substring(0, leaf.length - 1);
-    return name.startsWith(prefix) && _tempSuffix.hasMatch(name.substring(prefix.length));
-  }
-
+  const StoredFolder(this.creator, this.path, this.kind, this.contents);
   final String creator;
   final String path;
   final StoredKind kind;
   final String contents;
+
+  // Only direct children of a private root can be swept. Nested folders
+  // follow their parent. Voice and automatic backup have their own owners.
+  bool matchesReset(String name, {required bool system, required bool sharesOnly}) {
+    if (sharesOnly && kind != StoredKind.running) return false;
+    if (kind != StoredKind.running && kind != StoredKind.rebuilt) return false;
+    final slash = path.lastIndexOf('/');
+    if (slash < 0) return false;
+    final root = path.substring(0, slash);
+    if (system ? root != 'Directory.systemTemp' : !_cacheRoots.contains(root)) {
+      return false;
+    }
+    final leaf = path.substring(slash + 1);
+    if (!leaf.endsWith('*')) return name == leaf;
+    final prefix = leaf.substring(0, leaf.length - 1);
+    return name.startsWith(prefix) && _tempSuffix.hasMatch(name.substring(prefix.length));
+  }
 }
 
+const _cacheRoots = {
+  'root.path', 'tmp.path', '(await getTemporaryDirectory())',
+  r'${(await getTemporaryDirectory()).path}',
+};
 final _tempSuffix = RegExp(r'^[a-zA-Z0-9]{6}$');
+
 const _temp = StoredKind.running;
 const storedFolders = [
   StoredFolder(
@@ -40,14 +46,12 @@ const storedFolders = [
     '(await getTemporaryDirectory())/backup_*',
     _temp,
     'Backup staging',
-    cache: true,
   ),
   StoredFolder(
     'data/csv_export.dart',
     'root.path/openstrap_csv',
     _temp,
     'CSV shares',
-    cache: true,
   ),
   StoredFolder(
     'data/csv_export.dart',
@@ -60,35 +64,30 @@ const storedFolders = [
     'Directory.systemTemp/openstrap_restore_*',
     _temp,
     'Restore staging',
-    scratch: true,
   ),
   StoredFolder(
     'data/export_retention.dart',
     'tmp.path/db_share',
     _temp,
     'Manual exports',
-    cache: true,
   ),
   StoredFolder(
     'import/import_container.dart',
     'Directory.systemTemp/openstrap_gz_*',
     _temp,
     'Inflated files',
-    scratch: true,
   ),
   StoredFolder(
     'import/import_container.dart',
     'Directory.systemTemp/openstrap_noopbak_*',
     _temp,
     'Unpacked backup',
-    scratch: true,
   ),
   StoredFolder(
     'import/import_container.dart',
     'Directory.systemTemp/openstrap_import_*',
     _temp,
     'Picked archives',
-    scratch: true,
   ),
   StoredFolder(
     'import/import_container.dart',
@@ -101,7 +100,6 @@ const storedFolders = [
     'Directory.systemTemp/openstrap_noopfix_*',
     _temp,
     'Backup repair',
-    scratch: true,
   ),
   StoredFolder(
     'import/own_export_import.dart',
@@ -120,14 +118,12 @@ const storedFolders = [
     'Directory.systemTemp/openstrap_import_*',
     _temp,
     'Onboarding import',
-    scratch: true,
   ),
   StoredFolder(
     'ui2/activity/tiles.dart',
     r'${(await getTemporaryDirectory()).path}/osm_tiles',
     StoredKind.rebuilt,
     'Map tiles',
-    cache: true,
   ),
   StoredFolder(
     'voice/voice_store.dart',

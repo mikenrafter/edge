@@ -7,6 +7,7 @@ import 'package:openstrap_edge/data/auto_backup.dart';
 import 'package:openstrap_edge/data/backup_storage.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/storage_operation.dart';
+import 'package:openstrap_edge/data/substrate_archive.dart';
 import 'package:openstrap_edge/state/alarm_schedule.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';
@@ -175,6 +176,60 @@ void main() {
       expect(await store.list(), hasLength(kBackupsKept));
     });
   }
+
+  test('cleanup waits between archive buckets and before the final purge', () async {
+    final db = await LocalDb.instance;
+    const at = 1790000000;
+    await db.insert('samples', {'ts': at, 'ts_ms': at * 1000});
+    for (final ts in [at, at + 90000]) {
+      await db.insert('decoded_onehz', {
+        'device_id': '', 'rec_ts': ts, 'ts_ms': ts * 1000, 'hr': 60,
+      });
+    }
+    var paused = false, buckets = 0;
+    StorageRingWindow window() => StorageRingWindow(ringing: paused);
+    Future<int> prune() => LocalDb.pruneDecodedBeforeRecTs(
+      at + 200000,
+      archive: const SubstrateArchivePolicy(-1),
+      ringWindow: window,
+    );
+    SubstrateArchive.debugBeforeBucket = () async { paused = ++buckets == 2; };
+    try {
+      await prune();
+    } finally {
+      SubstrateArchive.debugBeforeBucket = null;
+    }
+    expect(buckets, 2);
+    expect(await db.query('substrate_archive'), hasLength(1));
+    expect(await db.query('decoded_onehz'), hasLength(1));
+    expect(await db.query('samples'), hasLength(1));
+    paused = false;
+    await prune();
+    expect(await db.query('substrate_archive'), hasLength(2));
+    expect(await db.query('decoded_onehz'), isEmpty);
+    expect(await db.query('samples'), isEmpty);
+  });
+
+  test('a ring after compact starts defers housekeeping until the next pass', () async {
+    final db = await LocalDb.instance;
+    Future<bool> hasIndex() async => (await db.rawQuery(
+        "SELECT 1 FROM sqlite_master WHERE name = 'idx_raw_archive_reason_ts'")).isNotEmpty;
+    var window = const StorageRingWindow();
+    final engine = DerivationEngine(ringWindow: () => window);
+    await db.execute('DROP INDEX IF EXISTS idx_raw_archive_reason_ts');
+    await engine.compactStorage(
+      freeDiskBytes: () async => 0,
+      onStep: (step) {
+        if (step == CompactStep.prune) {
+          window = const StorageRingWindow(untilRing: Duration(minutes: 2));
+        }
+      },
+    );
+    expect(await hasIndex(), isFalse);
+    window = const StorageRingWindow();
+    await engine.compactStorage(freeDiskBytes: () async => 0);
+    expect(await hasIndex(), isTrue);
+  });
 
   test('compact rechecks after waiting for the calculation lock', () async {
     var window = const StorageRingWindow();
