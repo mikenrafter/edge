@@ -209,7 +209,7 @@ bool _descriptionField(Expression node, String field) {
     _ => null,
   };
   return element is GetterElement && element.name == field &&
-      element.enclosingElement?.name == 'StoredTable' &&
+      element.enclosingElement.name == 'StoredTable' &&
       element.library.uri.path.endsWith('/store/core/tables.dart');
 }
 
