@@ -1,6 +1,7 @@
 import '../store/core/sampling.dart' show sampleSpansSec, medianGapSec;
 export '../store/core/sampling.dart' show sampleSpansSec, medianGapSec;
-// manual_session.dart — pure policy for USER-ENTERED workout windows.
+// manual_session.dart — pure scoring for USER-ENTERED workout windows. The
+// window limits and overlap check are in days/core/manual_window.dart.
 //
 // Two flows let the athlete own the times on a COMPLETED session:
 //   * "Log a past workout" — an effort the band never surfaced at all.
@@ -19,8 +20,8 @@ export '../store/core/sampling.dart' show sampleSpansSec, medianGapSec;
 // `DateTime.now()`, so there was no such way.
 //
 // EVERYTHING HERE IS PURE — no I/O, no DB, no clock. The caller passes
-// `nowSec`, the existing session spans and the 1 Hz HR samples it read, so all
-// of it is unit-testable (test/manual_session_test.dart).
+// the 1 Hz HR samples it read, so all of it is unit-testable
+// (test/manual_session_test.dart).
 //
 // HONESTY CONTRACT. `strain` and `calories` are computed ONLY from real 1 Hz
 // HR inside the window, through the same published methods the day-level
