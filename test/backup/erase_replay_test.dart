@@ -30,12 +30,35 @@ Future<String> sourceFile(BackupEnv env, List<Map<String, Object?>> rows) async 
   return path;
 }
 
+final class FixtureOwner implements EraseOwner {
+  FixtureOwner(this.kind);
+  @override
+  final EraseKind kind;
+
+  Future<List<Map<String, Object?>>> _find(DatabaseExecutor db, String id) =>
+      db.query('fixture_${kind.name}', columns: ['id', 'edited'],
+          where: 'id COLLATE BINARY = ?', whereArgs: [id], limit: 2);
+
+  @override
+  Future<List<Map<String, Object?>>> inspect(Database stage, String id) =>
+      _find(stage, id);
+
+  @override
+  Future<List<Map<String, Object?>>> read(Transaction txn, String id) =>
+      _find(txn, id);
+
+  @override
+  Future<int> remove(Transaction txn, String id) =>
+      txn.delete('fixture_${kind.name}',
+          where: 'id COLLATE BINARY = ?', whereArgs: [id]);
+}
+
 final fixtures = FeatureStore('fixtures', tables: [
   for (final kind in EraseKind.values)
     StoredTable('fixture_${kind.name}', StoredKind.record,
       create: 'CREATE TABLE IF NOT EXISTS fixture_${kind.name} ('
           'id TEXT PRIMARY KEY, edited INTEGER, words TEXT, sound TEXT)',
-      mergeKey: const ['id'], editStamp: 'edited', eraseKind: kind,
+      mergeKey: const ['id'], editStamp: 'edited', eraseOwner: FixtureOwner(kind),
       selectedBy: ['selected_${kind.name}'],
       growth: const BoundedRows(1000), privateWords: true),
 ]);

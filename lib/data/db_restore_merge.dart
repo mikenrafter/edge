@@ -710,8 +710,8 @@ Future<void> _ldbMergeErased(
   final name = erasedTable.name;
   progress?.phase = name;
   var copied = 0;
-  if (await EraseMarker.hasTable(src.rawQuery)) {
-    await for (final page in EraseMarker.pages(src.rawQuery)) {
+  if (await EraseMarker.hasTable(src)) {
+    await for (final page in EraseMarker.pages(src)) {
       final removed = <(String, String)>{};
       var changed = 0, bad = 0, latest = 0;
       await db.scopedTransaction((txn) async {
@@ -726,7 +726,7 @@ Future<void> _ldbMergeErased(
           if (mark.atMs > latest) latest = mark.atMs;
           final target = owners[mark.kind];
           if (target == null) continue;
-          final winner = await EraseMarker.lookup(txn.rawQuery, mark.kind, mark.id, nowMs);
+          final winner = await EraseMarker.lookup(txn, mark.kind, mark.id, nowMs);
           if (winner == null) throw StateError('Deletion was not recorded');
           if (await winner.suppress(txn, target, nowMs)) {
             removed.add((mark.kind.name, mark.id));
@@ -753,7 +753,7 @@ Future<void> _ldbReplayErased(
   required void Function() onPageCommitted,
   required bool initial,
 }) async {
-  await for (final page in EraseMarker.pages(db.rawQuery)) {
+  await for (final page in EraseMarker.pages(db)) {
     final removed = <(String, String)>{};
     var latest = 0, bad = 0;
     await db.scopedTransaction((txn) async {
@@ -766,7 +766,7 @@ Future<void> _ldbReplayErased(
         if (mark.atMs > latest) latest = mark.atMs;
         final target = owners[mark.kind];
         if (target == null) continue;
-        final current = await EraseMarker.lookup(txn.rawQuery, mark.kind, mark.id, nowMs);
+        final current = await EraseMarker.lookup(txn, mark.kind, mark.id, nowMs);
         if (current == null || !await current.suppress(txn, target, nowMs)) continue;
         removed.add((mark.kind.name, mark.id));
       }
@@ -788,8 +788,9 @@ Future<bool> _ldbAcceptSelection(Database db, BackupTables tables,
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   return db.scopedTransaction((txn) async {
     final marker = await EraseMarker.lookup(
-        txn.rawQuery, target.eraseKind!, value as String, nowMs);
-    return marker == null || await marker.matches(txn.rawQuery, target, nowMs) == false;
+        txn, target.eraseKind!, value as String, nowMs);
+    return marker == null || marker.matches(
+        await target.eraseOwner!.read(txn, marker.id), target, nowMs) == false;
   });
 }
 
@@ -824,7 +825,7 @@ Future<(int, int)> _ldbMergeDescribedPage(
         unreadable++;
         continue;
       }
-      final marker = await EraseMarker.lookup(txn.rawQuery, kind, id, nowMs);
+      final marker = await EraseMarker.lookup(txn, kind, id, nowMs);
       if (marker != null && marker.suppresses(edited, nowMs)) {
         suppressed.add((kind.name, id));
         continue;

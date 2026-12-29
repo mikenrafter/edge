@@ -42,16 +42,16 @@ Future<Set<String>> _ldbPendingDeletions(
     Database db, BackupTables tables, int nowMs) async {
   final owners = await _ldbEraseOwners(db, tables);
   final pending = <String>{};
-  if (owners.isEmpty || !await EraseMarker.hasTable(db.rawQuery)) {
+  if (owners.isEmpty || !await EraseMarker.hasTable(db)) {
     return pending;
   }
-  await for (final page in EraseMarker.pages(db.rawQuery)) {
+  await for (final page in EraseMarker.pages(db)) {
     for (final row in page) {
       final mark = EraseMarker.decode(row, nowMs);
       if (mark == null) continue;
       final target = owners[mark.kind];
       if (target != null && !pending.contains(target.name) &&
-          await mark.matches(db.rawQuery, target, nowMs) == true) {
+          mark.matches(await target.eraseOwner!.inspect(db, mark.id), target, nowMs) == true) {
         pending.add(target.name);
       }
     }

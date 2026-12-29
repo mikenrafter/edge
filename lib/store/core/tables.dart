@@ -1,6 +1,6 @@
 // Feature descriptions own schema and disclosure policy. LocalDb owns the
 // transaction in which the live file is repaired.
-import 'package:sqflite/sqflite.dart' show Transaction;
+import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
 import 'files.dart';
 import 'settings.dart';
@@ -32,7 +32,7 @@ final class StoredTable {
     required this.growth,
     this.additions = const {},
     this.editStamp,
-    this.eraseKind,
+    this.eraseOwner,
     this.selectedBy = const [],
     this.privateWords = false,
     this.devOnly = false,
@@ -46,7 +46,8 @@ final class StoredTable {
   final String? editStamp;
   // Opt in only when an owner can verify a single text key. A selection
   // stores that same opaque ID, never the private row or its file path.
-  final EraseKind? eraseKind;
+  final EraseOwner? eraseOwner;
+  EraseKind? get eraseKind => eraseOwner?.kind;
   final List<String> selectedBy;
   final bool privateWords;
   final bool devOnly;
@@ -88,8 +89,14 @@ const erasedTable = StoredTable(
   privateWords: true,
 );
 
-typedef EraseQuery = Future<List<Map<String, Object?>>> Function(
-    String, [List<Object?>?]);
+/// Each owner supplies its own fixed SQL and returns up to two candidates.
+/// The private stage is already in a read transaction during inspection.
+abstract interface class EraseOwner {
+  EraseKind get kind;
+  Future<List<Map<String, Object?>>> inspect(Database stage, String id);
+  Future<List<Map<String, Object?>>> read(Transaction txn, String id);
+  Future<int> remove(Transaction txn, String id);
+}
 
 /// The source supplies values only. Only a local description can name a
 /// target. Every lookup and mutation uses the caller's current transaction.
@@ -115,9 +122,9 @@ final class EraseMarker {
   bool suppresses(Object? edited, int nowMs) =>
       edited is! int || edited <= atMs || edited > nowMs;
 
-  static Future<EraseMarker?> lookup(EraseQuery query, EraseKind kind,
+  static Future<EraseMarker?> lookup(Transaction txn, EraseKind kind,
       String id, int nowMs) async {
-    final rows = await query(
+    final rows = await txn.rawQuery(
         'SELECT kind,id,at_ms FROM erased WHERE kind = ? AND id = ? LIMIT 2',
         [kind.name, id]);
     if (rows.isEmpty) return null;
@@ -130,7 +137,7 @@ final class EraseMarker {
 
   /// Do not REPLACE. A second unique index may protect an unrelated row.
   Future<bool> retain(Transaction txn, int nowMs) async {
-    final old = await lookup(txn.rawQuery, kind, id, nowMs);
+    final old = await lookup(txn, kind, id, nowMs);
     if (old != null && old.atMs >= atMs) return false;
     final changed = await txn.rawUpdate(
         'UPDATE erased SET at_ms = ? WHERE kind = ? AND id = ?',
@@ -142,61 +149,55 @@ final class EraseMarker {
     return true;
   }
 
-  String _predicate(StoredTable target) {
-    if (target.eraseKind != kind) throw StateError('Wrong deletion owner');
-    return '"${target.mergeKey.single}" COLLATE BINARY = ?';
-  }
-
   /// Null means absent. In particular, absence is not a replayed deletion.
-  Future<bool?> matches(EraseQuery query, StoredTable target, int nowMs) async {
-    final key = target.mergeKey.single;
-    final stamp = target.editStamp;
-    final rows = await query('SELECT item."$key"${stamp == null ? '' : ', item."$stamp"'} '
-        'FROM "${target.name}" AS item WHERE ${_predicate(target)} LIMIT 2', [id]);
+  bool? matches(List<Map<String, Object?>> rows, StoredTable target, int nowMs) {
+    if (target.eraseKind != kind) throw StateError('Wrong deletion owner');
     if (rows.isEmpty) return null;
-    if (rows.length != 1 || rows.single[key] != id) {
+    if (rows.length != 1 || rows.single[target.mergeKey.single] != id) {
       throw StateError('Ambiguous deletion target');
     }
-    return suppresses(rows.single[stamp], nowMs);
+    return suppresses(rows.single[target.editStamp], nowMs);
   }
 
   Future<bool> suppress(Transaction txn, StoredTable target, int nowMs) async {
-    if (await matches(txn.rawQuery, target, nowMs) != true) return false;
-    final n = await txn.delete(target.name,
-        where: _predicate(target), whereArgs: [id]);
+    final owner = target.eraseOwner!;
+    if (matches(await owner.read(txn, id), target, nowMs) != true) return false;
+    final n = await owner.remove(txn, id);
     if (n != 1) throw StateError('Deletion did not affect one item');
     return true;
   }
 
   // SQLite resolves identifiers case-insensitively. Never read a view in
   // place of a table, or let a spelling change conceal its markers.
-  static Future<bool> hasTable(EraseQuery query) async =>
-      (await query("SELECT 1 FROM sqlite_master WHERE type='table' "
+  static Future<bool> hasTable(Database db) async =>
+      (await db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' "
           "AND name = 'erased' COLLATE NOCASE")).isNotEmpty;
 
   // Include the lowest signed rowid. Reject columns shadowing the cursor:
   // a foreign table must not hide a deletion behind a repeated page key.
-  static Stream<List<Map<String, Object?>>> pages(EraseQuery query) async* {
+  static Stream<List<Map<String, Object?>>> pages(Database db) async* {
     final columns = {
-      for (final r in await query('PRAGMA table_info(erased)'))
+      for (final r in await db.rawQuery('PRAGMA table_info(erased)'))
         (r['name'] as String).toLowerCase(),
     };
     if (columns.isEmpty) return;
     if (columns.contains('rowid')) throw StateError('Invalid deletion cursor');
-    final fields = [
-      for (final name in const ['kind', 'id', 'at_ms'])
-        columns.contains(name) ? name : 'NULL AS $name',
-    ].join(',');
-    int? after;
+    final complete = columns.containsAll(const ['kind', 'id', 'at_ms']);
+    var first = -0x8000000000000000;
     while (true) {
-      final page = await query(
-          'SELECT rowid AS _cursor,$fields FROM erased '
-          '${after == null ? '' : 'WHERE rowid > ? '}ORDER BY rowid LIMIT 400',
-          [if (after != null) after]);
+      // Count every row in an incomplete ledger without interpreting a
+      // missing field as an identity or timestamp.
+      final page = complete
+          ? await db.rawQuery('SELECT rowid AS _cursor,kind AS kind,id AS id,'
+              'at_ms AS at_ms FROM erased WHERE rowid >= ? ORDER BY rowid LIMIT 400',
+              [first])
+          : await db.rawQuery('SELECT rowid AS _cursor FROM erased '
+              'WHERE rowid >= ? ORDER BY rowid LIMIT 400', [first]);
       if (page.isEmpty) return;
       yield page;
-      if (page.length < 400) return;
-      after = page.last['_cursor'] as int;
+      final last = page.last['_cursor'] as int;
+      if (page.length < 400 || last == 0x7fffffffffffffff) return;
+      first = last + 1;
     }
   }
 }
