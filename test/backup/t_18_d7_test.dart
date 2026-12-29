@@ -148,9 +148,9 @@ void main() {
       databaseFactory = SqfliteDatabaseFactoryLogger(
         databaseFactoryFfi,
         options: SqfliteLoggerOptions(
-          type: SqfliteDatabaseFactoryLoggerType.invoke,
+          type: SqfliteDatabaseFactoryLoggerType.all,
           log: (e) {
-            if (e is SqfliteLoggerInvokeEvent && e.method == 'closeDatabase' &&
+            if (e is SqfliteLoggerDatabaseCloseEvent &&
                 progress.committed && observed == null) {
               observed = LocalDb.storeGeneration;
               throw StateError('source close');

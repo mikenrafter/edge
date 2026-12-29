@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'db.dart' show matchesResetFolder;
+
 /// Where the manual "Export database" / "Export encrypted" snapshots go.
 ///
 /// Their own folder, not the temp root: automatic backups, issue reports and
@@ -126,37 +128,47 @@ final _healthCopyName = RegExp(
     r'^(openstrap_(export_\d+\.db(\.osbk)?|report_\d+(\.zip|\.db\.gz)|(slice|days)_\d+\.db(-journal|-wal|-shm)?)|openstrap-report-\d{4}-\d{2}-\d{2}\.pdf'
     r'|openstrap-ecg-\d{4}-\d{2}-\d{2}-\d{6}-[A-Za-z0-9_]+\.pdf(\.part)?)$');
 
-/// Delete every copy of the health record the app has handed to a share
-/// sheet or staged in [tmpRoot]: manual exports, selected-day exports, CSV
-/// runs, issue-report archives and their intermediates.
-///
-/// For "Delete everything". The retention sweeps above keep the newest
-/// couple on purpose, and the OS purges the cache only when it likes, so a
-/// reset that wiped the database still left whole plaintext copies of it
-/// behind. Best effort: one undeletable file must not fail the reset.
+/// Purge only shares and their staging files, leaving rebuilt caches alone.
 Future<void> purgeSharedHealthCopies([Directory? tmpRoot]) async {
   try {
-    tmpRoot ??= await getTemporaryDirectory();
+    await _purge(tmpRoot ?? await getTemporaryDirectory(), sharesOnly: true);
   } catch (_) {
-    return;
+    // Best effort for the share-only caller.
   }
-  for (final name in const ['db_share', 'openstrap_csv']) {
-    try {
-      final d = Directory(p.join(tmpRoot.path, name));
-      if (d.existsSync()) await d.delete(recursive: true);
-    } catch (_) {}
-  }
+}
+
+/// Explicit reset also clears rebuilt caches and interrupted imports. Never
+/// sweep a shared desktop /tmp. The mobile app's temporary roots are private.
+Future<void> purgeResetFiles({Directory? cache, Directory? scratch}) async {
+  var incomplete = false;
   try {
-    for (final e in tmpRoot.listSync()) {
-      final name = p.basename(e.path);
-      // backup_* is the android backup staging dir; a killed write leaks it.
-      final hit = e is Directory
-          ? name.startsWith('backup_')
-          : e is File && _healthCopyName.hasMatch(name);
-      if (!hit) continue;
-      try {
-        await e.delete(recursive: true);
-      } catch (_) {}
+    await _purge(cache ?? await getTemporaryDirectory());
+  } catch (_) {
+    incomplete = true;
+  }
+  if (scratch != null || Platform.isAndroid || Platform.isIOS) {
+    try {
+      await _purge(scratch ?? Directory.systemTemp, system: true);
+    } catch (_) {
+      incomplete = true;
     }
-  } catch (_) {}
+  }
+  if (incomplete) throw const FileSystemException('Some cached files remain.');
+}
+
+Future<void> _purge(Directory root, {bool system = false, bool sharesOnly = false}) async {
+  FileSystemException? failure;
+  await for (final e in root.list(followLinks: false)) {
+    final name = p.basename(e.path);
+    final hit = e is Directory
+        ? matchesResetFolder(name, system: system, sharesOnly: sharesOnly)
+        : !system && e is File && _healthCopyName.hasMatch(name);
+    if (!hit) continue;
+    try {
+      await e.delete(recursive: e is Directory);
+    } on FileSystemException catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure != null) throw failure;
 }

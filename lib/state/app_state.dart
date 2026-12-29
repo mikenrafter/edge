@@ -128,7 +128,7 @@ import '../data/disk_space.dart' show freeDiskBytes;
 import '../data/storage_operation.dart'
     show StorageRingWindow, StorageRingRefusal, withStorageOperation;
 import '../data/substrate_archive.dart' show SubstrateArchivePolicy;
-import '../data/export_retention.dart' show purgeSharedHealthCopies;
+import '../data/export_retention.dart' show purgeResetFiles;
 import '../ecg/ble_ecg_transport.dart';
 import '../ecg/ecg_controller.dart';
 import '../ecg/ecg_guard_store.dart';
@@ -2124,7 +2124,12 @@ class AppState extends ChangeNotifier {
       invalidateLiveStepCalibration();
       // The copies already handed to share sheets (exports, CSVs, issue
       // reports) are the same records in plaintext, sitting in the cache.
-      await purgeSharedHealthCopies();
+      try {
+        await purgeResetFiles();
+      } on FileSystemException catch (e) {
+        backupCleanupError ??= e.toString();
+        _log('[reset] $e');
+      }
 
       // Surfaces outside the database that were still showing it. Neither
       // may stop the reset short of [signOut]: the primary band is still
@@ -2231,10 +2236,7 @@ class AppState extends ChangeNotifier {
         }
       } catch (e) {
         _log('[reset] prefs clear failed: $e');
-        // The saved folder and its grant both survive; say so.
-        if (Platform.isAndroid && folderToRelease != null) {
-          backupCleanupError ??= e.toString();
-        }
+        backupCleanupError ??= 'Some settings could not be cleared.';
       }
       appStatus = null;
       _appStatusGen++;

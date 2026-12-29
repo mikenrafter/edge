@@ -97,6 +97,11 @@ part 'db_schema_devices.dart';
 part 'db_coach_views.dart';
 part 'db_schema_features.dart';
 
+/// Only a local feature description can authorize a whole-folder deletion.
+bool matchesResetFolder(String name, {required bool system, required bool sharesOnly}) =>
+    kFeatureStores.any((feature) => feature.files.any((file) =>
+        file.matchesReset(name, system: system, sharesOnly: sharesOnly)));
+
 /// The database reset committed. The caller must finish clearing settings
 /// and closing the links even when a saved copy could not be removed.
 final class WipeCleanupIncomplete implements Exception {
