@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/export_retention.dart';
 import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/store/core/tables.dart';
 import 'package:openstrap_edge/store/store_gate.dart';
@@ -12,6 +14,18 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'backup_support.dart';
 import 'description_merge_test.dart' show sample;
+
+class _InterruptedListing extends Fake implements Directory {
+  _InterruptedListing(this.files);
+  final Iterable<File> files;
+
+  @override
+  Stream<FileSystemEntity> list({bool recursive = false, bool followLinks = true}) async* {
+    expect(followLinks, isFalse);
+    yield* Stream.fromIterable(files);
+    throw const FileSystemException('directory interrupted');
+  }
+}
 
 void main() {
   late BackupEnv env;
@@ -118,6 +132,75 @@ void main() {
     await db.execute('DROP TRIGGER fail_wipe');
     await LocalDb.wipeAll();
     expect(await saved.exists(), isFalse);
+  });
+
+  test('cold reset completes a pending replacement before matching files', () async {
+    await env.seedData();
+    final incoming = await LocalDb.exportCopy(includePrefs: false);
+    await LocalDb.close();
+    final saved = '$live.newer-103-123';
+    await File(incoming).copy('$live.restoring');
+    await File('$live.restore-note').writeAsString(jsonEncode({'newer': saved}));
+    await LocalDb.wipeAll();
+    expect(await File(saved).exists(), isFalse);
+    expect(await File('$live.restore-note').exists(), isFalse);
+    expect(await File('$live.restoring').exists(), isFalse);
+    expect(await (await LocalDb.instance).query('decoded_onehz'), isEmpty);
+  });
+
+  test('interrupted cleanup reports leftovers and retries orphan sidecars', () async {
+    final files = [for (final suffix in ['', '-wal', '-journal', '-shm'])
+      File('$live.newer-97-7$suffix')];
+    for (var stop = 0; stop < files.length; stop++) {
+      for (final f in files) {
+        await f.writeAsString('saved');
+      }
+      await db.insert('samples', {'ts': 1, 'ts_ms': 1000});
+      final old = LocalDb.storeGeneration;
+      final wipe = IOOverrides.runZoned(LocalDb.wipeAll, createDirectory: (path) {
+        expect(path, env.root.path);
+        return _InterruptedListing(files.take(stop));
+      });
+      await expectLater(wipe, throwsA(isA<WipeCleanupIncomplete>()));
+      expect(LocalDb.storeGeneration, old + 1);
+      await LocalDb.close();
+      db = await LocalDb.instance;
+      expect(await db.query('samples'), isEmpty);
+      expect(files.where((f) => f.existsSync()), files.skip(stop));
+      await LocalDb.wipeAll();
+      expect(files.where((f) => f.existsSync()), isEmpty);
+    }
+  });
+
+  test('reset clears described caches without touching namesakes or links', () async {
+    final cache = await env.root.createTemp('cache');
+    final scratch = await env.root.createTemp('scratch');
+    final owned = [
+      for (final name in ['osm_tiles', 'db_share', 'openstrap_csv', 'backup_A12B34'])
+        Directory('${cache.path}/$name'),
+      for (final kind in ['gz', 'restore', 'import', 'noopbak', 'noopfix'])
+        Directory('${scratch.path}/openstrap_${kind}_AA11BB'),
+    ];
+    final keep = [
+      Directory('${cache.path}/backup_personal'),
+      Directory('${cache.path}/openstrap_import_AA11BB'),
+      Directory('${scratch.path}/openstrap_import_AA11BB.more'),
+      Directory('${scratch.path}/osm_tiles'),
+      Directory('${scratch.path}/openstrap_other_AA11BB'),
+    ];
+    for (final dir in [...owned, ...keep]) {
+      await dir.create();
+      await File('${dir.path}/item').writeAsString('test');
+    }
+    final link = await Link('${cache.path}/backup_ABCDEF').create(keep.first.path);
+    await purgeResetFiles(cache: cache, scratch: scratch);
+    for (final dir in owned) {
+      expect(await dir.exists(), isFalse, reason: dir.path);
+    }
+    expect(await link.exists(), isTrue);
+    for (final dir in keep) {
+      expect(await File('${dir.path}/item').readAsString(), 'test');
+    }
   });
 
   test('pre_wipe_store_write_and_calculation_cannot_repopulate', () async {

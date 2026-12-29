@@ -117,12 +117,13 @@ void main() {
   for (final boundary in ['queued', 'snapshot', 'write', 'rename', 'delete']) {
     test('automatic backup yields after $boundary then resumes', () async {
       var ring = const StorageRingWindow();
+      var retried = false;
       var exports = 0, stamps = 0, deletes = 0;
       final destination = await env.root.createTemp('destination');
       final tmp = File('${env.root.path}/snapshot');
       void after(String stage) {
         if (stage == 'delete') deletes++;
-        if (stage == boundary) ring = const StorageRingWindow(ringing: true);
+        if (!retried && stage == boundary) ring = const StorageRingWindow(ringing: true);
       }
       final store = _Destination(destination, after);
       for (var day = 1; day <= 8; day++) {
@@ -162,6 +163,7 @@ void main() {
       expect((await store.list()).length,
           published && boundary == 'rename' ? 9 : 8);
       expect(await tryStorageOperation(0, () async => 1), 1);
+      retried = true;
       ring = const StorageRingWindow(ringing: false);
       expect((await runBackupIfDue(
         cadence: () => BackupCadence.daily, lastRun: () => null,

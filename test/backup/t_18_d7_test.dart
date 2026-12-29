@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/backup_extras.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/store/store_gate.dart';
+import 'package:sqflite_common/sqflite_logger.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'backup_support.dart';
@@ -136,16 +137,53 @@ void main() {
       });
     }
 
+    test('source close observes the new generation even when it fails', () async {
+      final table = await source('row');
+      final before = LocalDb.storeGeneration;
+      final progress = RestoreProgress();
+      int? observed;
+      final original = databaseFactory;
+      // Report failure immediately after the real source connection closes.
+      // ignore: experimental_member_use
+      databaseFactory = SqfliteDatabaseFactoryLogger(
+        databaseFactoryFfi,
+        options: SqfliteLoggerOptions(
+          type: SqfliteDatabaseFactoryLoggerType.invoke,
+          log: (e) {
+            if (e is SqfliteLoggerInvokeEvent && e.method == 'closeDatabase' &&
+                progress.committed && observed == null) {
+              observed = LocalDb.storeGeneration;
+              throw StateError('source close');
+            }
+          },
+        ),
+      );
+      try {
+        await expectLater(LocalDb.importFromDbFile(path, progress: progress),
+            throwsA(isA<StateError>().having((e) => e.message, 'error', 'source close')));
+      } finally {
+        databaseFactory = original;
+      }
+      await refused(before);
+      expect(await LocalDb.withReadExecutor((x) => x.query(table)), hasLength(1));
+      expect(observed, before + 1);
+      expect(LocalDb.storeGeneration, before + 1);
+    });
+
     test('checkpoint failure after commit cannot undo publication', () async {
       await source('attached');
-      await db.execute("INSERT INTO day_checkpoint VALUES "
-          "('2026-01-01', 1, 1, '', 1, X'00', X'00', NULL, 1)");
       await db.execute('CREATE TRIGGER reject_cleanup BEFORE DELETE ON day_checkpoint '
           "BEGIN SELECT RAISE(ABORT, 'checkpoint'); END");
       final before = LocalDb.storeGeneration;
       final generations = <int>[];
-      LocalDb.debugBeforePageCommit = (_) async {
+      LocalDb.debugBeforePageCommit = (tx) async {
         generations.add(LocalDb.storeGeneration);
+        // Rotation already cleared old checkpoints in this transaction.
+        // Fail only the final cleanup of a checkpoint written during merge.
+        if (generations.length == 1) {
+          await tx.execute("INSERT INTO day_checkpoint VALUES "
+              "('2026-01-01', 1, 1, '', 1, X'00', X'00', NULL, 1)");
+        }
       };
       await expectLater(LocalDb.importFromDbFile(path),
           throwsA(isA<DatabaseException>()));
