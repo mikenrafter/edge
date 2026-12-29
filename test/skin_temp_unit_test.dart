@@ -48,8 +48,8 @@ void main() {
   group('structural: skin_temp_raw and skin_temp_c never write from each '
       'other\'s value', () {
     test('no lib/ file crosses skin_temp_raw <-> skin_temp_c', () {
-      // Cites lib/ble/adapters/adapter.dart's per-family signal-declaration
-      // doc comment as the invariant being enforced: a family reports at
+      // Cites the `NeutralSample.skinTempC` doc comment in
+      // lib/band/core/neutral_sample.dart as the invariant: a family reports at
       // most one of these two per row, and no writer may launder one into
       // the other's column.
       final rawKey = RegExp(r"'skin_temp_raw'\s*:");

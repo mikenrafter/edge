@@ -2,8 +2,9 @@
 //
 // Dart AOT has no runtime code loading, no `dart:mirrors`, and lazy static
 // initialisation defeats import-for-side-effects registration (ASSUMPTIONS
-// E4), so this is a hand-maintained `const` list. Add device metadata in band/core and wire
-// details here. Revisit past ~50 entries.
+// E4), so this is a hand-maintained `const` list. To add a band,
+// put its id, label, category and signals in `band/core/device_catalogue.dart`
+// and its entry here. Revisit past ~50 entries.
 //
 // SCOPE — this file is the IDENTITY half only. The session seam now exists in
 // `adapter.dart` (`BandAdapter` / `BandLink` / `BandEvent`) and an adapter
