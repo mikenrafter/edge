@@ -11763,11 +11763,10 @@ class LocalDb {
                 }
                 if (t == 'sync_cursor') {
                   final name = '${row['name']}';
-                  // Same-install salvage keeps health and alarm state.
-                  // The pace guard describes the sessions in a whole copy.
-                  // A merge cannot certify the target's existing estimates.
-                  if (name == _kVo2maxPaceGuardCursor ||
-                      _setupCursors.contains(name) ||
+                  // Salvage keeps this install's estimates and needs their
+                  // marker so the next cleanup leaves them intact.
+                  if (!tolerant && name == _kVo2maxPaceGuardCursor) continue;
+                  if (_setupCursors.contains(name) ||
                       name.startsWith(_cleanupPrefix)) {
                     continue;
                   }
