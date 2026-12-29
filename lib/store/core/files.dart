@@ -11,8 +11,7 @@ final class StoredFolder {
 
   // Only direct children of a private root can be swept. Nested folders
   // follow their parent. Voice and automatic backup have their own owners.
-  bool matchesReset(String name, {required bool system, required bool sharesOnly}) {
-    if (sharesOnly && kind != StoredKind.running) return false;
+  bool matchesReset(String name, {required bool system}) {
     if (kind != StoredKind.running && kind != StoredKind.rebuilt) return false;
     final slash = path.lastIndexOf('/');
     if (slash < 0) return false;

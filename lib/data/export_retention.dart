@@ -128,15 +128,6 @@ final _healthCopyName = RegExp(
     r'^(openstrap_(export_\d+\.db(\.osbk)?|report_\d+(\.zip|\.db\.gz)|(slice|days)_\d+\.db(-journal|-wal|-shm)?)|openstrap-report-\d{4}-\d{2}-\d{2}\.pdf'
     r'|openstrap-ecg-\d{4}-\d{2}-\d{2}-\d{6}-[A-Za-z0-9_]+\.pdf(\.part)?)$');
 
-/// Purge only shares and their staging files, leaving rebuilt caches alone.
-Future<void> purgeSharedHealthCopies([Directory? tmpRoot]) async {
-  try {
-    await _purge(tmpRoot ?? await getTemporaryDirectory(), sharesOnly: true);
-  } catch (_) {
-    // Best effort for the share-only caller.
-  }
-}
-
 /// Explicit reset also clears rebuilt caches and interrupted imports. Never
 /// sweep a shared desktop /tmp. The mobile app's temporary roots are private.
 Future<void> purgeResetFiles({Directory? cache, Directory? scratch}) async {
@@ -156,12 +147,12 @@ Future<void> purgeResetFiles({Directory? cache, Directory? scratch}) async {
   if (incomplete) throw const FileSystemException('Some cached files remain.');
 }
 
-Future<void> _purge(Directory root, {bool system = false, bool sharesOnly = false}) async {
+Future<void> _purge(Directory root, {bool system = false}) async {
   FileSystemException? failure;
   await for (final e in root.list(followLinks: false)) {
     final name = p.basename(e.path);
     final hit = e is Directory
-        ? matchesResetFolder(name, system: system, sharesOnly: sharesOnly)
+        ? matchesResetFolder(name, system: system)
         : !system && e is File && _healthCopyName.hasMatch(name);
     if (!hit) continue;
     try {
