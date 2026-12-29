@@ -25,6 +25,51 @@ Future<DayResultWriteResult> _write({
   readiness: readiness, source: source, series: series,
 );
 
+const _old = {'rhr': 52.0, 'rmssd': 61.0, 'readiness': 74.0};
+const _new = {'rhr': 57.0, 'rmssd': 43.0, 'readiness': 48.0};
+
+Future<DayResultWriteResult> _scored(
+  Map<String, double> scalars, {
+  DayResultWrite reason = DayResultWrite.ordinary,
+  bool imported = false,
+}) => LocalDb.putDayResult(
+  dayId: edDay,
+  algoVersion: kAlgoVersion,
+  reason: reason,
+  payloadJson: jsonEncode({if (imported) 'imported': true, 'scalars': scalars}),
+  windowJson: '{"onset_ms":1,"offset_ms":2}',
+  finalized: true,
+  rhr: scalars['rhr'],
+  rmssd: scalars['rmssd'],
+  readiness: scalars['readiness'],
+  series: scalars,
+  source: imported ? 'whoop_export' : 'band',
+  seriesMethod: (key) => (method: key, family: 'test', cls: 'measured'),
+);
+
+// Snapshot the actual stored JSON strings and all columns, including the
+// computed timestamp, version stamp and method labels. Compare every byte.
+Future<List<int>> _storedBytes() async {
+  final db = await LocalDb.instance;
+  return utf8.encode(jsonEncode({
+    for (final table in ['day_result', 'metric_series', 'metric_series_version', 'metric_method'])
+      table: await db.query(table, orderBy: 'rowid'),
+  }));
+}
+
+Future<void> _expectScalars(Map<String, double> values) async {
+  final db = await LocalDb.instance;
+  final row = (await db.query('day_result')).single;
+  expect(row['finalized'], 1);
+  expect(row['algo_version'], kAlgoVersion);
+  final payload = SeriesCodec.decodePayloadJson(row['payload_json'])!;
+  for (final entry in values.entries) {
+    expect(row[entry.key], entry.value, reason: entry.key);
+    expect(payload['scalars'], containsPair(entry.key, entry.value));
+    expect(await LocalDb.metricValueOn(edDay, entry.key), entry.value);
+  }
+}
+
 void main() {
   edInit();
   setUp(() => edFresh('day_write_freeze_test.db'));
@@ -65,22 +110,41 @@ void main() {
     expect(await (await LocalDb.instance).query('day_result'), hasLength(2));
   });
 
-  for (final reason in [DayResultWrite.userRederive, DayResultWrite.baselineRescan]) {
-    test('$reason may replace a finalized measured row', () async {
-      await _write();
-      expect(await _write(reason: reason, payload: '{}'), isA<DayResultStored>());
-      expect((await LocalDb.dayResult(edDay))!['payload_json'], '{}');
+  for (final reason in [
+    DayResultWrite.userRederive,
+    DayResultWrite.baselineRescan,
+    DayResultWrite.importSnapshotReplace,
+  ]) {
+    test('$reason lands the new finalized scalars in every representation', () async {
+      final snapshot = reason == DayResultWrite.importSnapshotReplace;
+      expect(await _scored(_old, imported: snapshot), isA<DayResultStored>());
+      await _expectScalars(_old);
+      final before = await _storedBytes();
+      final denied = await _scored(_new);
+      expect((denied as Refused).reason, DayResultRefusal.finalized);
+      expect(await _storedBytes(), before);
+      expect(await _scored(_new, reason: reason), isA<DayResultStored>());
+      await _expectScalars(_new);
     });
   }
 
-  test('a snapshot can be superseded but a measured day survives import', () async {
-    const reason = DayResultWrite.importSnapshotReplace;
-    await _write(payload: _snapshot);
-    expect(await _write(reason: reason), isA<DayResultStored>());
-    final result = await _write(reason: reason, payload: _snapshot);
-    expect((result as Refused).reason, DayResultRefusal.measured);
-    expect((await LocalDb.dayResult(edDay))!['payload_json'], _measured);
-  });
+  for (final (reason, refusal) in [
+    (DayResultWrite.ordinary, DayResultRefusal.finalized),
+    (DayResultWrite.readinessBackfill, DayResultRefusal.finalized),
+    (DayResultWrite.importSnapshotReplace, DayResultRefusal.measured),
+    (DayResultWrite.valueIdenticalReencode, DayResultRefusal.changedValues),
+  ]) {
+    test('$reason leaves the finalized day and all series byte-identical', () async {
+      expect(await _scored(_old), isA<DayResultStored>());
+      await _expectScalars(_old);
+      final before = await _storedBytes();
+      final result = await _scored(_new, reason: reason,
+          imported: reason == DayResultWrite.importSnapshotReplace);
+      expect((result as Refused).reason, refusal);
+      expect(await _storedBytes(), before);
+      await _expectScalars(_old);
+    });
+  }
 
   test('a measured raw import can advance only its own snapshot edge', () async {
     String raw(int edge) => jsonEncode({'import_snapshot': true, 'data_edge_sec': edge});
@@ -94,26 +158,46 @@ void main() {
         payload: _snapshot), isA<Refused>());
   });
 
-  test('the codec exception cannot edit values, flags or trends', () async {
-    final legacy = jsonEncode({'series': {'hr_curve': [
-      for (var i = 0; i < 40; i++) {'t': 60 * i, 'v': 65 + i},
-    ]}});
-    await _write();
+  test('a lossless re-encode preserves populated scalars, flags and trends', () async {
+    final legacy = jsonEncode({
+      'scalars': _old,
+      'series': {'hr_curve': [
+        for (var i = 0; i < 40; i++) {'t': 60 * i, 'v': 65 + i},
+      ]},
+    });
+    await _scored(_old);
     final db = await LocalDb.instance;
     await db.update('day_result', {'payload_json': legacy, 'computed_at': 42});
-    const reason = DayResultWrite.valueIdenticalReencode;
     final encoded = SeriesCodec.encodePayloadJson(legacy);
     expect(encoded, isNot(legacy));
-    expect(await _write(reason: reason, payload: encoded), isA<DayResultStored>());
-    final after = await LocalDb.dayResult(edDay);
-    expect(after!['payload_json'], encoded);
+    Future<DayResultWriteResult> rewrite(String payload, {
+      bool finalized = true,
+      double? readiness,
+      Map<String, double?> series = const {},
+    }) => LocalDb.putDayResult(
+      dayId: edDay,
+      algoVersion: kAlgoVersion,
+      reason: DayResultWrite.valueIdenticalReencode,
+      payloadJson: payload,
+      windowJson: '{"onset_ms":1,"offset_ms":2}',
+      finalized: finalized,
+      rhr: _old['rhr'],
+      rmssd: _old['rmssd'],
+      readiness: readiness ?? _old['readiness'],
+      series: series,
+    );
+
+    expect(await rewrite(encoded), isA<DayResultStored>());
+    final after = (await LocalDb.dayResult(edDay))!;
+    expect(after['payload_json'], encoded);
     expect(after['computed_at'], 42);
-    expect(await _write(reason: reason), isA<Refused>());
-    expect(await _write(reason: reason, payload: legacy, finalized: false), isA<Refused>());
-    expect(await _write(reason: reason, payload: legacy, readiness: 50), isA<Refused>());
-    expect(await _write(reason: reason, payload: legacy, series: {'hr': 42}), isA<Refused>());
-    expect(await LocalDb.dayResult(edDay), after);
-    expect(await db.query('metric_series'), isEmpty);
+    await _expectScalars(_old);
+    final before = await _storedBytes();
+    expect(await rewrite(_measured), isA<Refused>());
+    expect(await rewrite(legacy, finalized: false), isA<Refused>());
+    expect(await rewrite(legacy, readiness: 50), isA<Refused>());
+    expect(await rewrite(legacy, series: {'hr': 42}), isA<Refused>());
+    expect(await _storedBytes(), before);
   });
 
   test('a refused calibration cannot leave its trend behind', () async {
