@@ -31,7 +31,6 @@ String _text(StringLiteral node) => switch (node) {
   AdjacentStrings() => node.strings.map(_text).join(),
   StringInterpolation() => node.elements
       .map((e) => e is InterpolationString ? e.value : '?').join(),
-  _ => '',
 };
 
 class _Floor extends RecursiveAstVisitor<void> {

@@ -4,9 +4,9 @@ import 'numbers.dart';
 import 'tables.dart';
 
 typedef _Insert = Future<int> Function(String, [List<Object?>?]);
-typedef _Query = Future<List<Map<String, Object?>>> Function(String, [List<Object?>?]);
+typedef BuildLineQuery = Future<List<Map<String, Object?>>> Function(String, [List<Object?>?]);
 
-Future<List<Map<String, Object?>>> readBuildLine(_Query query, {bool lineOnly = false}) =>
+Future<List<Map<String, Object?>>> readBuildLine(BuildLineQuery query, {bool lineOnly = false}) =>
     query(lineOnly ? 'SELECT line FROM build_line' : 'SELECT * FROM build_line');
 
 Future<void> markBuildLine(Database db) async {
