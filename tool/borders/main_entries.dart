@@ -53,7 +53,9 @@ final mainLeafImports = Map<String, Set<String>>.unmodifiable({
     if (entry.value.imports.isNotEmpty) entry.key: entry.value.imports,
 });
 
-// New decisions must enumerate their callers and the complete private graph.
+// New decisions must enumerate their main callers and the complete private
+// graph. Owner modules are not checked here: ownerImports and the l10n
+// exemption in engine.dart decide which of them may reach an entry.
 const exactMainEntries = <MainEntry>[];
 
 /// Each prefix gives the walk a finite state even in an export cycle.
