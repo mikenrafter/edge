@@ -80,6 +80,7 @@ import 'series_codec.dart';
 import 'substrate_archive.dart';
 
 part 'db_export.dart';
+part 'db_restore_open.dart';
 part 'db_day_reads.dart';
 part 'db_day_results.dart';
 part 'db_input_revisions.dart';
@@ -11982,33 +11983,8 @@ class LocalDb {
   }
 
   static Future<ImportSummary> _importFromDbFile(String path,
-      {RestoreProgress? progress}) async {
-    if (!await File(path).exists()) {
-      throw const FileSystemException('Backup file not found');
-    }
-    if (await sniffFile(path) != ImportContainer.gzip) {
-      return _restoreFromDbFile(path, progress);
-    }
-    final work = await Directory.systemTemp.createTemp('openstrap_restore_');
-    try {
-      final inflated = await inflateGzip(path, work);
-      if (inflated == null ||
-          await sniffFile(inflated) != ImportContainer.sqlite) {
-        throw const ImportFormatException(
-          'That file unpacked to something that is not an OpenStrap database.',
-        );
-      }
-      return await _restoreFromDbFile(inflated, progress);
-    } finally {
-      // The inflated copy is a full second copy of the database, so it goes
-      // whether the import worked or not.
-      try {
-        if (work.existsSync()) await work.delete(recursive: true);
-      } catch (_) {
-        /* the OS reclaims the temp dir eventually */
-      }
-    }
-  }
+      {RestoreProgress? progress}) =>
+      _ldbWithRestoreSource(path, (source) => _restoreFromDbFile(source, progress));
 
   /// Startup defaults alone do not establish an install. Setup, a successful
   /// prior restore, or hand-entered/history rows do, even without a band.
@@ -12021,72 +11997,14 @@ class LocalDb {
   /// [pending] skips the table probe (a failed merge committed rows) but keeps
   /// the onboarding signals, so a user who finished setup since is not fresh.
   static Future<bool> _backupPrefsFreshInstall(Database db,
-      {bool pending = false}) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-    if (prefs.getBool('onboard.completed') == true ||
-        prefs.containsKey('onboarding_choice') ||
-        prefs.containsKey('local_profile_json') ||
-        await getCursor(_kSettingsImported) != null) {
-      return false;
-    }
-    if (pending) return true;
-    final candidates = {
-      ..._restoreEditedKeys.keys,
-      'decoded_onehz', 'decoded_rr', 'samples', 'day_result', 'observation',
-      'sessions', 'journal', 'substrate_archive', 'raw_archive',
-      'imported_workout', 'imported_measurement', 'lab_result', 'food_entry',
-      'med_dose', 'strength_set', 'cycle_log', 'breathing_session', 'sleep_nap',
-    };
-    // Some stores, including raw_archive, are created lazily.
-    final tables = {for (final row in await db.rawQuery(
-        "SELECT name FROM sqlite_master WHERE type = 'table'")) row['name']};
-    final probes = [for (final table in candidates)
-        if (tables.contains(table)) 'EXISTS(SELECT 1 FROM $table)'];
-    if (probes.isEmpty) return true;
-    return (await db.rawQuery('SELECT ${probes.join(' OR ')} AS populated'))
-        .single['populated'] == 0;
-  }
+      {bool pending = false}) =>
+      _ldbBackupPrefsFreshInstall(db, pending: pending);
 
   static Future<ImportSummary> _restoreFromDbFile(String path,
       [RestoreProgress? progress]) async {
     final db = await instance;
-    // Old database-only backups need no preference store. Inspect the copy
-    // before merge, which can make a new phone look established.
-    final src = await openDatabase(path, readOnly: true, singleInstance: false);
-    final bool hasSettings;
-    final bool hasUnifiedAlarms;
-    final List<Map<String, Object?>>? legacyBackupRows;
-    final bool skipLegacySchedule;
-    try {
-      hasSettings = await _objectType(src, 'backup_prefs') == 'table';
-      final hasLegacySchedule =
-          await _objectType(src, 'alarm_schedule') == 'table' &&
-              (await src.rawQuery('SELECT 1 FROM alarm_schedule LIMIT 1'))
-                  .isNotEmpty;
-      final srcHasAlarmsTable = await _objectType(src, 'alarms') == 'table';
-      hasUnifiedAlarms = srcHasAlarmsTable &&
-          (await src.rawQuery('SELECT 1 FROM alarms LIMIT 1')).isNotEmpty;
-      final srcHasAlarmsMigrated =
-          await _objectType(src, 'sync_cursor') == 'table' &&
-              (await src.rawQuery(
-                "SELECT 1 FROM sync_cursor WHERE name = 'alarms_migrated_v1' LIMIT 1",
-              ))
-                  .isNotEmpty;
-      // Only treat as a legacy-only backup when `alarms` is absent or never
-      // migrated yet; a modern backup with an empty `alarms` table (after
-      // migration) intentionally has no alarms.
-      final isLegacyOnlyBackup = hasLegacySchedule &&
-          !hasUnifiedAlarms &&
-          !(srcHasAlarmsTable && srcHasAlarmsMigrated);
-      skipLegacySchedule = hasUnifiedAlarms ||
-          (srcHasAlarmsTable && srcHasAlarmsMigrated);
-      legacyBackupRows = isLegacyOnlyBackup
-          ? await src.query('alarm_schedule')
-          : null;
-    } finally {
-      await src.close();
-    }
+    final (:hasSettings, :hasUnifiedAlarms, :legacyBackupRows, :skipLegacySchedule) =
+        await _ldbInspectRestore(path);
     final hasSchedule = hasUnifiedAlarms || legacyBackupRows != null;
     final fresh = hasSettings &&
         await _backupPrefsFreshInstall(db,
@@ -12203,165 +12121,6 @@ class LocalDb {
     return summary;
   }
 
-  /// Merge every table [tables] names from the database file at [path] into
-  /// this one.
-  ///
-  /// [only] overrides the table list and its ORDER — used by [_openOrRebuild],
-  /// which wants the irreplaceable tables first. [tolerant] isolates each table
-  /// behind its own catch: a rebuild salvaging a genuinely damaged file must
-  /// lose that table and keep going, where a user-initiated restore of a file
-  /// they chose must still fail loudly rather than report a partial success.
-  /// Every table a backup restore (and the tolerant rebuild salvage)
-  /// merges, in order: independent tables first; all use INSERT OR
-  /// REPLACE so re-import is safe.
-  static const List<String> _restoreTables = [
-      // Hand-entered rows first. Nothing regenerates these, so if a merge is
-      // ever cut short (an OOM, a damaged source) they are the ones already
-      // banked. They were also simply MISSING here until now — nutrition,
-      // medication, strength sets, symptoms and routes did not survive a
-      // backup/restore round trip at all, the same omission `wipeAll` documents.
-      'alarm_schedule',
-      'alarms',
-      'journal',
-      'journal_metric',
-      'journal_field_def',
-      'lab_result',
-      'lab_marker_def',
-      'strength_set',
-      'exercise_def',
-      'food_entry',
-      'food_def',
-      'med_def',
-      'med_dose',
-      'cycle_log',
-      'cycle_symptom',
-      'breathing_session',
-      // Vendor-computed, typed-in and imported scalars. In the hand-entered
-      // block because a third of it IS hand-entered and nothing regenerates
-      // any of it — a `reports` band trims its own history, and the app whose
-      // export the imported rows came from may be uninstalled by now.
-      'observation',
-      'workout_route',
-      'workout_split',
-      // The user's sleep corrections. These are the ONLY copy of them — the
-      // detector's output is deliberately not baked in, so a restore that
-      // skipped these would silently reinstate every nap the user had deleted
-      // and lose every one they logged.
-      'sleep_override',
-      'sleep_nap',
-      // A ring's own hypnogram. Nothing here can re-derive it.
-      'vendor_sleep_epoch',
-      'workout_suggestions',
-      // Keep the decision merge after both kinds of accepted activity.
-      'sessions',
-      'session_sensor',
-      // The recorded round boundaries and their plans cannot be rebuilt.
-      'hyrox_session',
-      'hyrox_segment',
-      'triathlon_session',
-      'triathlon_segment',
-      'activity_suggestions',
-      'activity_review_meta',
-      'activity_review_days',
-      'samples',
-      'events',
-      'decoded_onehz',
-      'decoded_rr',
-      // The only copy of what a paired sensor measured during a session — the
-      // band cannot re-deliver it, so a restore that skipped it loses it.
-      'external_hr',
-      // Re-readable from the health store, but only for as long as that app is
-      // installed and that permission is granted — cheaper to carry.
-      'imported_measurement',
-      // Same reasoning, and more so: a route is thousands of points that the
-      // source app may have deleted since. `workout_route` is already in this
-      // list above and carries the imported routes too.
-      'imported_workout',
-      // The archive of frames we could not decode (kept, except the thinning
-      // in [thinRawArchiveBefore]). exportCopy() is a whole-database
-      // VACUUM INTO, so these rows DO leave the device —
-      // leaving the table out here meant a backup/restore round trip silently
-      // dropped them, in the one table whose entire purpose is that a frame is
-      // never lost. Keyed by `hex`, so two same-counter frames from different
-      // boots both survive the merge.
-      'raw_archive',
-      'band_events',
-      'band_battery',
-      'day_result',
-      'metric_series',
-      'metric_series_version',
-      'metric_method',
-      // Every day's step windows. Append-only with an AUTOINCREMENT id, so the
-      // merge drops the id and skips windows already here (see below).
-      'live_coverage',
-      'notifications',
-      'baselines',
-      // Calibration observations cannot be rebuilt once raw is pruned.
-      'step_calibration',
-      'step_calibration_day',
-      'live_step_calibration',
-      'live_step_calibration_run',
-      // The devices this phone knows about — so a SECONDARY device's identity
-      // survives a backup/restore round trip rather than leaving its rows in
-      // `decoded_onehz` pointing at a `device_id` nothing can name. The PRIMARY
-      // row is deliberately skipped on the way in; see the guard below.
-      'device',
-      'device_coverage',
-      'signal_priority',
-      // WHOOP MG ECG: a user-initiated reading, its exact accepted packets
-      // and the raw R16 records history recovered for it. None regenerates —
-      // the band trimmed its copy on ACK. Parent before child so a restore
-      // cut short never leaves packets without their reading.
-      'ecg_reading',
-      'ecg_reading_packet',
-      'ecg_raw_packet',
-      'sync_cursor',
-      // The compressed copy of pruned decoded substrate. Merged, not
-      // replaced: see [SubstrateArchive.restoreRows] — local wins, a restore
-      // can only add seconds. Last: the biggest and slowest table, so a
-      // restore cut short has already landed everything above it.
-      'substrate_archive',
-  ];
-
-  /// Restore tables whose rows the user edits in place, keyed the way the
-  /// app writes them, with the column that says when (null: none — the local
-  /// row wins). `journal_metric` and `strength_set` are keyed by their SET
-  /// (one day's fields, one session's sets), because the app rewrites each
-  /// as a whole and a row-by-row merge splices two versions together.
-  static const Map<String, (List<String>, String?)> _restoreEditedKeys = {
-    // Keep configured weekdays; a restore fills only absent schedule slots.
-    'alarm_schedule': (['weekday'], null),
-    'alarms': (['id'], 'updated_at'),
-    'journal': (['date'], 'updated_at'),
-    'journal_metric': (['date'], 'updated_at'),
-    // A habit/field DEFINITION the user edits in place (its label, and since
-    // v66 its weekday schedule). No edit stamp: local wins, so restoring an
-    // older backup — one taken before `weekdays` existed, or before the user
-    // narrowed the schedule — keeps the live definition instead of a REPLACE
-    // resetting `weekdays` to the column default (every day). A field the
-    // backup has and this install has lost is still restored.
-    'journal_field_def': (['key'], null),
-    'lab_result': (['marker', 'taken_on'], 'updated_at'),
-    'cycle_symptom': (['date'], 'updated_at'),
-    'sleep_override': (['day_id'], 'created_at'),
-    // A dose slot is re-marked in place (taken, skipped, cleared), so an older
-    // backup would flip a dose logged since back to what it said then.
-    'med_dose': (['med_key', 'date', 'slot_min'], 'updated_at'),
-    // A retimed schedule moves its past doses to the new minute, so the
-    // backup's old schedule would leave every dose logged since at a minute
-    // no slot reads, and bring the old reminder back. No edit stamp: local wins.
-    'med_def': (['key'], null),
-    // Edited in place from the food log; `update` restamps `updated_at`.
-    'food_entry': (['id'], 'updated_at'),
-    // Refit from every admissible finalized day, so an older backup's profile
-    // was fit from fewer days and would scale counter steps by a stale factor
-    // until the next refit.
-    'step_calibration': (['device_family', 'wearing'], 'updated_ts'),
-    'cycle_log': (['date'], null),
-    'sessions': (['id'], null),
-    'strength_set': (['session_id'], null),
-  };
-
   /// `raw_archive` out of a backup, whichever layout wrote it: the frame
   /// store of this build, the hex-keyed table of an older one, or both (a
   /// file saved mid-move). Every row is rebuilt through [rawArchiveRow], so a
@@ -12429,7 +12188,7 @@ class LocalDb {
   }
 
   @visibleForTesting
-  static List<String> get restoreTablesForTest => _restoreTables;
+  static List<String> get restoreTablesForTest => _ldbRestoreTables();
 
   @visibleForTesting
   static List<String> get salvageTablesForTest => _salvageTables;
@@ -12565,6 +12324,14 @@ class LocalDb {
     return [for (final c in pk) c['name'] as String];
   }
 
+  /// Merge every table the restore list names from the database file at [path] into
+  /// this one.
+  ///
+  /// [only] overrides the table list and its ORDER — used by [_openOrRebuild],
+  /// which wants the irreplaceable tables first. [tolerant] isolates each table
+  /// behind its own catch: a rebuild salvaging a genuinely damaged file must
+  /// lose that table and keep going, where a user-initiated restore of a file
+  /// they chose must still fail loudly rather than report a partial success.
   static Future<Map<String, int>> _mergeFromDbFile(
     String path, {
     List<String>? only,
@@ -12643,7 +12410,7 @@ class LocalDb {
     // rows, and the pass that recomposes naps must run again over them.
     await deleteComputeFreshness(kNapReviewQueueKey);
     final src = await openDatabase(path, readOnly: true);
-    const tables = _restoreTables;
+    final tables = _ldbRestoreTables();
     const bulkTables = {
       'decoded_onehz',
       'decoded_rr',
@@ -12714,7 +12481,7 @@ class LocalDb {
     // Session ids whose imported hyrox_session row the merge skipped (locally
     // discarded or newer). Their segment rows must be skipped too: segments
     // follow their parent's verdict, and hyrox_session is merged before
-    // hyrox_segment in _restoreTables, so the set is complete before the
+    // hyrox_segment in _ldbRestoreTables, so the set is complete before the
     // segment pass starts.
     final skippedHyrox = <String>{};
     try {
@@ -13445,7 +13212,7 @@ class LocalDb {
           //
           // Snapshotted BEFORE the table merges, so a key the backup fills in
           // on page 1 does not read as "local" on page 2.
-          final edited = _restoreEditedKeys[t];
+          final edited = _ldbRestoreEditedKeys()[t];
           final localEdits = <String, int>{};
           String editKey(Map<String, Object?> r) =>
               [for (final c in edited!.$1) '${r[c]}'].join('|');
