@@ -1,7 +1,9 @@
 part of 'app_state.dart';
 
-/// Owns activity writes, their external effects and the settled workout
-/// windows for one repository. The repository supplies confirmation transactions.
+/// Owns the [ManualActivityCommands] writes and the settled workout windows for
+/// one repository. The repository supplies confirmation transactions.
+/// Callers of [logManualWorkout] and [setWorkoutWindow] export the saved row.
+/// The other Health exports for these commands start here.
 final class _ManualActivityCommands implements ManualActivityCommands {
   _ManualActivityCommands(this.data);
 
