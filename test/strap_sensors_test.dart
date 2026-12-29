@@ -17,7 +17,7 @@ import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/substrate.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/gps/route_models.dart';
 import 'package:openstrap_edge/integrations/tcx.dart';
 import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart'
@@ -360,7 +360,7 @@ void main() {
       'created_at': _t0 + 600,
     });
     // Opening it with the flag on scores it from the strap and stamps it.
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('stamped');
     Future<Map<String, dynamic>> served() async =>
         (await LocalDb.sessionsInRange(_t0 - 1, _t0 + 1)).single;
@@ -399,13 +399,13 @@ void main() {
     await _bank(kGarmin, [
       for (var t = _t0; t <= _t0 + 600; t += 60) _s(t, hr: 90),
     ]);
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), {kGarmin.id});
     // second pass: the stamp must not trip the rescore guard
     await (await LocalDb.instance)
         .update('sessions', {'avg_hr': null}, where: 'id = ?', whereArgs: ['ring']);
-    final again = await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    final again = await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(again, isNotNull);
     final stored = await (await LocalDb.instance).query('sessions',
@@ -448,7 +448,7 @@ void main() {
         'az': 1.0,
       });
     }
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), isEmpty,
         reason: 'band rows own the window now');
@@ -483,7 +483,7 @@ void main() {
         'az': 1.0,
       });
     }
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), {kGarmin.id});
     final stored = await db.query('sessions',
@@ -521,7 +521,7 @@ void main() {
         'az': 1.0,
       });
     }
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), {kGarmin.id});
   });
@@ -554,7 +554,7 @@ void main() {
         'az': 1.0,
       });
     }
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), {kGarmin.id});
   });
@@ -585,7 +585,7 @@ void main() {
         'az': 1.0,
       });
     }
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), {kGarmin.id},
         reason: 'the stored wearable strain survived, so the stamp stays');
@@ -623,7 +623,7 @@ void main() {
       });
     }
     LocalDb.sessionWearableSource = null;
-    final out = await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    final out = await createLocalRepository(getProfileMap: () => {'age': 30})
         .setWorkoutWindow('ring', startTs: t0 + 60, endTs: t0 + 540);
     final id = out['workout_id'] as String;
     expect(await LocalDb.sessionSensorsOf('ring'), isEmpty);
@@ -659,7 +659,7 @@ void main() {
       });
     }
     LocalDb.sessionSensorSources = {kBleHrs.id};
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('strap');
     expect(await LocalDb.sessionSensorsOf('strap'), {kBleHrs.id});
     LocalDb.sessionSensorSources = const {};
@@ -800,9 +800,9 @@ void main() {
     });
     await LocalDb.stampSessionSensor('strap', kBleHrs.id);
     LocalDb.sessionSensorSources = const {};
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .rescoreRecentSessions();
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('strap');
     final stored = (await LocalDb.session('strap'))!;
     expect(stored['strain'], 12.5, reason: "the band's minutes overwrote it");
@@ -997,7 +997,7 @@ void main() {
         'az': 1.0,
       });
     }
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), contains(kGarmin.id));
   });
@@ -1029,7 +1029,7 @@ void main() {
       });
     }
     LocalDb.sessionWearableSource = null;
-    await LocalRepositoryImpl(getProfileMap: () => {'age': 30})
+    await createLocalRepository(getProfileMap: () => {'age': 30})
         .getWorkout('ring');
     expect(await LocalDb.sessionSensorsOf('ring'), {kGarmin.id});
     final served = (await LocalDb.sessionsInRange(t0 - 1, t0 + 1)).single;

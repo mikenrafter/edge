@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
 import 'package:openstrap_edge/models/payloads.dart' show todayHeadlineOf;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:path/path.dart' as p;
@@ -207,7 +206,7 @@ void main() {
       }),
     );
     final today =
-        await LocalRepositoryImpl(getProfileMap: () => const {}).getToday();
+        await createLocalRepository(getProfileMap: () => const {}).getToday();
     expect(today['status']['overnight_day'], todayLabel());
   });
 
@@ -227,7 +226,7 @@ void main() {
     await seed(wakeSec: wake, edgeSec: wake, rmssd: 11);
     await LocalDb.refreshComputeFreshness();
     final today =
-        await LocalRepositoryImpl(getProfileMap: () => const {}).getToday();
+        await createLocalRepository(getProfileMap: () => const {}).getToday();
     expect(today['status']['overnight_day'], yesterday);
     expect(today['hrv']['rmssd'], 77);
   });
@@ -263,7 +262,7 @@ void main() {
     });
     await LocalDb.refreshComputeFreshness();
     final today =
-        await LocalRepositoryImpl(getProfileMap: () => const {}).getToday();
+        await createLocalRepository(getProfileMap: () => const {}).getToday();
     expect(today['status']['overnight_day'], todayLabel());
     expect(today['hrv']?['rmssd'], isNot(77));
   });
@@ -337,7 +336,7 @@ void main() {
       'value': 41,
     });
     await LocalDb.refreshComputeFreshness();
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     expect((await repo.getChart('recovery'))['points'], isEmpty);
 
     // Edge past the wake: the night settles and today's point is back.
@@ -400,7 +399,7 @@ void main() {
   group('recovery_state through getToday', () {
     Future<Map<String, dynamic>> today() async {
       await LocalDb.refreshComputeFreshness();
-      return LocalRepositoryImpl(getProfileMap: () => const {}).getToday();
+      return createLocalRepository(getProfileMap: () => const {}).getToday();
     }
 
     test('edge at the window close → night in progress, no number', () async {

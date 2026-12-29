@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   setUpAll(() async {
@@ -34,7 +34,7 @@ void main() {
 
   test('getSessions returns the saved sessions newest-first, and never revives '
       "a legacy bundle's detected_workouts", () async {
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
 
     // Anchor near "now" so the default month window includes it.
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;

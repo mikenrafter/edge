@@ -11,6 +11,7 @@ import 'package:openstrap_edge/data/activity_store.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/models/activity_suggestion.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
@@ -46,7 +47,7 @@ void main() {
     db = await LocalDb.instance;
     await db.update('activity_review_meta', {'activated_at': start - 1});
     store = ActivityStore(db);
-    repo = LocalRepositoryImpl(getProfileMap: () => {});
+    repo = createLocalRepository(getProfileMap: () => {});
   });
   tearDown(() async {
     await LocalDb.close();
@@ -395,7 +396,7 @@ void main() {
   test('confirm and discard return before the post-decision review', () async {
     final review = Completer<void>();
     var calls = 0;
-    final r = LocalRepositoryImpl(
+    final r = createLocalRepository(
       getProfileMap: () => {},
       onActivitiesChanged: () {
         calls++;
@@ -422,7 +423,7 @@ void main() {
 
   test('a review callback that throws synchronously does not fail the '
       'confirm (#1174 review)', () async {
-    final r = LocalRepositoryImpl(
+    final r = createLocalRepository(
       getProfileMap: () => {},
       onActivitiesChanged: () => throw StateError('no engine'),
     );

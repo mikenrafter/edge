@@ -17,7 +17,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/compute/manual_session.dart';
 import 'package:openstrap_edge/data/models.dart';
 import 'package:openstrap_edge/integrations/tcx.dart';
@@ -106,7 +106,7 @@ void main() {
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
   });
 
-  final repo = LocalRepositoryImpl(getProfileMap: _profile);
+  final repo = createLocalRepository(getProfileMap: _profile);
   rhrSteadyTest();
 
   test(
@@ -980,7 +980,7 @@ void rhrSteadyTest() {
           dayLabelOf(DateTime(day.year, day.month, day.day - i)), 'rhr', 52.0);
     }
     final today = dayLabelOf(DateTime.now());
-    final repo = LocalRepositoryImpl(getProfileMap: _profile);
+    final repo = createLocalRepository(getProfileMap: _profile);
     await _seedHr(start, 3600, 140);
 
     Future<num?> strainWith(double night) async {

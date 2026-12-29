@@ -26,7 +26,7 @@ import 'package:openstrap_edge/compute/inputs/canonical.dart'
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/ble/adapters/signals.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart' show kGarminEventHandshakeComplete;
 import 'package:path/path.dart' as p;
@@ -239,7 +239,7 @@ SYNTHETIC DAY $_dayId — derived vs truth
           reason: '$id last_seen stamped by the sync');
     }
     expect(rows['colmi-synthetic']!['battery_pct'], 80);
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     for (final id in ids.keys) {
       final chart = await repo.getDeviceChart('hr', deviceId: id, date: _dayId);
       expect((chart['points'] as List), isNotEmpty,

@@ -25,7 +25,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/models/metric.dart';
 import 'package:openstrap_edge/models/payloads.dart' show todayHeadlineOf;
@@ -185,7 +185,7 @@ void main() {
     }
 
     Future<Map<String, dynamic>> today() =>
-        LocalRepositoryImpl(getProfileMap: () => const {}).getToday();
+        createLocalRepository(getProfileMap: () => const {}).getToday();
 
     /// The `compute_freshness` row the pipeline would hold for TODAY.
     ///
@@ -325,7 +325,7 @@ void main() {
           RecoveryState.nightInProgress);
 
       final payload =
-          await LocalRepositoryImpl(getProfileMap: () => const {}).getToday();
+          await createLocalRepository(getProfileMap: () => const {}).getToday();
       expect((payload['status'] as Map)['recovery_state'], 'night_in_progress');
       expect((payload['sleep_provisional'] as Map)['provisional'], true);
       // The card half of this — that state's note reads "Sleeping…" — is

@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/inputs/canonical.dart';
 import 'package:openstrap_edge/compute/vendor_sleep.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -114,7 +114,7 @@ void main() {
       ], deviceId: 'oura-test', source: family);
       await LocalDb.setCursor(wearableEnabledCursor(family), '1');
 
-      final nights = await LocalRepositoryImpl(getProfileMap: () => const {})
+      final nights = await createLocalRepository(getProfileMap: () => const {})
           .getDeviceNights(day);
       expect(nights, hasLength(1));
       final m = nights.single['stage_min'] as Map;
@@ -140,7 +140,7 @@ void main() {
         VendorEpoch(startSec + 30, startSec + 60, 'deep'),
       ], deviceId: 'oura-mixed', source: family);
 
-      final nights = await LocalRepositoryImpl(getProfileMap: () => const {})
+      final nights = await createLocalRepository(getProfileMap: () => const {})
           .getDeviceNights(day);
       expect(nights, hasLength(1));
       final m = nights.single['stage_min'] as Map;

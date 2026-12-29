@@ -11,6 +11,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart' show kAlgoVersion
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 Future<void> _put(String day, {required double strain, required bool slept}) =>
     LocalDb.putDayResult(
@@ -41,7 +42,7 @@ void main() {
     await databaseFactory.deleteDatabase(
       p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
     );
-    repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    repo = createLocalRepository(getProfileMap: () => const {});
   });
 
   tearDownAll(() async {

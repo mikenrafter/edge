@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derive_prepare.dart';
 import 'package:openstrap_edge/compute/inputs/canonical.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:sqflite_common/sqflite_logger.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -162,7 +162,7 @@ void main() {
 
   test('workout repository uses the combined read in its actual list flow', () async {
     await sessionFixture();
-    final repo = LocalRepositoryImpl(getProfileMap: () => edProfile.toMap());
+    final repo = createLocalRepository(getProfileMap: () => edProfile.toMap());
     sql.clear();
     final got = await repo.getWorkouts(range: 'all');
     expect(got['workouts'], isNotEmpty);

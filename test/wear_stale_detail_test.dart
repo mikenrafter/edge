@@ -88,7 +88,7 @@ void main() {
     );
     // HealthScreen reads LocalDb directly; open before testWidgets enters FakeAsync.
     await LocalDb.instance;
-    repo = LocalRepositoryImpl(getProfileMap: () => {});
+    repo = createLocalRepository(getProfileMap: () => {});
   });
   tearDown(() async {
     await LocalDb.close();

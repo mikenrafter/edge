@@ -10,7 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/import/whoop_import.dart';
 
 int _utc(int y, int mo, int d, int h, [int mi = 0]) =>
@@ -64,7 +64,7 @@ void main() {
     await LocalDb.setSessionType(edited, 'strength_trainer');
     await LocalDb.setSessionRpe(edited, 7);
     await LocalDb.setSessionPrivate(private, true);
-    await LocalRepositoryImpl(getProfileMap: () => const {})
+    await createLocalRepository(getProfileMap: () => const {})
         .deleteWorkout(deleted);
     expect(await LocalDb.session(deleted), isNull);
 

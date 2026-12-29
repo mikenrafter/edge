@@ -12,6 +12,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/data/models.dart';
 import 'package:openstrap_edge/gps/route_models.dart';
 
@@ -105,7 +106,7 @@ void main() {
     LocalDb.dbName = 'openstrap_vo2max_test.db';
     final dir = await databaseFactory.getDatabasesPath();
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
-    repo = LocalRepositoryImpl(
+    repo = createLocalRepository(
       getProfileMap: () => {'age': 30, 'resting_hr': 55},
     );
   });

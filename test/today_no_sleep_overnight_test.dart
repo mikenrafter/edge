@@ -13,7 +13,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   setUpAll(() async {
@@ -75,7 +75,7 @@ void main() {
     );
     await LocalDb.refreshComputeFreshness();
 
-    final t = await LocalRepositoryImpl(getProfileMap: () => {}).getToday();
+    final t = await createLocalRepository(getProfileMap: () => {}).getToday();
     final status = t['status'] as Map;
     expect(status['showing_prior_overnight'], true);
     expect(status['overnight_day'], yesterday);
@@ -117,7 +117,7 @@ void main() {
     );
     await LocalDb.refreshComputeFreshness();
 
-    final t = await LocalRepositoryImpl(getProfileMap: () => {}).getToday();
+    final t = await createLocalRepository(getProfileMap: () => {}).getToday();
     final status = t['status'] as Map;
     expect(status['overnight_day'], today);
     expect(status['overnight_state'], 'ready');
@@ -153,7 +153,7 @@ void main() {
     );
     await DerivationEngine().finalizeImport(const Profile());
 
-    final t = await LocalRepositoryImpl(getProfileMap: () => {}).getToday();
+    final t = await createLocalRepository(getProfileMap: () => {}).getToday();
     expect((t['status'] as Map)['overnight_day'], today);
   });
 }

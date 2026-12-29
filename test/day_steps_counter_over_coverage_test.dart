@@ -18,7 +18,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart' show kAlgoVersion
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/ui2/screens/day_steps.dart'
     show DayStepsData;
 
@@ -84,7 +84,7 @@ void main() {
         reason: 'the phone rows are really there, so the old reader saw them');
 
     final out =
-        await LocalRepositoryImpl(getProfileMap: () => null).getDaySteps(day);
+        await createLocalRepository(getProfileMap: () => null).getDaySteps(day);
 
     // The day's number is the one it published, and the split sums to it.
     expect(out['day_total'], counterTotal);
@@ -104,7 +104,7 @@ void main() {
     // …and the screen passes that one number through untouched: the counter's
     // figure as both the count and what the day published.
     final data = await DayStepsData.load(
-        LocalRepositoryImpl(getProfileMap: () => null),
+        createLocalRepository(getProfileMap: () => null),
         want: day);
     expect(data.total, counterTotal);
     expect(data.dayTotal, counterTotal);
@@ -153,7 +153,7 @@ void main() {
       expect(await LocalDb.phoneStepsForDay(day), 4000,
           reason: 'the phone rows are really there');
 
-      final out = await LocalRepositoryImpl(getProfileMap: () => null)
+      final out = await createLocalRepository(getProfileMap: () => null)
           .getDaySteps(day);
 
       expect(out['day_source'], 'strap_counter');
@@ -211,7 +211,7 @@ void main() {
         ),
     ]);
 
-    final repo = LocalRepositoryImpl(getProfileMap: () => null);
+    final repo = createLocalRepository(getProfileMap: () => null);
     final out = await repo.getDaySteps(day);
     expect(out['total'], 9000, reason: 'the ladder: 3,000 + 6,000');
     expect(out['strap'], 3000);

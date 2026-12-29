@@ -15,6 +15,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart' show DerivationEn
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/data/models.dart';
 
 const _wait = Duration(seconds: 2);
@@ -83,7 +84,7 @@ void main() {
     sql.clear();
     opens.clear();
     closes.clear();
-    repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    repo = createLocalRepository(getProfileMap: () => const {});
     await LocalDb.setForeground(true);
   });
   tearDown(() async {

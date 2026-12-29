@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/coach/coach_actions.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/journal_fields.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -21,7 +21,7 @@ void main() {
   tearDownAll(() => LocalDb.close());
 
   test('two coach writes on one day both survive', () async {
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     const date = '2026-10-16';
     await Future.wait([
       CoachActions.logJournalFields(repo, {
@@ -39,8 +39,8 @@ void main() {
 
   test('a water tap and a journal save on one day both survive, across '
       'separate repository instances', () async {
-    final gestureRepo = LocalRepositoryImpl(getProfileMap: () => const {});
-    final screenRepo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final gestureRepo = createLocalRepository(getProfileMap: () => const {});
+    final screenRepo = createLocalRepository(getProfileMap: () => const {});
     const date = '2026-10-17';
     final spec = kJournalFieldsByKey['water_ml']!;
     await Future.wait([
@@ -62,7 +62,7 @@ void main() {
   });
 
   test('a throwing edit does not wedge later writes', () async {
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     const date = '2026-10-15';
     await expectLater(
       repo.editJournalMetrics(date, (_) => throw StateError('boom')),

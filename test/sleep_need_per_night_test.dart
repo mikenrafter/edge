@@ -14,6 +14,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   group('crossDayNeedMin', () {
@@ -71,7 +72,7 @@ void main() {
       await databaseFactory.deleteDatabase(
         p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
       );
-      repo = LocalRepositoryImpl(getProfileMap: () => const {});
+      repo = createLocalRepository(getProfileMap: () => const {});
     });
 
     tearDownAll(() async {

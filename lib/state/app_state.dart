@@ -179,6 +179,18 @@ import 'package:uuid/uuid.dart';
 export 'derive_coordinator.dart' show DeriveRunHook;
 export 'workout_controller.dart' show LiveWorkoutState;
 
+/// Shared by the foreground app and the two iOS widget refresh paths.
+/// Only a foreground caller can supply the profile writer and review callback.
+LocalRepositoryImpl createLocalRepository({
+  required Map<String, dynamic>? Function() getProfileMap,
+  Future<Map<String, dynamic>> Function(Map<String, dynamic>)? saveProfileFields,
+  Future<void> Function()? onActivitiesChanged,
+}) => LocalRepositoryImpl(
+  getProfileMap: getProfileMap,
+  saveProfileFields: saveProfileFields,
+  onActivitiesChanged: onActivitiesChanged,
+);
+
 /// The onboarding/app gate states, in order. See [AppState.route].
 /// Flow: loading → pairing → profile (only if incomplete) → shell. The profile
 /// step collects age/weight/height/sex so the on-device analytics can
@@ -2793,7 +2805,7 @@ class AppState extends ChangeNotifier {
     // First-time use on a Polar Loop writes the wearer's physical data, which
     // lives here.
     PolarLoopLink.profile = () => user;
-    repo = LocalRepositoryImpl(
+    repo = createLocalRepository(
       getProfileMap: () => user,
       saveProfileFields: updateProfile,
       onActivitiesChanged: refreshActivityReviews,

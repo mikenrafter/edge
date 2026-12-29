@@ -20,7 +20,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart'
     show kAlgoVersion;
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/models/metric.dart';
 
 Future<void> _put(String day, Map<String, dynamic> payload) =>
@@ -47,7 +47,7 @@ void main() {
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
   });
 
-  final repo = LocalRepositoryImpl(getProfileMap: () => const {'age': 30});
+  final repo = createLocalRepository(getProfileMap: () => const {'age': 30});
 
   test('each absent figure carries its OWN reason, and a present one carries '
       'none', () async {

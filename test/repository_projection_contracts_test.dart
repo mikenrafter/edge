@@ -11,6 +11,7 @@ import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/staging_provenance.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 import 'support/ed2a_recalc_fixture.dart';
 
@@ -31,7 +32,7 @@ void main() {
   setUpAll(edInit);
   setUp(() async {
     await edFresh('u09_projection');
-    repo = LocalRepositoryImpl(getProfileMap: () => const {'age': 30});
+    repo = createLocalRepository(getProfileMap: () => const {'age': 30});
   });
   tearDown(edDrop);
 

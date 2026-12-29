@@ -20,6 +20,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/models/payloads.dart';
 import 'package:openstrap_edge/ui2/screens/health_screen.dart' show HealthData;
 import 'package:openstrap_edge/widget/widget_service.dart';
@@ -71,7 +72,7 @@ void main() {
     await databaseFactory.deleteDatabase(
       p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
     );
-    repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    repo = createLocalRepository(getProfileMap: () => const {});
     // Three older nights and today, all written by the previous algorithm.
     final values = [52.0, 50.0, 54.0, 48.3];
     for (var i = 0; i < values.length; i++) {

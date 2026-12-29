@@ -20,7 +20,6 @@ import 'package:openstrap_edge/compute/inputs/measurement_inputs.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart';
@@ -208,7 +207,7 @@ void main() {
     // the flag, the weighing and a BMI.
     Future<List<String>> timelineNotes() async => [
           for (final n in (await TimelineData.load(
-                  LocalRepositoryImpl(getProfileMap: () => app.user),
+                  createLocalRepository(getProfileMap: () => app.user),
                   want: _dayId, l: lookupAppLocalizations(const Locale('en'))))
               .notes)
             n.title,

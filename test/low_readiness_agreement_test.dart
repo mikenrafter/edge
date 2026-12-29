@@ -18,6 +18,7 @@ import 'package:openstrap_edge/compute/findings.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/models/payloads.dart';
 import 'package:openstrap_edge/ui2/screens/health_screen.dart' show HealthData;
 
@@ -39,7 +40,7 @@ void main() {
     await databaseFactory.deleteDatabase(
       p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
     );
-    repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    repo = createLocalRepository(getProfileMap: () => const {});
   });
 
   tearDownAll(() async {

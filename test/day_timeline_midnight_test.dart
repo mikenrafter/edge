@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 Future<void> _insertMid(int mid) async {
   final db = await LocalDb.instance;
@@ -45,7 +45,7 @@ void main() {
         windowJson: '{}',
       );
     }
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     final before = await repo.getDayTimeline('2026-12-04');
     final after = await repo.getDayTimeline('2026-12-05');
     expect(before['sessions'], isEmpty);
@@ -71,7 +71,7 @@ void main() {
         }),
         windowJson: '{}',
       );
-      final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+      final repo = createLocalRepository(getProfileMap: () => const {});
       final steps = await repo.getDaySteps('2026-12-04');
       expect((steps['spans'] as List), hasLength(1));
       expect((steps['spans'] as List).first['activity'], isNull);

@@ -16,7 +16,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   setUpAll(() async {
@@ -72,7 +72,7 @@ void main() {
       );
 
   Future<Map<String, dynamic>> today() =>
-      LocalRepositoryImpl(getProfileMap: () => {}).getToday();
+      createLocalRepository(getProfileMap: () => {}).getToday();
 
   test('an unconfirmed night serves all four vitals provisionally', () async {
     await seedTonight();

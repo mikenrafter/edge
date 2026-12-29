@@ -17,7 +17,7 @@ import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/ble/adapters/signals.dart';
 import 'package:openstrap_edge/compute/vendor_sleep.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -84,7 +84,7 @@ void main() {
       (await LocalDb.dayResult(_day))!['payload_json'] as String) as Map;
 
   Future<bool> shown(String id) async => [
-        ...(await LocalRepositoryImpl(getProfileMap: () => {})
+        ...(await createLocalRepository(getProfileMap: () => {})
             .getDeviceNights(_day)),
         ...await timelineObservations(await LocalDb.observationsForDay(_day)),
       ].any((r) => r['device_id'] == id);

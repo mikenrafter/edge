@@ -45,7 +45,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/data/models.dart' show ArchiveRecord;
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show HomeData;
 import 'package:path/path.dart' as p;
@@ -424,7 +424,7 @@ void main() {
         isNotEmpty,
         reason: 'run the whole file: this extends the growth run\'s database',
       );
-      final repo = LocalRepositoryImpl(
+      final repo = createLocalRepository(
         getProfileMap: () => {
           'age': 32,
           'weight_kg': 72,

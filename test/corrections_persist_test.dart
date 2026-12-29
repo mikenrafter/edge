@@ -10,6 +10,7 @@ import 'package:openstrap_edge/data/activity_store.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/models/activity_suggestion.dart';
 import 'package:openstrap_edge/ui2/screens/detected_activities.dart';
@@ -47,7 +48,7 @@ void main() {
     final db = await LocalDb.instance;
     await db.update('activity_review_meta', {'activated_at': start - 1});
     store = ActivityStore(db);
-    repo = LocalRepositoryImpl(getProfileMap: () => {});
+    repo = createLocalRepository(getProfileMap: () => {});
   });
   tearDown(() async {
     await LocalDb.close();

@@ -7,7 +7,7 @@ import 'package:flutter/material.dart'; import 'package:flutter/rendering.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/manual_session.dart'; import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/data/day_label.dart'; import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart'; import 'package:openstrap_edge/l10n/app_localizations.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository; import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/models/activity_suggestion.dart'; import 'package:openstrap_edge/ui2/activity/picker.dart';
 import 'package:openstrap_edge/ui2/profile/profile.dart' show ProfileAvatar; import 'package:openstrap_edge/data/journal_fields.dart'
     show JournalFieldSpec, JournalMetricValue; import 'package:openstrap_edge/ui2/guides/guide.dart';
@@ -37,7 +37,7 @@ class _ShotsRepo extends GuideFakeRepo {
   _ShotsRepo({this.napDay});
   final String? napDay;
   @override Future<List<String>> availableDays() => napDay == null ? super.availableDays() : Future.value([napDay!]);
-  final _writes = LocalRepositoryImpl(getProfileMap: () => {});
+  final _writes = createLocalRepository(getProfileMap: () => {});
   @override Future<Map<String, dynamic>> getDayStress(String date) async => const {}; @override Future<Map<String, dynamic>> getDayHeart(String date) async => const {}; @override
   Future<Map<String, JournalMetricValue>> getJournalMetrics( String date, ) async => const {}; @override Future<List<JournalFieldSpec>> getJournalFields() async => const [];
   @override Future<Map<String, dynamic>> getDaySteps(String date) => _writes.getDaySteps(date); @override

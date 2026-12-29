@@ -15,7 +15,7 @@ import 'package:openstrap_edge/compute/inputs/canonical.dart';
 import 'package:openstrap_edge/compute/inputs/colmi_inputs.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_protocol/openstrap_protocol.dart'
     show colmiBigDataRequest, kColmiBigTemperature;
 import 'package:path/path.dart' as p;
@@ -238,7 +238,7 @@ void main() {
     // The trend charts draw neither the provisional readiness nor the
     // estimated strain as a measured point.
     expect(await LocalDb.metricNotOursDates('readiness'), contains(_dayId));
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     expect((await repo.getChart('strain'))['points'], isEmpty);
   }, timeout: const Timeout(Duration(minutes: 3)));
 

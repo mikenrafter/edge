@@ -10,6 +10,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart'
     show kAlgoVersion;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/ui2/screens/screens.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -38,7 +39,7 @@ void main() {
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
   });
 
-  final repo = LocalRepositoryImpl(getProfileMap: () => const {'age': 30});
+  final repo = createLocalRepository(getProfileMap: () => const {'age': 30});
 
   test('the block is the viewed day\'s own, with nothing substituted',
       () async {

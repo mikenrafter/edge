@@ -19,7 +19,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 class _FakePathProvider extends PathProviderPlatform {
   _FakePathProvider(this.root);
@@ -67,7 +67,7 @@ String _bareWindowJson({required int onsetMs, required int offsetMs}) =>
 
 void main() {
   late Directory tmp;
-  final repo = LocalRepositoryImpl(
+  final repo = createLocalRepository(
     getProfileMap: () => const <String, dynamic>{'age': 34, 'sex': 'male'},
   );
 

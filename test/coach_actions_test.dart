@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/coach/coach_actions.dart';
 import 'package:openstrap_edge/data/journal_fields.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 class _FakeRepo extends LocalRepository {
   Map<String, JournalMetricValue> stored = {};
@@ -264,13 +264,13 @@ void main() {
 
   group('setStepGoal actually stores something (P2)', () {
     test('a process with no profile writer FAILS instead of pretending', () {
-      final repo = LocalRepositoryImpl(getProfileMap: () => {});
+      final repo = createLocalRepository(getProfileMap: () => {});
       expect(repo.setStepGoal(9000), throwsA(isA<RepositoryException>()));
     });
 
     test('the goal reaches the writer', () async {
       Map<String, dynamic>? seen;
-      final repo = LocalRepositoryImpl(
+      final repo = createLocalRepository(
         getProfileMap: () => {'name': 'x'},
         saveProfileFields: (f) async {
           seen = f;
@@ -283,7 +283,7 @@ void main() {
     });
 
     test('an absurd goal is refused at the boundary', () {
-      final repo = LocalRepositoryImpl(
+      final repo = createLocalRepository(
         getProfileMap: () => {},
         saveProfileFields: (f) async => f,
       );

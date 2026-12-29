@@ -4,14 +4,14 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   late Database db;
   late String dir;
-  final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+  final repo = createLocalRepository(getProfileMap: () => const {});
 
   setUp(() async {
     sqfliteFfiInit();

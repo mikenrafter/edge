@@ -20,6 +20,7 @@ import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -603,7 +604,7 @@ void main() {
     // Ours stays.
     expect(scalars['rhr'], (full['scalars'] as Map)['rhr']);
     expect(scalars['tst_min'], (full['scalars'] as Map)['tst_min']);
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     expect((await repo.getDayStrain(_dayId))['strain'], isNull);
     // A band's day is untouched.
     final band = <String, dynamic>{
@@ -671,7 +672,7 @@ void main() {
     for (var i = 0; i < 2; i++) {
       await DerivationEngine().runDays(_profile, _dayIds, force: true);
     }
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     final full = _payload((await LocalDb.dayResult(_dayId))!);
     final night =
         (full['ring_day'] as Map)['device_night'] as Map<String, dynamic>;
@@ -793,7 +794,7 @@ void main() {
             windowJson: '{}',
             seriesMethod: m,
             series: {'strain': strain});
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     Future<List> points() async => [
           for (final p in (await repo.getChart('strain'))['points'] as List)
             if ((p as Map)['v'] == 12.0) p,
@@ -819,7 +820,7 @@ void main() {
   test("an estimated TRIMP older than 42 days but inside the load's input "
       'still labels the load and the strain target on Today', () async {
     final db = await LocalDb.instance;
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     final now = DateTime.now();
     String ago(int d) => dayLabelOf(DateTime(now.year, now.month, now.day - d));
     final saved = await db.query('metric_method', where: "key = 'trimp'");

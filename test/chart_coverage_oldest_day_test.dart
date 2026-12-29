@@ -10,7 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart' show kAlgoVersion;
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   setUpAll(() async {
@@ -52,7 +52,7 @@ void main() {
       'end_ts': midnight + 7 * 3600,
     });
 
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     final chart = await repo.getChart('rhr', signals: {'hr'});
     final rec = chart['coverage_recording'] as Map;
     expect(rec[day], contains('b'));

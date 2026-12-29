@@ -16,7 +16,7 @@ import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
 import 'package:openstrap_edge/data/models.dart';
-import 'package:openstrap_edge/state/app_state.dart' show LiveWorkoutState;
+import 'package:openstrap_edge/state/app_state.dart' show LiveWorkoutState, createLocalRepository;
 
 RawRecord _raw(int ts, int counter) => RawRecord(
       counter: counter,
@@ -95,7 +95,7 @@ void main() {
     // maxHr = estimatedMaxHr(30, 'gen4') = 208 - 0.7*30 = 187 (TS-03a). It was
     // 220-30 = 190 here and Tanaka 187 in the analytics anchors for the SAME
     // session; one ceiling now, and it takes the strap as well as the age.
-    repo = LocalRepositoryImpl(getProfileMap: () => {'age': 30});
+    repo = createLocalRepository(getProfileMap: () => {'age': 30});
   });
 
   tearDownAll(() async {
@@ -197,7 +197,7 @@ void main() {
     // so a user who skipped it got zone bars and a persisted zone_min computed
     // against a stranger's 190 bpm ceiling, with nothing saying so. The same
     // refusal now covers a strap with no calibrated ceiling (TS-03a).
-    final ageless = LocalRepositoryImpl(getProfileMap: () => const {});
+    final ageless = createLocalRepository(getProfileMap: () => const {});
     final w = await ageless.getWorkout('w-enrich');
     expect(w['zone_bands'], anyOf(isNull, isEmpty));
 

@@ -21,7 +21,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart' show kAlgoVersion;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   setUpAll(() async {
@@ -38,7 +38,7 @@ void main() {
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
   });
 
-  final repo = LocalRepositoryImpl(getProfileMap: () => null);
+  final repo = createLocalRepository(getProfileMap: () => null);
   final today = todayLabel();
   final yesterday = dayLabelOf(DateTime.now().subtract(const Duration(days: 1)));
 

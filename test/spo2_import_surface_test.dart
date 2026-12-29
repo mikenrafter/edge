@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/substrate.dart' show localDateLabel;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/import/whoop_import.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/ui2/screens/metric_detail.dart'
     show MetricData, specOf;
 import 'package:openstrap_edge/ui2/screens/screens.dart'
@@ -110,7 +110,7 @@ void main() {
     );
     final res = await WhoopImporter.importFiles([f.path]);
     expect(res.days, 1);
-    final repo = LocalRepositoryImpl(
+    final repo = createLocalRepository(
       getProfileMap: () => const <String, dynamic>{},
     );
     final d = await MetricData.load(repo, 'spo2');

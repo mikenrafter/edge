@@ -22,6 +22,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   late LocalRepositoryImpl repo;
@@ -33,7 +34,7 @@ void main() {
     await databaseFactory.deleteDatabase(
       p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
     );
-    repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    repo = createLocalRepository(getProfileMap: () => const {});
   });
 
   tearDownAll(() async {

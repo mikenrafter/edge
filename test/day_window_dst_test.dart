@@ -24,7 +24,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/journal_fields.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/data/models.dart';
 import 'package:openstrap_edge/ui2/screens/log_workout.dart' show dayLabel;
 import 'package:openstrap_edge/ui2/screens/sleep_detail.dart'
@@ -278,7 +278,7 @@ void main() {
       for (final d in ['2026-07-18', '2026-08-15', '2026-09-05', '2026-10-10']) {
         await LocalDb.putCycleLog(d, 'start');
       }
-      final repo = LocalRepositoryImpl(
+      final repo = createLocalRepository(
         getProfileMap: () => {'track_cycle': true},
       );
       final cycle = await repo.getCycle();

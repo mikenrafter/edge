@@ -12,6 +12,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart' show kAlgoVersion
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/ui2/screens/health_screen.dart' show VitalsData;
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show HomeData;
 
@@ -26,7 +27,7 @@ void main() {
     await databaseFactory.deleteDatabase(
       p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
     );
-    repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    repo = createLocalRepository(getProfileMap: () => const {});
     await LocalDb.putDayResult(
       dayId: day,
       algoVersion: kAlgoVersion,

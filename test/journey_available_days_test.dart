@@ -13,6 +13,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/data/models.dart';
 
 void main() {
@@ -124,7 +125,7 @@ void main() {
 
   test('LocalRepositoryImpl.availableDays surfaces the same renderable range',
       () async {
-    final repo = LocalRepositoryImpl(getProfileMap: () => const {});
+    final repo = createLocalRepository(getProfileMap: () => const {});
     final days = await repo.availableDays();
     expect(days.first, '2099-02-11'); // newest genuine derived day
     expect(days.contains('2099-01-04'), isFalse); // raw-only

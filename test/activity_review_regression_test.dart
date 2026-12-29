@@ -6,7 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/activity_store.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
-import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/models/activity_suggestion.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
@@ -283,7 +283,7 @@ void main() {
         }),
         windowJson: '{}',
       );
-      final repo = LocalRepositoryImpl(getProfileMap: () => {});
+      final repo = createLocalRepository(getProfileMap: () => {});
       expect(await repo.availableDays(), isNot(contains(targetDay)));
       await store.confirm(
         suggestion,
@@ -671,7 +671,7 @@ void main() {
 
   for (final localDecision in ['discarded', 'confirmed', 'none']) {
     test('workout restore respects $localDecision local decision', () async {
-      final repo = LocalRepositoryImpl(getProfileMap: () => {});
+      final repo = createLocalRepository(getProfileMap: () => {});
       final suggestion = (await store.reconcile(ActivityKind.workout, [
         {'start_ts': start, 'end_ts': start + 1800},
       ])).single;

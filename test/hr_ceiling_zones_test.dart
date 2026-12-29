@@ -31,6 +31,7 @@ import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 
 void main() {
   // ── TS-04 — one zone definition, and it says which anchors it used ─────────
@@ -459,7 +460,7 @@ void main() {
       final dir = await databaseFactory.getDatabasesPath();
       await LocalDb.close();
       await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
-      repo = LocalRepositoryImpl(getProfileMap: () => {'age': 30});
+      repo = createLocalRepository(getProfileMap: () => {'age': 30});
     });
 
     tearDown(() async {
@@ -656,7 +657,7 @@ void main() {
         'a manual override above the hard ceiling still serializes — '
         'Infinity.round() throws, so this is the regression that matters',
         () async {
-      final manualRepo = LocalRepositoryImpl(
+      final manualRepo = createLocalRepository(
         getProfileMap: () =>
             {'age': 30, 'hr_zone_bounds': [200, 205, 210, 215, 220]},
       );
@@ -676,7 +677,7 @@ void main() {
         // back to the generic !measured branch would print "have 28, need
         // 14", contradicting its own sentence.
         await seedRhr(28);
-        final manualRepo = LocalRepositoryImpl(
+        final manualRepo = createLocalRepository(
           getProfileMap: () =>
               {'age': 30, 'hr_zone_bounds': [100, 120, 140, 160, 180]},
         );
