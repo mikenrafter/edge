@@ -37,7 +37,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-import '../data/transfer_container.dart' show gzipInflateByteLimit, inflateGzip;
+import '../data/transfer_container.dart' show inflateGzip;
 export '../data/transfer_container.dart' show gzipInflateByteLimit, inflateGzip;
 import '../data/storage_operation.dart';
 import '../data/transfer_types.dart';
