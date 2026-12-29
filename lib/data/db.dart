@@ -12002,9 +12002,10 @@ class LocalDb {
 
   static Future<ImportSummary> _restoreFromDbFile(String path,
       [RestoreProgress? progress]) async {
-    final db = await instance;
-    final (:hasSettings, :hasUnifiedAlarms, :legacyBackupRows, :skipLegacySchedule) =
+    // Refuse an incompatible backup before opening or changing the live store.
+    final (:algorithms, :hasSettings, :hasUnifiedAlarms, :legacyBackupRows, :skipLegacySchedule) =
         await _ldbInspectRestore(path);
+    final db = await instance;
     final hasSchedule = hasUnifiedAlarms || legacyBackupRows != null;
     final fresh = hasSettings &&
         await _backupPrefsFreshInstall(db,
@@ -12034,6 +12035,7 @@ class LocalDb {
     } catch (_) {}
     try {
       counts = await _mergeFromDbFile(path,
+          algorithms: algorithms,
           // A backup must not look like a local edit by a downgraded app.
           // Its legacy rows are already converted separately below.
           skip: {
@@ -12213,6 +12215,26 @@ class LocalDb {
     }
   }
 
+  /// Use the same unmarked-main validation with a synthetic future fold.
+  /// The public import always uses the installed build's numbers.
+  @visibleForTesting
+  static Future<Map<String, int>> debugMergeMainBackup(
+      String path, MainNumbers numbers) async {
+    final src = await openDatabase(path, readOnly: true, singleInstance: false);
+    try {
+      if (await _objectType(src, 'wake_meta') == 'table') {
+        throw const StoreRefused(StoreFromPilot());
+      }
+      if (await _objectType(src, 'build_line') == 'table') {
+        throw const StoreRefused(StoreUnknown());
+      }
+      await SchemaUpgrade.prepare(src, stored: await src.getVersion(), numbers: numbers);
+    } finally {
+      await src.close();
+    }
+    return _mergeFromDbFile(path, algorithms: numbers.algo);
+  }
+
   /// Where a restore keeps the rows it actually changed, apart from the
   /// per-table counts (which count every row it offered). A restore of the
   /// same backup twice changes nothing the second time, and the report must
@@ -12334,12 +12356,14 @@ class LocalDb {
   /// they chose must still fail loudly rather than report a partial success.
   static Future<Map<String, int>> _mergeFromDbFile(
     String path, {
+    List<NumberMapping> algorithms = const [],
     List<String>? only,
     bool tolerant = false,
     Set<String> skip = const {},
     bool dropHealthCursors = false,
     RestoreProgress? progress,
   }) => _withReaderInvalidated(() => _mergeFromDbFileImpl(path,
+      algorithms: algorithms,
       only: only,
       tolerant: tolerant,
       skip: skip,
@@ -12348,6 +12372,7 @@ class LocalDb {
 
   static Future<Map<String, int>> _mergeFromDbFileImpl(
     String path, {
+    List<NumberMapping> algorithms = const [],
     List<String>? only,
     bool tolerant = false,
     Set<String> skip = const {},
@@ -12357,6 +12382,7 @@ class LocalDb {
     var pageCommitted = false;
     try {
       return await _mergeFromDbFileBody(path,
+        algorithms: algorithms,
         only: only,
         tolerant: tolerant,
         skip: skip,
@@ -12397,6 +12423,7 @@ class LocalDb {
 
   static Future<Map<String, int>> _mergeFromDbFileBody(
     String path, {
+    List<NumberMapping> algorithms = const [],
     List<String>? only,
     bool tolerant = false,
     required Future<void> Function(Transaction) beforePageCommit,

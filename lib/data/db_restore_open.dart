@@ -79,6 +79,7 @@ Future<bool> _ldbBackupPrefsFreshInstall(Database db, {required bool pending}) a
 // Inspect before the merge can make a fresh phone look established.
 Future<
   ({
+    List<NumberMapping> algorithms,
     bool hasSettings,
     bool hasUnifiedAlarms,
     List<Map<String, Object?>>? legacyBackupRows,
@@ -87,11 +88,15 @@ Future<
 >
 _ldbInspectRestore(String path) async {
   final src = await openDatabase(path, readOnly: true, singleInstance: false);
+  final List<NumberMapping> algorithms;
   final bool hasSettings;
   final bool hasUnifiedAlarms;
   final List<Map<String, Object?>>? legacyBackupRows;
   final bool skipLegacySchedule;
   try {
+    final refusal = await judgeDatabase(src);
+    if (refusal != null) throw StoreRefused(refusal);
+    algorithms = await LocalDb._objectType(src, 'build_line') == 'table' ? const [] : kMainNumbers.algo;
     hasSettings = await LocalDb._objectType(src, 'backup_prefs') == 'table';
     final hasLegacySchedule =
         await LocalDb._objectType(src, 'alarm_schedule') == 'table' &&
@@ -115,6 +120,7 @@ _ldbInspectRestore(String path) async {
     await src.close();
   }
   return (
+    algorithms: algorithms,
     hasSettings: hasSettings,
     hasUnifiedAlarms: hasUnifiedAlarms,
     legacyBackupRows: legacyBackupRows,

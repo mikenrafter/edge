@@ -217,6 +217,7 @@ void main() {
     final srcPath = p.join(dir, 'foreign_export_test.db');
     await databaseFactory.deleteDatabase(srcPath);
     final src = await databaseFactory.openDatabase(srcPath);
+    await src.execute('PRAGMA user_version=66'); // Main export before the split.
     await src.execute('''
       CREATE TABLE day_result (
         day_id TEXT NOT NULL,
@@ -229,13 +230,15 @@ void main() {
         PRIMARY KEY (day_id, algo_version)
       )
     ''');
+    final latest = await LocalDb.dayResult('2026-07-02');
+    final later = (latest!['computed_at'] as int) + 1;
     for (final day in ['2026-07-01', '2026-07-02', '2026-06-30']) {
       await src.insert('day_result', {
         'day_id': day,
         'algo_version': v,
         'payload_json': '{"src":"foreign"}',
         'window_json': '{}',
-        'computed_at': 1,
+        'computed_at': later,
         'finalized': 1,
       });
     }

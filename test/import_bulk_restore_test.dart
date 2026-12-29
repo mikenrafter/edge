@@ -227,6 +227,7 @@ void main() {
     final path = p.join(tmp.path, 'rules_src.db');
     await databaseFactoryFfi.deleteDatabase(path);
     final src = await databaseFactoryFfi.openDatabase(path);
+    await src.execute('PRAGMA user_version=66'); // Main export before the split.
     // decoded_onehz: a column this build does not know (future_col), columns
     // this build has that the source lacks (step_count etc.), legacy
     // on_wrist/hr_valid values and the -50 °C sentinel.

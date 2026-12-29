@@ -321,7 +321,7 @@ void main() {
     final first = (await LocalDb.dayResult(_day))!;
     expect(first['algo_version'], kAlgoVersion);
     expect(first['finalized'], 1);
-    final window = jsonDecode(first['window_json'] as String)['value'] as Map;
+    final window = jsonDecode(first['window_json'] as String) as Map;
     expect(window['onset_ms'], lessThan(waking.millisecondsSinceEpoch));
     expect(window['offset_ms'], greaterThan(back.millisecondsSinceEpoch));
     final db = await LocalDb.instance;

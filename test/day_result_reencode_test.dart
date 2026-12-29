@@ -334,6 +334,7 @@ void main() {
     );
     await databaseFactory.deleteDatabase(srcPath);
     final src = await databaseFactory.openDatabase(srcPath);
+    await src.execute('PRAGMA user_version=66'); // Main export before the split.
     await src.execute(
       'CREATE TABLE day_result ('
       'day_id TEXT NOT NULL, algo_version INTEGER NOT NULL, '
