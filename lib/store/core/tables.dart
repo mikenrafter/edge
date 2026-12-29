@@ -99,7 +99,7 @@ void validateStores(List<FeatureStore> stores, Set<String> legacy, Set<String> a
     final name = table.name;
     if (!known.add(name.toLowerCase())) throw StateError('Duplicate table $name');
     if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name) ||
-        !table.create.startsWith('CREATE TABLE IF NOT EXISTS $name (') ||
+        !table.create.startsWith('CREATE TABLE IF NOT EXISTS ${table.name} (') ||
         table.mergeKey.isEmpty) {
       throw StateError('Invalid table declaration for $name');
     }

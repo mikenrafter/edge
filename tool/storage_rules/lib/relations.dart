@@ -21,6 +21,7 @@ Iterable<String> relations(String text) sync* {
   ];
   String at(int i) => i < 0 || i >= tokens.length ? '' : tokens[i];
   var depth = 0;
+  var pendingOn = false;
   final from = <int>{};
   final ctes = <String>{};
   for (var i = 0; i < tokens.length; i++) {
@@ -41,11 +42,18 @@ Iterable<String> relations(String text) sync* {
     }
     if (word == 'from') from.add(depth);
     var j = i + 1;
-    if (word == 'table_info' && at(j) == '(') {
+    if ((word == 'index' || word == 'trigger') &&
+        const {'create', 'unique', 'temp', 'temporary'}.contains(at(i - 1))) {
+      pendingOn = true;
+      continue;
+    }
+    if (pendingOn && word == 'on') {
+      pendingOn = false;
+    } else if (word == 'table_info' && at(j) == '(') {
       j++;
     } else if (word == 'table' && const {'create', 'alter', 'drop'}.contains(at(i - 1))) {
       if (at(j) == 'if') j += at(j + 1) == 'not' ? 3 : 2;
-    } else if (word == 'update' && at(i - 1) != 'do') {
+    } else if (word == 'update' && !pendingOn && at(i - 1) != 'do') {
       if (at(j) == 'or') j += 2;
     } else if (word == 'from' || word == 'join' || word == 'into' ||
         (word == ',' && from.contains(depth))) {
@@ -53,10 +61,12 @@ Iterable<String> relations(String text) sync* {
     } else {
       continue;
     }
-    if (at(j + 1) == '.') j += 2;
+    final qualified = at(j + 1) == '.';
+    if (qualified) j += 2;
     final name = tableName(at(j));
-    if (name.isEmpty || name == '(' || name == '__descriptor__' ||
-        ctes.contains(name)) continue;
+    if (name.isEmpty || name == '(' || (!qualified && ctes.contains(name))) {
+      continue;
+    }
     yield name;
   }
 }

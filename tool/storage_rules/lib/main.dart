@@ -144,6 +144,9 @@ class _Uses extends RecursiveAstVisitor<void> {
 
   void sql(Expression node, String text) {
     for (final name in relations(text)) {
+      if (owner == 'store' && name == '__descriptor__' && node is! SimpleStringLiteral) {
+        continue;
+      }
       relation(node, name);
     }
   }
@@ -194,9 +197,11 @@ class _Uses extends RecursiveAstVisitor<void> {
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
     final parent = node.parent;
-    if (owner != 'main' && _raw.contains(node.name) &&
+    if (owner != 'main' && (_raw.contains(node.name) || _crud.contains(node.name)) &&
         (parent is PrefixedIdentifier && parent.identifier == node ||
          parent is PropertyAccess && parent.propertyName == node)) {
+      final source = node.element?.library?.uri.toString();
+      if (source != null && !source.startsWith('package:sqflite')) return;
       reject(node, 'Pass the transaction to the owner instead of forwarding a SQL method.');
     }
   }
