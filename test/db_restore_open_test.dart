@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/backup_extras.dart';
 import 'package:openstrap_edge/data/db.dart';
@@ -75,23 +76,23 @@ const _tables = [
   'sync_cursor',
   'substrate_archive',
 ];
-const _edited = {
-  'alarm_schedule': ('weekday', null),
-  'alarms': ('id', 'updated_at'),
-  'journal': ('date', 'updated_at'),
-  'journal_metric': ('date', 'updated_at'),
-  'journal_field_def': ('key', null),
-  'lab_result': ('marker', 'taken_on', 'updated_at'),
-  'cycle_symptom': ('date', 'updated_at'),
-  'sleep_override': ('day_id', 'created_at'),
-  'med_dose': ('med_key', 'date', 'slot_min', 'updated_at'),
-  'med_def': ('key', null),
-  'food_entry': ('id', 'updated_at'),
-  'step_calibration': ('device_family', 'wearing', 'updated_ts'),
-  'cycle_log': ('date', null),
-  'sessions': ('id', null),
-  'strength_set': ('session_id', null),
-};
+const _edited = """=> const {
+'alarm_schedule': (['weekday'], null),
+'alarms': (['id'], 'updated_at'),
+'journal': (['date'], 'updated_at'),
+'journal_metric': (['date'], 'updated_at'),
+'journal_field_def': (['key'], null),
+'lab_result': (['marker', 'taken_on'], 'updated_at'),
+'cycle_symptom': (['date'], 'updated_at'),
+'sleep_override': (['day_id'], 'created_at'),
+'med_dose': (['med_key', 'date', 'slot_min'], 'updated_at'),
+'med_def': (['key'], null),
+'food_entry': (['id'], 'updated_at'),
+'step_calibration': (['device_family', 'wearing'], 'updated_ts'),
+'cycle_log': (['date'], null),
+'sessions': (['id'], null),
+'strength_set': (['session_id'], null),
+};""";
 
 void main() {
   late BackupEnv env;
@@ -172,14 +173,19 @@ void main() {
     expect(LocalDb.restoreTablesForTest, _tables);
     final swapped = [..._tables]..setRange(0, 2, _tables.take(2).toList().reversed);
     expect(swapped, isNot(equals(_tables)));
-    // Compare literal record fields, ignoring whitespace and formatting commas.
-    final entries = RegExp(r"'(\w+)':\s*\(\s*\['(\w+)'\s*,?\]\s*,\s*(?:'(\w+)'|null)\s*,?\)");
-    Map<String, (String, String?)> keys(String body) => {
-      for (final m in entries.allMatches(body)) m[1]!: (m[2]!, m[3]),
-    };
+    // Compare the full record literals, including composite edit keys and null timestamps.
+    List<String> tokens(String body) {
+      final unit = parseString(content: 'dynamic probe() $body').unit;
+      final result = <String>[];
+      for (var token = unit.beginToken; !token.isEof; token = token.next!) {
+        if (token.lexeme != ',') result.add(token.lexeme);
+      }
+      return result;
+    }
+
     final body = bodies['_ldbRestoreEditedKeys']!;
-    expect(keys(body), _edited);
-    expect(keys(body.replaceAll("'session_id'", "'wrong'")), isNot(equals(_edited)));
+    expect(tokens(body), tokens(_edited));
+    expect(tokens(body.replaceAll("'session_id'", "'wrong'")), isNot(equals(tokens(_edited))));
     expect(bodies['_mergeFromDbFileBody'], contains('_ldbRestoreEditedKeys()'));
   });
 
