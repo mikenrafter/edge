@@ -40,6 +40,7 @@ final class RestoreReport {
   const RestoreReport({
     this.restored = const {},
     this.snapshotMs,
+    this.latestDeleteMs,
     this.unreadable = 0,
     this.erasedAgain = 0,
     this.missingFiles = const [],
@@ -47,21 +48,23 @@ final class RestoreReport {
   });
 
   final Map<String, int> restored;
-  final int? snapshotMs;
+  final int? snapshotMs, latestDeleteMs;
   final int unreadable, erasedAgain;
   final List<String> missingFiles;
   final bool? filesOmitted;
 
   // A tie does not prove a recreation. An undated copy cannot establish
   // when it was taken, even if the filesystem supplies a modification time.
-  bool? olderThanLastDelete(int? latestDeleteMs) {
+  bool? olderThanLastDelete([int? lastDelete]) {
     final snapshot = snapshotMs;
     if (snapshot == null) return null;
-    return latestDeleteMs != null && snapshot <= latestDeleteMs;
+    final recorded = latestDeleteMs;
+    return (recorded != null && snapshot <= recorded) ||
+        (lastDelete != null && snapshot <= lastDelete);
   }
 
-  bool mayShowPrivateWords(int? latestDeleteMs) =>
-      olderThanLastDelete(latestDeleteMs) == false;
+  bool mayShowPrivateWords([int? lastDelete]) =>
+      olderThanLastDelete(lastDelete) == false;
 }
 
 /// Keeps the existing row-count API while reporting settings and lost secrets.

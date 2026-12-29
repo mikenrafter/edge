@@ -32,6 +32,8 @@ final class StoredTable {
     required this.growth,
     this.additions = const {},
     this.editStamp,
+    this.eraseKind,
+    this.selectedBy = const [],
     this.privateWords = false,
     this.devOnly = false,
   });
@@ -42,6 +44,10 @@ final class StoredTable {
   final Growth growth;
   final Map<String, String> additions;
   final String? editStamp;
+  // Opt in only when an owner can verify a single text key. A selection
+  // stores that same opaque ID, never the private row or its file path.
+  final EraseKind? eraseKind;
+  final List<String> selectedBy;
   final bool privateWords;
   final bool devOnly;
 }
@@ -69,6 +75,19 @@ const buildLineTable = StoredTable(
   growth: BoundedRows(1),
 );
 
+enum EraseKind { alarm, note, moment }
+
+const erasedTable = StoredTable(
+  'erased', StoredKind.record,
+  create: 'CREATE TABLE IF NOT EXISTS erased ('
+      'kind TEXT NOT NULL, id TEXT NOT NULL, at_ms INTEGER NOT NULL, '
+      'PRIMARY KEY (kind, id))',
+  mergeKey: ['kind', 'id'], editStamp: 'at_ms',
+  // Up to ten single-item deletions a day at about 200 bytes with index.
+  growth: KeptForever(bytesPerYear: 730000),
+  privateWords: true,
+);
+
 const devLogTable = StoredTable(
   'dev_log', StoredKind.running,
   create: 'CREATE TABLE IF NOT EXISTS dev_log ('
@@ -82,7 +101,7 @@ const devLogTable = StoredTable(
 );
 
 final kFeatureStores = List<FeatureStore>.unmodifiable([
-  const FeatureStore('store', tables: [buildLineTable, devLogTable], files: storedFolders),
+  const FeatureStore('store', tables: [buildLineTable, devLogTable, erasedTable], files: storedFolders),
   for (final entry in settingsByFeature.entries)
     FeatureStore(entry.key, settings: entry.value),
 ]);

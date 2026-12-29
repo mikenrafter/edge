@@ -43,6 +43,7 @@ enum SliceKeep {
 /// why. A table missing here falls back to [_fallback]; the test
 /// test/issue_report_test.dart fails when one is missing, so add it here.
 const Map<String, (SliceKeep, String?, String)> kSliceTables = {
+  'erased': (SliceKeep.none, null, 'private deletion keys'),
   'dev_log': (SliceKeep.none, null, 'private diagnostics'),
   'build_line': (SliceKeep.all, null, 'schema and algorithm lineage'),
   // Raw and per-second series: the size of the file.
