@@ -79,6 +79,8 @@ import 'observation.dart';
 import 'series_codec.dart';
 import 'substrate_archive.dart';
 
+part 'db_day_reads.dart';
+part 'db_day_results.dart';
 part 'db_input_revisions.dart';
 part 'db_session_ceiling_revisions.dart';
 part 'db_schema_decoded.dart';
@@ -10219,141 +10221,28 @@ class LocalDb {
     // SeriesCodec leaves anything it cannot encode exactly as it found it.
     await db.scopedTransaction((txn) async {
       final hook = MainTransactionHooks.require(MainTransactionHooks.dayStored, 'dayStored');
-      var reviewedPayload = payloadJson;
-      var reviewedSeries = series;
-      if (source == 'band') {
-        final previous = await txn.query('day_result', where: 'day_id = ? AND algo_version <= ?',
-          whereArgs: [dayId, kAlgoVersion], orderBy: 'algo_version DESC', limit: 1);
-        if (previous.isNotEmpty) {
-          // a corrupt stored row must not block replacing it
-          Map<String, dynamic>? old;
-          try {
-            old = Map<String, dynamic>.from(jsonDecode(previous.single['payload_json'] as String) as Map);
-          } catch (_) {}
-          if (old != null) await ActivityStore.preserveLegacyNaps(txn, dayId, old);
-        }
-        final bundle = Map<String, dynamic>.from(jsonDecode(payloadJson) as Map);
-        composeAcceptedNaps(bundle, await ActivityStore.napEdits(txn, dayId),
-            nearbyWindows: await ActivityStore.nextNightWindows(txn, dayId));
-        reviewedPayload = jsonEncode(bundle);
-        reviewedSeries = {...series, 'nap_min': ((bundle['scalars'] as Map?)?['nap_min'] as num?)?.toDouble()};
-      }
-      // Any source that stores a night window, an import included, can take or
-      // hand back a neighbouring day's auto-logged nap credit.
-      Object? incoming;
-      try {
-        incoming = jsonDecode(payloadJson);
-      } catch (_) {}
-      if (incoming is Map) {
-        final replaced = await txn.query('day_result',
-            columns: ['payload_json'],
-            where: 'day_id = ? AND algo_version <= ?',
-            whereArgs: [dayId, kAlgoVersion],
-            orderBy: 'algo_version DESC',
-            limit: 1);
-        Object? before;
-        if (replaced.isNotEmpty) {
-          try {
-            before = jsonDecode(replaced.single['payload_json'] as String);
-          } catch (_) {}
-        }
-        await ActivityStore.queueNapsCoveredBy(txn, dayId, incoming,
-            previous: before is Map ? before : null);
-      }
-      final encodedPayload = SeriesCodec.encodePayloadJson(reviewedPayload);
-      await txn.insert('day_result', {
-        'day_id': dayId,
-        'algo_version': algoVersion,
-        'payload_json': encodedPayload,
-        'window_json': windowJson,
-        'computed_at': now,
-        'finalized': finalized ? 1 : 0,
-        'skipped': skipped ? 1 : 0,
-        'partial': partial ? 1 : 0,
-        'rhr': rhr,
-        'rmssd': rmssd,
-        'readiness': readiness,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      for (final key in dropSeries) {
-        await txn.delete('metric_series',
-            where: 'date = ? AND key = ?', whereArgs: [dayId, key]);
-        await txn.delete('metric_method',
-            where: 'date = ? AND key = ?', whereArgs: [dayId, key]);
-      }
-      // A `partial` row already doesn't count as "derived" for the raw-pruning
-      // guard (see above) — extend the same caution to the rolling baselines:
-      // don't let a day whose second-half compute failed/timed out overwrite
-      // (or seed, for a brand-new day) the value tomorrow's readiness/illness
-      // baseline reads via metric_series. The next successful (non-partial)
-      // pass writes the real value once it lands.
-      if (!partial) {
-        // [clearIfAbsent]: keys this write OWNS, so absence means "no
-        // longer". PE-1's device night RMSSD exists only on a day an admitted
-        // device's readings produced it; a re-derive that no longer does (the
-        // day now belongs to another wearable, or its readings stopped
-        // passing the gate) takes the old row and its method label with it,
-        // or that device's baseline keeps reading a night it no longer owns.
-        // Only the full derive passes it: a backfill writing one key must not
-        // clear the rest.
-        for (final key in clearIfAbsent) {
-          if (reviewedSeries.containsKey(key)) continue;
-          await txn.delete('metric_series',
-              where: 'date = ? AND key = ?', whereArgs: [dayId, key]);
-          await txn.delete('metric_method',
-              where: 'date = ? AND key = ?', whereArgs: [dayId, key]);
-        }
-        final seriesBatch = txn.batch();
-        for (final e in reviewedSeries.entries) {
-          seriesBatch.insert('metric_series', {
-            'date': dayId,
-            'key': e.key,
-            'value': e.value,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-        // Whose maths wrote those scalars (see _createMetricSeriesVersion).
-        // REPLACE, not IGNORE: the last pass to write the series is the one
-        // that owns the stamp, including a ROLLED-BACK build writing a lower
-        // version over a higher one — that is the case a MAX() over day_result
-        // gets wrong, and the reason this is a stamp and not a query.
-        //
-        // Inside the same transaction as the values, so the stamp and what it
-        // describes can never disagree. Skipped when the series map is empty:
-        // an empty map wrote nothing, so there is nothing to attribute.
-        if (seriesMethod != null) {
-          for (final key in reviewedSeries.keys) {
-            final m = seriesMethod(key);
-            seriesBatch.insert('metric_method', {
-              'date': dayId,
-              'key': key,
-              'method': m.method,
-              'family': m.family,
-              'class': m.cls,
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-          }
-        } else if (reviewedSeries.isNotEmpty) {
-          // No method for these values (a window spanning two straps, or an
-          // unstamped one): the previous writer's class no longer describes
-          // them, and an 'estimated' left behind would hide a real value.
-          await txn.delete('metric_method',
-              where: 'date = ? AND key IN '
-                  '(${List.filled(reviewedSeries.length, '?').join(',')})',
-              whereArgs: [dayId, ...reviewedSeries.keys]);
-        }
-        await seriesBatch.commit(noResult: true);
-        if (reviewedSeries.isNotEmpty) {
-          await txn.insert('metric_series_version', {
-            'date': dayId,
-            'algo_version': algoVersion,
-            // The last pass to write the series owns the stamp — provenance
-            // included, so a caller that does not know its own writes NULL
-            // here rather than inheriting the previous writer's claim.
-            'source': source,
-            'device_family': deviceFamily,
-            'coverage_devices': coverageDevices,
-            'priority_hash': priorityHash,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-      }
+      await _ldbPutDayResult(
+        txn,
+        now,
+        dayId: dayId,
+        algoVersion: algoVersion,
+        payloadJson: payloadJson,
+        windowJson: windowJson,
+        finalized: finalized,
+        skipped: skipped,
+        partial: partial,
+        rhr: rhr,
+        rmssd: rmssd,
+        readiness: readiness,
+        series: series,
+        clearIfAbsent: clearIfAbsent,
+        dropSeries: dropSeries,
+        source: source,
+        seriesMethod: seriesMethod,
+        deviceFamily: deviceFamily,
+        coverageDevices: coverageDevices,
+        priorityHash: priorityHash,
+      );
       await hook(txn, dayId);
     });
   }
@@ -10522,24 +10411,12 @@ class LocalDb {
     String payloadJson,
   ) async {
     final db = await instance;
-    await db.update(
-      'day_result',
-      {'payload_json': payloadJson},
-      where: 'day_id = ? AND algo_version = ?',
-      whereArgs: [dayId, algoVersion],
-    );
+    return _ldbRewriteDayPayload(db, dayId, algoVersion, payloadJson);
   }
 
   static Future<Map<String, dynamic>?> dayResult(String dayId, {DatabaseExecutor? executor}) async {
     final db = executor ?? await instance;
-    final rows = await db.query(
-      'day_result',
-      where: 'day_id = ? AND algo_version <= ?',
-      whereArgs: [dayId, _servedAlgoCeiling],
-      orderBy: 'algo_version DESC',
-      limit: 1,
-    );
-    return rows.isEmpty ? null : _withDate(rows.first);
+    return _ldbDayResult(db, dayId);
   }
 
   static bool? _json1;
@@ -10570,63 +10447,12 @@ class LocalDb {
     }
   }
 
-  /// Every served day's bundle, a few at a time, so a long history is never
-  /// all in memory at once (a bundle carries its curves). Oldest day first.
-  static Future<void> _eachServedBundleBatch(
-    Database db,
-    Future<void> Function(List<String> days, List<Object?> payloads) each, {
-    int size = 20,
-  }) async {
-    final ids = [
-      for (final r in await db.rawQuery(
-        'SELECT r.day_id FROM day_result r $_servedDayJoin ORDER BY r.day_id',
-      ))
-        '${r['day_id']}',
-    ];
-    for (var i = 0; i < ids.length; i += size) {
-      final end = i + size > ids.length ? ids.length : i + size;
-      final chunk = ids.sublist(i, end);
-      final rows = await db.rawQuery(
-        'SELECT r.day_id, r.payload_json FROM day_result r $_servedDayJoin '
-        'WHERE r.day_id IN (${List.filled(chunk.length, '?').join(',')})',
-        chunk,
-      );
-      await each(
-        [for (final r in rows) '${r['day_id']}'],
-        [for (final r in rows) r['payload_json']],
-      );
-    }
-  }
-
   /// The served row's `naps.value` list, read with json_extract so a re-derive
   /// never pulls and decodes the whole bundle just for it. Null when the day
   /// has no served row, the payload is malformed, or it holds no nap list.
   static Future<List<dynamic>?> storedNaps(String dayId) async {
     final db = await instance;
-    if (!await hasJson1(db)) {
-      final rows = await db.rawQuery(
-        'SELECT payload_json FROM day_result '
-        'WHERE day_id = ? AND algo_version <= ? '
-        'ORDER BY algo_version DESC LIMIT 1',
-        [dayId, _servedAlgoCeiling],
-      );
-      return rows.isEmpty ? null : storedNapsOf(rows.first['payload_json']);
-    }
-    final rows = await db.rawQuery(
-      "SELECT CASE WHEN json_valid(payload_json) THEN "
-      "json_extract(payload_json, '\$.naps.value') END AS naps "
-      'FROM day_result WHERE day_id = ? AND algo_version <= ? '
-      'ORDER BY algo_version DESC LIMIT 1',
-      [dayId, _servedAlgoCeiling],
-    );
-    final raw = rows.isEmpty ? null : rows.first['naps'];
-    if (raw is! String) return null;
-    try {
-      final v = jsonDecode(raw);
-      return v is List ? v : null;
-    } catch (_) {
-      return null;
-    }
+    return _ldbStoredNaps(db, dayId);
   }
 
   /// The two numbers a re-derive needs to keep a stored night on the clock it
@@ -10638,44 +10464,7 @@ class LocalDb {
   static Future<({num? onsetMs, num? onsetClockSec})?> storedNightClock(
       String dayId) async {
     final db = await instance;
-    if (!await hasJson1(db)) {
-      final rows = await db.rawQuery(
-        'SELECT payload_json, skipped FROM day_result '
-        'WHERE day_id = ? AND algo_version <= ? '
-        'ORDER BY algo_version DESC LIMIT 1',
-        [dayId, _servedAlgoCeiling],
-      );
-      if (rows.isEmpty) return null;
-      return storedNightClockOf(
-        rows.first['payload_json'],
-        skippedColumn: (rows.first['skipped'] as num?)?.toInt() == 1,
-      );
-    }
-    // Nested CASE: json_extract raises on a malformed document and only CASE
-    // branches are evaluated lazily.
-    final rows = await db.rawQuery(
-      'SELECT '
-      "CASE WHEN json_valid(payload_json) THEN CASE WHEN "
-      "json_type(payload_json, '\$.skipped') = 'true' THEN 1 ELSE 0 END "
-      'ELSE 1 END AS bad, '
-      "CASE WHEN json_valid(payload_json) THEN "
-      "json_extract(payload_json, '\$.sleep.window.value.onset_ms') END "
-      'AS onset_ms, '
-      "CASE WHEN json_valid(payload_json) THEN "
-      "json_extract(payload_json, '\$.scalars.sleep_onset_sec') END "
-      'AS onset_clock, skipped '
-      'FROM day_result WHERE day_id = ? AND algo_version <= ? '
-      'ORDER BY algo_version DESC LIMIT 1',
-      [dayId, _servedAlgoCeiling],
-    );
-    if (rows.isEmpty) return null;
-    final r = rows.first;
-    if (r['bad'] == 1 || (r['skipped'] as num?)?.toInt() == 1) return null;
-    final onset = r['onset_ms'], clock = r['onset_clock'];
-    return (
-      onsetMs: onset is num ? onset : null,
-      onsetClockSec: clock is num ? clock : null,
-    );
+    return _ldbStoredNightClock(db, dayId);
   }
 
   /// The `readiness_absent_diag` diagnostic off [day]'s stored bundle — per
@@ -10714,14 +10503,7 @@ class LocalDb {
   /// The N most recent days (newest day_id first), each at its LATEST version.
   static Future<List<Map<String, dynamic>>> recentDayResults(int limit, {DatabaseExecutor? executor}) async {
     final db = executor ?? await instance;
-    // For each day_id pick MAX(algo_version), then join back for the full row.
-    final rows = await db.rawQuery(
-      'SELECT r.* FROM day_result r '
-      '$_servedNewestDaysJoin '
-      'ORDER BY r.day_id DESC',
-      [limit],
-    );
-    return [for (final r in rows) _withDate(r)];
+    return _ldbRecentDayResults(db, limit);
   }
 
   /// The N most recent days at their served version — EVERY column except the
@@ -10739,15 +10521,7 @@ class LocalDb {
     DatabaseExecutor? executor,
   }) async {
     final db = executor ?? await instance;
-    final rows = await db.rawQuery(
-      'SELECT r.day_id, r.algo_version, r.computed_at, r.finalized, '
-      'r.skipped, r.partial, r.rhr, r.rmssd, r.readiness '
-      'FROM day_result r '
-      '$_servedNewestDaysJoin '
-      'ORDER BY r.day_id DESC',
-      [limit],
-    );
-    return [for (final r in rows) _withDate(r)];
+    return _ldbRecentDayResultsMeta(db, limit);
   }
 
   /// The N most recent days at their served version, newest day_id first,
@@ -10776,42 +10550,7 @@ class LocalDb {
       }
     }
     final db = await instance;
-    if (!await hasJson1(db)) {
-      final rows = await db.rawQuery(
-        'SELECT r.day_id, r.payload_json FROM day_result r '
-        '$_servedNewestDaysJoin ORDER BY r.day_id DESC',
-        [limit],
-      );
-      // Off the UI isolate: a bundle carries its curves, and this is the
-      // slow-phone path.
-      final payloads = [for (final r in rows) r['payload_json']];
-      final facts = await Isolate.run(
-        () => [for (final p in payloads) dayScalarsOf(p, keys)],
-      );
-      return [
-        for (var i = 0; i < rows.length; i++)
-          _withDate({'day_id': rows[i]['day_id'], ...facts[i]}),
-      ];
-    }
-    // Nested CASE rather than AND: json_type/json_extract RAISE on a malformed
-    // document, and SQLite only promises lazy evaluation for CASE branches —
-    // one corrupt bundle must null its own day, not fail the whole read.
-    final cols = [
-      for (final k in keys)
-        'CASE WHEN json_valid(r.payload_json) THEN '
-            "CASE WHEN json_type(r.payload_json, '\$.scalars.$k') "
-            "IN ('integer', 'real') "
-            "THEN json_extract(r.payload_json, '\$.scalars.$k') END "
-            'END AS "$k"',
-    ];
-    final rows = await db.rawQuery(
-      'SELECT r.day_id${cols.isEmpty ? '' : ', ${cols.join(', ')}'} '
-      'FROM day_result r '
-      '$_servedNewestDaysJoin '
-      'ORDER BY r.day_id DESC',
-      [limit],
-    );
-    return [for (final r in rows) _withDate(r)];
+    return _ldbRecentDayScalars(db, limit, keys);
   }
 
   /// `{day_id -> served algo_version}` for every day, payload-free.
@@ -10821,16 +10560,7 @@ class LocalDb {
   /// bundle each time to read one integer.
   static Future<Map<String, int>> dayResultVersions() async {
     final db = await instance;
-    final rows = await db.rawQuery(
-      'SELECT day_id, MAX(algo_version) AS v FROM day_result '
-      'WHERE algo_version <= ? GROUP BY day_id',
-      [_servedAlgoCeiling],
-    );
-    return {
-      for (final r in rows)
-        if (r['day_id'] is String && r['v'] is num)
-          r['day_id'] as String: (r['v'] as num).toInt(),
-    };
+    return _ldbDayResultVersions(db);
   }
 
   /// The stored sleep WINDOW for each of the [limit] most recent days, newest
@@ -10844,38 +10574,13 @@ class LocalDb {
   static Future<List<Map<String, dynamic>>> sleepWindowRows(int limit,
       {String? before, DatabaseExecutor? executor}) async {
     final db = executor ?? await instance;
-    // Stream the served versions newest first from the covering day/version
-    // index. CROSS JOIN keeps that stream outside the row lookup, so SQLite
-    // can stop after N non-skipped days instead of fetching and sorting every
-    // day's row (whose skipped column sits after the large payload).
-    // The limit MUST follow skipped: a newer skip must neither consume a slot
-    // nor fall back to an older non-skipped version of the same day.
-    return db.rawQuery(
-      'SELECT r.day_id AS day_id, r.window_json AS window_json, '
-      // Legacy v9 rows keep window_json = '{}' and carry the offset in the
-      // payload; ship the payload only for those.
-      "CASE WHEN r.window_json LIKE '%offset_ms%' THEN NULL "
-      'ELSE r.payload_json END AS payload_json '
-      'FROM ($_servedVersions ORDER BY day_id DESC) m '
-      'CROSS JOIN day_result r $_servedOn '
-      'WHERE r.skipped = 0 '
-      '${before == null ? '' : 'AND m.day_id < ? '}'
-      'ORDER BY m.day_id DESC LIMIT ?',
-      [?before, limit],
-    );
+    return _ldbSleepWindowRows(db, limit, before);
   }
 
   /// One day's stored `window_json` (see [sleepWindowRows]), or null.
   static Future<String?> sleepWindowJsonFor(String dayId) async {
     final db = await instance;
-    final rows = await db.rawQuery(
-      'SELECT r.window_json AS window_json '
-      'FROM day_result r '
-      '$_servedDayJoin '
-      'WHERE r.skipped = 0 AND r.day_id = ? LIMIT 1',
-      [dayId],
-    );
-    return rows.isEmpty ? null : rows.first['window_json'] as String?;
+    return _ldbSleepWindowJsonFor(db, dayId);
   }
 
   /// Every day_id that has a `day_result` row at its LATEST algo_version, newest
@@ -10887,15 +10592,7 @@ class LocalDb {
   /// over a multi-year history the payload variant is hundreds of MB.
   static Future<List<String>> dayResultDayIdsDesc() async {
     final db = await instance;
-    final rows = await db.rawQuery(
-      'SELECT day_id FROM day_result WHERE algo_version <= ? '
-      'GROUP BY day_id ORDER BY day_id DESC',
-      [_servedAlgoCeiling],
-    );
-    return [
-      for (final r in rows)
-        if (r['day_id'] is String) r['day_id'] as String,
-    ];
+    return _ldbDayResultDayIdsDesc(db);
   }
 
   /// `v_hypnogram` for a phone without JSON1: every served day's sleep stage
@@ -10903,28 +10600,7 @@ class LocalDb {
   /// way the spreadsheet export orders them.
   static Future<List<Map<String, Object?>>> hypnogramRowsNoJson1() async {
     final db = await instance;
-    final rows = <Map<String, Object?>>[];
-    await _eachServedBundleBatch(db, (days, payloads) async {
-      rows.addAll(await Isolate.run(() => [
-            for (var i = 0; i < days.length; i++)
-              ...hypnogramRowsOf(days[i], payloads[i]),
-          ]));
-    });
-    final order = {for (var i = 0; i < rows.length; i++) rows[i]: i};
-    num? start(Map<String, Object?> r) => r['start_ts'] is num ? r['start_ts'] as num : null;
-    rows.sort((a, b) {
-      final d = (a['date'] as String).compareTo(b['date'] as String);
-      if (d != 0) return d;
-      final x = start(a), y = start(b);
-      if (x == null || y == null) {
-        if (x == null && y != null) return -1;
-        if (y == null && x != null) return 1;
-      } else if (x != y) {
-        return x.compareTo(y);
-      }
-      return order[a]!.compareTo(order[b]!);
-    });
-    return rows;
+    return _ldbHypnogramRowsNoJson1(db);
   }
 
   /// Day labels whose LATEST-version bundle records a real sleep total
@@ -10932,32 +10608,7 @@ class LocalDb {
   /// json_extract, so only the scalar crosses the boundary — never the payload.
   static Future<Set<String>> daysWithSleepTst() async {
     final db = await instance;
-    if (!await hasJson1(db)) {
-      final out = <String>{};
-      await _eachServedBundleBatch(db, (days, payloads) async {
-        final has = await Isolate.run(
-          () => [for (final p in payloads) hasSleepTst(p)],
-        );
-        for (var i = 0; i < days.length; i++) {
-          if (has[i]) out.add(days[i]);
-        }
-      });
-      return out;
-    }
-    final rows = await db.rawQuery(
-      'SELECT r.day_id FROM day_result r '
-      '$_servedDayJoin '
-      // json_valid() first: json_extract() ERRORS on a malformed payload, and a
-      // corrupt bundle must degrade to "no sleep that day", never take out the
-      // whole Records screen.
-      'WHERE json_valid(r.payload_json) '
-      "AND json_extract(r.payload_json, '\$.sleep.accounting.value.tst_sec') "
-      'IS NOT NULL',
-    );
-    return {
-      for (final r in rows)
-        if (r['day_id'] is String) r['day_id'] as String,
-    };
+    return _ldbDaysWithSleepTst(db);
   }
 
   /// Every day label ('YYYY-MM-DD') the lookback screen can actually RENDER —
@@ -10972,20 +10623,9 @@ class LocalDb {
   static Future<List<String>> availableDayIds({DatabaseExecutor? executor}) async {
     // Only the writer builds the index: a screen read may be on the reader
     // connection, which then uses it once it exists.
-    if (executor == null) await _ensureDayResultServedIndex(await instance);
+    if (executor == null) await _ldbEnsureDayResultServedIndex(await instance);
     final db = executor ?? await instance;
-    // Latest version per day (matches [dayResult]), then drop skip-markers.
-    final rows = await db.rawQuery(
-      'SELECT r.day_id FROM day_result r '
-      '$_servedDayJoin '
-      'WHERE r.skipped = 0 '
-      'ORDER BY r.day_id DESC',
-    );
-    return [
-      for (final r in rows)
-        if (r['day_id'] is String && (r['day_id'] as String).isNotEmpty)
-          r['day_id'] as String,
-    ];
+    return _ldbAvailableDayIds(db);
   }
 
   /// The set of day_id labels that already have a REAL, COMPLETE result at
@@ -10997,34 +10637,8 @@ class LocalDb {
   /// data correctly.
   static Future<Set<String>> dayResultIds(int algoVersion) async {
     final db = await instance;
-    await _ensureDayResultServedIndex(db);
-    final rows = await db.query(
-      'day_result',
-      columns: ['day_id'],
-      where: 'algo_version = ? AND skipped = 0 AND partial = 0',
-      whereArgs: [algoVersion],
-    );
-    return {for (final r in rows) r['day_id'] as String};
-  }
-
-  /// Covering index for [availableDayIds] and [dayResultIds]. `skipped` and
-  /// `partial` sit after `payload_json` in the row, so filtering on them
-  /// without it follows every bundle's overflow chain (tens of MB over a
-  /// long history) to return a list of day labels. Built on first use, off
-  /// `openDatabase`, so that one-time walk never runs under the launch
-  /// watchdog. A failure leaves the reads on the table, as before.
-  static Future<void> _ensureDayResultServedIndex(Database db) async {
-    try {
-      final have = await db.rawQuery(
-        "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?",
-        ['idx_day_result_served'],
-      );
-      if (have.isNotEmpty) return;
-      await db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_day_result_served '
-        'ON day_result(algo_version, day_id, skipped, partial)',
-      );
-    } catch (_) {}
+    await _ldbEnsureDayResultServedIndex(db);
+    return _ldbDayResultIds(db, algoVersion);
   }
 
   /// Every stored input a derive of [dayId] reads, as one string, or null
@@ -11341,17 +10955,7 @@ class LocalDb {
   /// bundle's overflow pages — several times per derive pass.
   static Future<Set<String>> finalizedDayIds(int algoVersion) async {
     final db = await instance;
-    final indexed = await _ensureDayResultImportedFlag(db);
-    final rows = await db.query(
-      'day_result',
-      columns: ['day_id'],
-      where: indexed
-          ? 'algo_version = ? AND finalized = 1 AND imported = 0'
-          : 'algo_version = ? AND finalized = 1 '
-              'AND payload_json NOT LIKE $_importedPayloadLike',
-      whereArgs: [algoVersion],
-    );
-    return {for (final r in rows) r['day_id'] as String};
+    return _ldbFinalizedDayIds(db, algoVersion);
   }
 
   /// The one test for "this bundle is an imported snapshot". The `imported`
