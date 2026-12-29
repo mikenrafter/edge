@@ -79,6 +79,7 @@ import 'observation.dart';
 import 'series_codec.dart';
 import 'substrate_archive.dart';
 
+part 'db_export.dart';
 part 'db_day_reads.dart';
 part 'db_day_results.dart';
 part 'db_input_revisions.dart';
@@ -11164,67 +11165,8 @@ class LocalDb {
     Directory? into,
   }) async {
     final db = await instance;
-    final tmp = into ?? await getTemporaryDirectory();
-    final stamp = DateTime.now().millisecondsSinceEpoch;
-    final dest = p.join(tmp.path, 'openstrap_export_$stamp.db');
-    final f = File(dest);
-    if (await f.exists()) await f.delete(); // VACUUM INTO requires a fresh path
-    Database? copy;
-    try {
-      var archiveCopied = true;
-      if (!debugForceAttachExport && await _vacuumIntoSupported(db)) {
-        await db.execute('VACUUM INTO ?', [dest]);
-      } else {
-        // Leave the archive out at copy time: copying it only to delete it
-        // and VACUUM again needs roughly three times its size in free space,
-        // which fails every backup on a nearly full phone.
-        await attachCopy(
-            db.path,
-            dest,
-            (_, table) async =>
-                !includeSubstrateArchive && table == SubstrateArchive.table
-                    ? null
-                    : (!includePrefs && table == 'sync_cursor'
-                        ? "WHERE name NOT IN ('$alarmSnapshot', '$alarmPendingMirror', '$_kAlarmDeletedWeekdaysCursor') "
-                            "AND name NOT LIKE '$_kAlarmDeletedPrefix%'"
-                        : ''));
-        archiveCopied = includeSubstrateArchive;
-      }
-      if ((!includeSubstrateArchive && archiveCopied) || !includePrefs) {
-        copy = await openDatabase(dest, singleInstance: false);
-        if (debugFailExportStrip) throw StateError('test: strip failed');
-        if (!includeSubstrateArchive && archiveCopied) {
-          await copy.delete(SubstrateArchive.table);
-        }
-        if (!includePrefs) {
-          await copy.delete(
-            'sync_cursor',
-            where: 'name IN (?, ?, ?) OR name LIKE ?',
-            whereArgs: [
-              alarmSnapshot,
-              alarmPendingMirror,
-              _kAlarmDeletedWeekdaysCursor,
-              '$_kAlarmDeletedPrefix%',
-            ],
-          );
-        }
-        await copy.execute('VACUUM');
-        await copy.close();
-        copy = null;
-      }
-      if (includePrefs) await writeBackupPrefs(dest);
-    } catch (_) {
-      // The caller never learns the path of a failed copy, so nobody else
-      // could ever delete it: a full copy of the database left in temp.
-      try {
-        await copy?.close();
-      } catch (_) {}
-      try {
-        await deleteDatabase(dest);
-      } catch (_) {}
-      rethrow;
-    }
-    return dest;
+    return _ldbExportCopy(db, includeSubstrateArchive: includeSubstrateArchive,
+        includePrefs: includePrefs, into: into);
   }
 
   /// Test seam: fail [exportCopy] after the copy exists, before it is cleaned.
@@ -11247,24 +11189,14 @@ class LocalDb {
   /// Whether SQLite [version] ("3.22.0") parses `VACUUM INTO` (3.27.0+).
   @visibleForTesting
   static bool sqliteHasVacuumInto(String version) {
-    final parts = [
-      for (final x in version.trim().split('.')) int.tryParse(x) ?? 0,
-    ];
-    final major = parts.isNotEmpty ? parts[0] : 0;
-    final minor = parts.length > 1 ? parts[1] : 0;
-    return major > 3 || (major == 3 && minor >= 27);
+    return _ldbSqliteHasVacuumInto(version);
   }
 
   /// The database file plus its `-wal`: what the user's storage settings
   /// show it costing. After a VACUUM in WAL mode the WAL can be as big as the
   /// file until a checkpoint truncates it.
   static Future<int> databaseBytesOnDisk() async {
-    final path = p.join(await getDatabasesPath(), dbName);
-    var total = 0;
-    for (final f in [File(path), File('$path-wal')]) {
-      if (await f.exists()) total += await f.length();
-    }
-    return total;
+    return _ldbDatabaseBytesOnDisk(dbName);
   }
 
   /// Rewrite the file without its free pages, then hand the WAL's copy of
@@ -11283,19 +11215,7 @@ class LocalDb {
   static Future<bool> _vacuumAndCheckpoint() async {
     final db = await instance;
     await _resetRedriveResume();
-    await db.execute('VACUUM');
-    // VACUUM renumbers every btree root page; see [vacuumIfBloated].
-    await _closeMaintenanceReaders();
-    for (var attempt = 0; attempt < 2; attempt++) {
-      if (attempt > 0) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      }
-      if (checkpointCompleted(
-          await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)'))) {
-        return true;
-      }
-    }
-    return false;
+    return _ldbVacuumAndCheckpoint(db);
   }
 
   /// Whether a `PRAGMA wal_checkpoint` result row says it finished: its first
@@ -11305,11 +11225,7 @@ class LocalDb {
       rows.isEmpty || rows.first.values.first != 1;
 
   static Future<int> databaseFileBytes() async {
-    final dir = await getDatabasesPath();
-    final path = p.join(dir, dbName);
-    final f = File(path);
-    if (!await f.exists()) return 0;
-    return await f.length();
+    return _ldbDatabaseFileBytes(dbName);
   }
 
   /// The half-open LOCAL window `[startSec, endSec)` covering day [dayId].
@@ -11374,267 +11290,9 @@ class LocalDb {
       },
     );
 
-    // Every source read on the export path is PAGED on rowid. A day-ranged
-    // `SELECT *` over `decoded_onehz` is 86,400 rows, and sqflite materialises
-    // a whole result set as Java objects before any of it reaches Dart — the
-    // same platform-heap exhaustion that OOMed the import path. Keyset, not
-    // OFFSET, so paging stays linear.
-    const exportPageSize = 2000;
-    const rowidKey = '_rowid';
-
-    /// Streams `table` (optionally filtered) into [out] one page at a time.
-    /// The `$rowidKey` cursor column is read off the raw page here and
-    /// stripped before the rows are written.
-    ///
-    /// PAGING COLUMN: rowid, not the filtered column, so one helper serves
-    /// every table regardless of what it is filtered on. That means a filtered
-    /// page walks the rowid chain and tests the predicate per row rather than
-    /// driving off the `rec_ts`/`ts` index. It stays cheap because both factors
-    /// are small: `decoded_onehz` is bounded by `rawRetentionDays` (days, not
-    /// years — it is pruned behind the data edge), and the never-pruned tables
-    /// paged per day here are hundreds to thousands of rows. Measured on a real
-    /// 435k-row ledger the worst case — the exhaustion page that scans to the
-    /// end of the table — is ~10 ms. Revisit only if retention grows a lot;
-    /// per-table cursors would need a composite `(ts, rowid)` key for the
-    /// non-unique columns, which is not worth the complexity today.
-    Future<void> copyPaged(
-      String table, {
-      String? where,
-      List<Object?> whereArgs = const [],
-    }) async {
-      var lastRowid = 0;
-      while (true) {
-        final clause = where == null ? '' : 'AND ($where) ';
-        final page = await src.rawQuery(
-          'SELECT rowid AS $rowidKey, * FROM $table '
-          'WHERE rowid > ? $clause'
-          'ORDER BY rowid ASC LIMIT ?',
-          [lastRowid, ...whereArgs, exportPageSize],
-        );
-        if (page.isEmpty) return;
-        final clean = [
-          for (final row in page)
-            <String, Object?>{
-              for (final e in row.entries)
-                if (e.key != rowidKey) e.key: e.value,
-            },
-        ];
-        await out.scopedTransaction((txn) async {
-          final batch = txn.batch();
-          for (final row in clean) {
-            batch.insert(
-              table,
-              row,
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-          }
-          await batch.commit(noResult: true);
-        });
-        lastRowid = (page.last[rowidKey] as num).toInt();
-        if (page.length < exportPageSize) return;
-      }
-    }
-
-    Future<void> copyRows(
-      String table, {
-      String? where,
-      List<Object?> whereArgs = const [],
-    }) => copyPaged(table, where: where, whereArgs: whereArgs);
-
-    Future<void> copyRawRange(int startSec, int endSec) async {
-      // Both decoded tables are copied on their own ranges. R-R is NOT pulled
-      // through its 1 Hz parents: gen4 R10-lite history banks beats with no
-      // parent row, and those seconds would never be exported.
-      await copyRows(
-        'decoded_onehz',
-        where: 'rec_ts >= ? AND rec_ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      // By hour, on decoded_rr's rec_ts index: a rowid walk filtered on
-      // rec_ts would scan the whole table once per exported day, and an hour
-      // is a few thousand beats at most — a bounded page without a cursor.
-      for (var from = startSec; from < endSec; from += 3600) {
-        final to = from + 3600 < endSec ? from + 3600 : endSec;
-        final rr = await src.rawQuery(
-          'SELECT * FROM decoded_rr WHERE rec_ts >= ? AND rec_ts < ?',
-          [from, to],
-        );
-        if (rr.isEmpty) continue;
-        await out.scopedTransaction((txn) async {
-          final batch = txn.batch();
-          for (final row in rr) {
-            batch.insert(
-              'decoded_rr',
-              row,
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-          }
-          await batch.commit(noResult: true);
-        });
-      }
-      await copyRows(
-        'samples',
-        where: 'ts >= ? AND ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      await copyRows(
-        'events',
-        where: 'ts >= ? AND ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      await copyRows(
-        'band_events',
-        where: 'ts >= ? AND ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      await copyRows(
-        'band_battery',
-        where: 'ts >= ? AND ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      await copyRows(
-        'sessions',
-        where: 'start_ts >= ? AND start_ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      // The sessions' children, the same set deleteDays removes with them:
-      // a restored run without its route, splits or sets is half a record.
-      for (final child in const [
-        'workout_route',
-        'workout_split',
-        'strength_set',
-        'session_sensor',
-        'external_hr',
-      ]) {
-        await copyRows(
-          child,
-          where: 'session_id IN '
-              '(SELECT id FROM sessions WHERE start_ts >= ? AND start_ts < ?)',
-          whereArgs: [startSec, endSec],
-        );
-      }
-      await copyRows(
-        'external_hr',
-        where: 'ts >= ? AND ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      await copyRows(
-        'vendor_sleep_epoch',
-        where: _vendorNightInWindowSql,
-        whereArgs: [endSec, endSec, startSec, endSec],
-      );
-      // Same midnight rule as deleteDays (shared predicate _hyroxInWindowSql):
-      // a race is exported for a day when it starts that day OR one of its
-      // segments starts that day or overlaps it, and always whole.
-      await copyRows(
-        'hyrox_session',
-        where: 'id IN $_hyroxInWindowSql',
-        whereArgs: [startSec, endSec, endSec, startSec, startSec, startSec, startSec],
-      );
-      await copyRows(
-        'hyrox_segment',
-        where: 'session_id IN $_hyroxInWindowSql',
-        whereArgs: [startSec, endSec, endSec, startSec, startSec, startSec, startSec],
-      );
-      // Same midnight rule as deleteDays (shared _triathlonInWindowSql).
-      await copyRows(
-        'triathlon_session',
-        where: 'id IN $_triathlonInWindowSql',
-        whereArgs: [startSec, endSec, endSec, startSec, startSec, startSec, startSec],
-      );
-      await copyRows(
-        'triathlon_segment',
-        where: 'session_id IN $_triathlonInWindowSql',
-        whereArgs: [startSec, endSec, endSec, startSec, startSec, startSec, startSec],
-      );
-      await copyRows(
-        'live_coverage',
-        where: 'end_ts > ? AND start_ts < ?',
-        whereArgs: [startSec, endSec],
-      );
-      // ownership for the window, same overlap predicate deleteDays cuts with.
-      // without it a restored day re-derives with no owner and mixes devices.
-      // clipped to the window, like deleteDays cuts: a whole overlapping
-      // interval would hand a neighbouring day's ownership back on restore.
-      // longest-reaching last: clipped starts can collide on the PK and
-      // replace keeps the last row written.
-      final cov = await src.query('device_coverage',
-          where: 'end_ts > ? AND start_ts < ?',
-          whereArgs: [startSec, endSec],
-          orderBy: 'end_ts ASC');
-      await out.scopedTransaction((txn) async {
-        for (final r in cov) {
-          final s0 = r['start_ts'] as int, e0 = r['end_ts'] as int;
-          await txn.insert(
-            'device_coverage',
-            {
-              'device_id': r['device_id'],
-              'signal': r['signal'],
-              'start_ts': s0 < startSec ? startSec : s0,
-              'end_ts': e0 > endSec ? endSec : e0,
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        }
-      });
-    }
-
     // A half-written export is never handed back, and never left open.
     try {
-      for (final dayId in sorted) {
-        final (startSec, endSec) = _localDayWindow(dayId);
-        await copyRawRange(startSec, endSec);
-        await copyRows('day_result', where: 'day_id = ?', whereArgs: [dayId]);
-        for (final table in ['sleep_nap', 'activity_suggestions', 'activity_review_days']) {
-          await copyRows(table, where: 'day_id = ?', whereArgs: [dayId]);
-        }
-        await copyRows('metric_series', where: 'date = ?', whereArgs: [dayId]);
-        await copyRows(
-          'metric_series_version',
-          where: 'date = ?',
-          whereArgs: [dayId],
-        );
-        await copyRows('metric_method', where: 'date = ?', whereArgs: [dayId]);
-        // A wearable's own daily step count is a derive input
-        // ([deviceDaySteps]); without it the exported day re-derives with
-        // a different total. Only that row, not the rest of the device's
-        // observations.
-        await copyRows('observation',
-            where: "date = ? AND key = 'steps' AND device_id IS NOT NULL",
-            whereArgs: [dayId]);
-        await copyRows('journal', where: 'date = ?', whereArgs: [dayId]);
-        await copyRows('journal_metric', where: 'date = ?', whereArgs: [dayId]);
-        await copyRows('cycle_log', where: 'date = ?', whereArgs: [dayId]);
-        // deleteDays removes these too, so the export has to carry them.
-        await copyRows('cycle_symptom', where: 'date = ?', whereArgs: [dayId]);
-        await copyRows('workout_suggestions',
-            where: 'date = ?', whereArgs: [dayId]);
-        await copyRows('sleep_override',
-            where: 'day_id = ?', whereArgs: [dayId]);
-        await copyRows('notifications', where: 'date = ?', whereArgs: [dayId]);
-        await copyRows(
-          'sleep_session_candidates',
-          where: 'day_id = ?',
-          whereArgs: [dayId],
-        );
-        await copyRows(
-          'wake_day_features',
-          where: 'day_id = ?',
-          whereArgs: [dayId],
-        );
-      }
-      // Custom journal field definitions are not day-scoped, so they ride along
-      // whole. Without them an exported day carries numbers under keys like
-      // `custom_magnesium` with no label, no unit and no idea what scale they
-      // are on — the values survive the export and their meaning does not.
-      await copyRows('journal_field_def');
-      await copyRows('activity_review_meta');
-      // An old day's substrate lives in the archive, not the live tables:
-      // exported as archive buckets cut to exactly these days, still
-      // compressed, and merged by the ordinary restore on import.
-      await SubstrateArchive.copyArchiveInto(src, out, [
-        for (final dayId in sorted) _localDayWindow(dayId),
-      ]);
+      await _ldbExportDays(src, out, sorted);
     } catch (_) {
       await out.close();
       await deleteDatabase(dest);
@@ -17794,11 +17452,7 @@ class LocalDb {
   /// invisible to the user, who sees only the file size.
   static Future<int> freelistBytes() async {
     final db = await instance;
-    final free =
-        Sqflite.firstIntValue(await db.rawQuery('PRAGMA freelist_count')) ?? 0;
-    final pageSize =
-        Sqflite.firstIntValue(await db.rawQuery('PRAGMA page_size')) ?? 4096;
-    return free * pageSize;
+    return _ldbFreelistBytes(db);
   }
 
   /// Return free pages to the FILESYSTEM when there are enough of them to be
@@ -17836,19 +17490,7 @@ class LocalDb {
     if (free < minFreeBytes) return 0;
     final db = await instance;
     await _resetRedriveResume();
-    await db.execute('VACUUM');
-    // Readers cache allow-listed btree roots. Closing registered handles makes
-    // their next read rebuild that cache after VACUUM renumbers pages.
-    await _closeMaintenanceReaders();
-    // The VACUUM wrote the whole database through the -wal. Copy it back and
-    // truncate it now, rather than at the next write; the size limit set on
-    // open covers it if a reader holds this checkpoint back.
-    try {
-      await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
-    } catch (_) {
-      /* non-fatal: the bytes are reclaimed, the -wal shrinks on a later write */
-    }
-    return free;
+    return _ldbVacuumIfBloated(db, free);
   }
 
   /// Drop recomputable per-day intermediates left behind by superseded
