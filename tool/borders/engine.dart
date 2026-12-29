@@ -4,6 +4,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:path/path.dart' as p;
 
 import 'main_entries.dart';
+export 'main_entries.dart' show mainLeaves, mainLeafImports;
 
 const modules = {
   'store',
@@ -27,30 +28,6 @@ const ownerImports = {
   'alarms': {'store', 'band', 'haptics', 'days', 'notify', 'platform'},
 };
 const coreMain = {'lib/data/day_label.dart', 'lib/sync/sync_policy.dart'};
-const mainLeaves = {
-  'lib/models/derivation_identity.dart',
-  // Signed U26 placement: untangle/scope.md:197/304.
-  'lib/platform/prefs.dart',
-  'lib/platform/vitals_only.dart',
-  // U27-L10N-ADMISSION keeps presentation out of state (scope.md:305).
-  'lib/l10n/clock_format.dart',
-  'lib/l10n/locale_controller.dart',
-  // U37 portable leaves: scope.md:202/315 and the approved placement decision.
-  'lib/data/transfer_types.dart',
-  'lib/data/transfer_container.dart',
-  'lib/data/csv_parser.dart',
-  'lib/platform/coach_defaults.dart',
-};
-// A leaf can import its listed collaborators but cannot re-export them.
-const mainLeafImports = {
-  // U27-L10N-ADMISSION grants only the locale controller this generated file.
-  'lib/l10n/locale_controller.dart': {'lib/l10n/app_localizations.dart'},
-  // Owner U37-TRANSFER-ADMISSION: "Allow listed data files"; scope.md:202/315.
-  'lib/data/transfer_container.dart': {
-    'lib/data/disk_space.dart',
-    'lib/data/storage_operation.dart',
-  },
-};
 const mainOwnerUsers = {'lib/app_owners.dart': 'D0', 'lib/main.dart': 'D0'};
 const assembly = 'lib/app_owners.dart';
 const boardFile = 'lib/band/core/band_board.dart';
@@ -162,8 +139,17 @@ class BorderPin {
   final Set<String> pairs, directives, retired;
 }
 
+bool _ordinaryMain(String path) {
+  final area = Area(path);
+  return area.main &&
+      path != assembly &&
+      !coreMain.contains(path) &&
+      !later.contains(area.folder);
+}
+
 class _WalkStep {
-  _WalkStep(this.edge, this.via, this.legacy, this.api);
+  _WalkStep(this.edge, this.via, this.legacy, this.api, this.prefix);
+  final RoutePrefix? prefix;
   final BorderEdge edge;
   final List<String> via;
   final bool legacy, api;
@@ -175,12 +161,13 @@ class BorderEngine {
     this.baseline = const {},
     this.typeBaseline = const {},
     BorderPin? pin,
-    this.entries = const [],
-  }) : pin = pin ?? BorderPin({});
+    List<MainEntry> entries = exactMainEntries,
+  }) : policy = EntryPolicy(entries, _ordinaryMain),
+       pin = pin ?? BorderPin({});
   final Map<String, SourceFile> files;
   final Set<String> baseline, typeBaseline;
   final BorderPin pin;
-  final List<MainEntry> entries;
+  final EntryPolicy policy;
   final _errors = <String, BorderViolation>{};
   void reject(
     String rule,
@@ -206,6 +193,7 @@ class BorderEngine {
       edge.to == 'package:sqflite/sqflite.dart' && edge.narrowSql;
 
   List<BorderViolation> check() {
+    _checkClosed();
     for (final pair
         in baseline
             .difference(pin.pairs)
@@ -338,6 +326,39 @@ class BorderEngine {
     }
   }
 
+  // Private imports stop API propagation, but a closed dependency set must
+  // still check every local hop, even in folders without a full walk.
+  void _checkClosed() {
+    for (final entry in policy.closed.entries) {
+      final root = entry.key, rows = entry.value;
+      final seen = {root};
+      final pending = Queue<List<String>>()..add([root]);
+      while (pending.isNotEmpty) {
+        final via = pending.removeFirst();
+        final member = via.last;
+        for (final edge in files[member]?.edges ?? <BorderEdge>[]) {
+          if (!Area(edge.to).local) continue;
+          if (!edge.resolved ||
+              edge.unsupported ||
+              !files.containsKey(edge.to) ||
+              !rows[member]!.contains((edge.kind, edge.to))) {
+            reject(Area(root).rule, root, edge.to, [
+              ...via,
+              edge.to,
+            ], 'undeclared ${edge.kind} from $member');
+          } else if (rows.containsKey(edge.to) && seen.add(edge.to)) {
+            pending.add([...via, edge.to]);
+          }
+        }
+      }
+    }
+  }
+
+  RoutePrefix? _advance(RoutePrefix? prefix, BorderEdge edge) =>
+      edge.resolved && !edge.unsupported
+      ? prefix?.next((edge.from, edge.kind, edge.to))
+      : null;
+
   /// One walk carries both dependency reach and exported API visibility.
   /// Full dependency reach is required only for cores/data/BLE/compute; API
   /// forwarding always follows exports and preserves the first entry boundary.
@@ -347,9 +368,17 @@ class BorderEngine {
         source.core || {'data', 'ble', 'compute'}.contains(source.folder);
     final queue = Queue<_WalkStep>();
     for (final edge in origin.edges) {
-      queue.add(_WalkStep(edge, [origin.path, edge.to], legacy(edge), true));
+      queue.add(
+        _WalkStep(
+          edge,
+          [origin.path, edge.to],
+          legacy(edge),
+          true,
+          _advance(policy.routes, edge),
+        ),
+      );
     }
-    final seen = <(String, bool, bool), List<Set<Element>?>>{};
+    final seen = <(String, bool, bool, RoutePrefix?), List<Set<Element>?>>{};
     while (queue.isNotEmpty) {
       final step = queue.removeFirst(), edge = step.edge;
       final target = Area(edge.to), parent = Area(edge.from);
@@ -376,9 +405,7 @@ class BorderEngine {
       if (direct &&
           mainLeaves.contains(origin.path) &&
           target.local &&
-          !mainLeaves.contains(edge.to) &&
-          !(edge.kind == 'import' &&
-              (mainLeafImports[origin.path]?.contains(edge.to) ?? false))) {
+          !policy.allowsSignedDependency(origin.path, edge.kind, edge.to)) {
         fail('signed leaf reaches app');
       }
       if (direct && coreMain.contains(origin.path) && target.local) {
@@ -435,7 +462,22 @@ class BorderEngine {
       if (source.module && later.contains(target.folder)) {
         fail('foundation reaches later module');
       }
-      if (source.main &&
+      // A signed target can replace only the ordinary cross-folder check.
+      // Same-folder and pinned callers still need the exact grant.
+      if (source.main && step.api && policy.closed.containsKey(edge.to)) {
+        final allowed = direct
+            ? edge.resolved &&
+                  !edge.unsupported &&
+                  policy.allowsDirect((origin.path, edge.kind, edge.to))
+            : step.prefix?.terminal == true;
+        if (!allowed) {
+          fail(
+            direct
+                ? 'undeclared main entry ${edge.kind}'
+                : 'undeclared visible main entry route',
+          );
+        }
+      } else if (source.main &&
           target.main &&
           source.folder != target.folder &&
           origin.path != assembly &&
@@ -456,6 +498,7 @@ class BorderEngine {
         edge.to,
         step.legacy,
         step.api,
+        step.prefix,
       ), () => []);
       if (states.any(
         (state) => const SetEquality<Element>().equals(state, edge.visible),
@@ -504,6 +547,7 @@ class BorderEngine {
               [...route, next.to],
               step.legacy && legacy(next),
               api,
+              api ? _advance(step.prefix, next) : null,
             ),
           );
         }

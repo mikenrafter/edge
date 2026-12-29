@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/import_rules.dart';
 import '../../tool/borders/check.dart';
-import '../../tool/borders/engine.dart' show mainLeaves, mainLeafImports;
+import '../../tool/borders/main_entries.dart';
 import '../../tool/borders/resolved.dart';
 
 void main() {
@@ -64,24 +64,42 @@ void main() {
         );
         stderr.writeln('border live phase: ${elapsed.elapsedMilliseconds} ms');
         expect(report.violations.map((v) => v.text), isEmpty);
-        // The existing closed-leaf rule covers every actual mainLeaves file.
-        // The old identity entry may be absent; the two U26 files must exist.
-        final leaves = files.values.where((f) => mainLeaves.contains(f.path));
-        expect(leaves.map((f) => f.path), containsAll([
-          'lib/platform/prefs.dart',
-          'lib/platform/vitals_only.dart',
-        ]));
-        for (final leaf in leaves) {
-          expect(
-            leaf.edges.where((e) =>
-                !e.to.startsWith('dart:') &&
-                !e.to.startsWith('package:') &&
-                !mainLeaves.contains(e.to) &&
-                !(e.kind == 'import' &&
-                    (mainLeafImports[leaf.path]?.contains(e.to) ?? false))),
-            isEmpty,
-            reason: '${leaf.path} must use SDK, packages, leaves or its closed import set',
-          );
+        // Keep the signed roster independent of the policy evaluator. No
+        // historical grant should become an exact caller restriction here.
+        const locale = 'lib/l10n/locale_controller.dart';
+        const generated = 'lib/l10n/app_localizations.dart';
+        const adapter = 'lib/data/transfer_container.dart';
+        const space = 'lib/data/disk_space.dart';
+        const operation = 'lib/data/storage_operation.dart';
+        const types = 'lib/data/transfer_types.dart';
+        const prefs = 'lib/platform/prefs.dart';
+        const live = <String, Set<(String, String)>>{
+          prefs: {},
+          'lib/platform/vitals_only.dart': {('import', prefs)},
+          'lib/l10n/clock_format.dart': {},
+          locale: {('import', generated)},
+          types: {},
+          adapter: {('import', types), ('import', space), ('import', operation)},
+          'lib/data/csv_parser.dart': {},
+          'lib/platform/coach_defaults.dart': {},
+        };
+        expect(exactMainEntries, isEmpty);
+        expect(mainLeaves, {'lib/models/derivation_identity.dart', ...live.keys});
+        expect(mainLeafImports, {
+          locale: {generated},
+          adapter: {space, operation},
+        });
+        expect(files, contains(generated));
+        // Audit the U37 helpers as they stand. Generated translations can
+        // reference further generated units and have no terminal guarantee.
+        for (final row in <String, Set<(String, String)>>{
+          ...live, space: {}, operation: {},
+        }.entries) {
+          expect(files, contains(row.key));
+          expect({
+            for (final edge in files[row.key]!.edges)
+              if (edge.to.startsWith('lib/')) (edge.kind, edge.to),
+          }, row.value, reason: row.key);
         }
       },
       timeout: const Timeout(Duration(minutes: 10)),
