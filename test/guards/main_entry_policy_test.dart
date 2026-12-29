@@ -48,6 +48,7 @@ void main() {
         _root: 'class Value {}',
         _caller: "export 'reader.dart';",
         ui: "import '../example/reader.dart';",
+        'lib/ui2/fresh.dart': "import '../example/reader.dart';",
         'lib/ui2/page.dart': "import '../example/reader.dart';",
       },
       entries: [_entry],
@@ -58,6 +59,7 @@ void main() {
       unorderedEquals([
         (_caller, _root, 'undeclared main entry export'),
         (ui, _root, 'undeclared main entry import'),
+        ('lib/ui2/fresh.dart', _root, 'undeclared main entry import'),
       ]),
     );
   });
@@ -126,6 +128,38 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'a declared public dependency keeps its own caller and local rules',
+    () async {
+      final caller = _custom(_caller, {
+        _caller: {('import', _root)},
+      });
+      const source = {
+        _caller: "import 'reader.dart';",
+        _root: "import 'codec.dart';",
+        _helper: 'class Codec {}',
+      };
+      expect(await checkEntries(source, entries: [caller, _entry]), isEmpty);
+      final leaked = await checkEntries(
+        {...source, _helper: "import 'other.dart';", _other: ''},
+        entries: [caller, _entry],
+      );
+      expect(leaked.single.via, [_root, _helper, _other]);
+      const signed = 'lib/platform/prefs.dart';
+      final errors = await checkEntries(
+        {signed: "import '../example/reader.dart';", _root: ''},
+        entries: [_entry],
+      );
+      expect(
+        errors.map((v) => v.reason),
+        unorderedEquals([
+          'signed leaf reaches app',
+          'undeclared main entry import',
+        ]),
+      );
+    },
+  );
 
   test('entry_policy_cannot_override_other_borders', () async {
     const core = 'lib/days/core/use.dart';
@@ -209,6 +243,8 @@ void main() {
         'lib/days/entry.dart',
         'lib/app_owners.dart',
         'lib/l10n/locale_controller.dart',
+        'lib/l10n/app_localizations.dart',
+        'lib/data/day_label.dart',
       ])
         [
           _custom(path, {path: {}}),

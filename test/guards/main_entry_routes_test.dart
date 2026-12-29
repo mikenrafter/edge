@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/borders/main_entries.dart';
@@ -133,6 +136,58 @@ void main() {
           expect(errors, isEmpty);
         }
       }
+    }
+  });
+
+  test('the CLI applies both signed private import decisions', () async {
+    final root = await Directory.systemTemp.createTemp('main-entry-cli-');
+    addTearDown(() => root.delete(recursive: true));
+    final baseline = File('${root.path}/empty.json')..writeAsStringSync('[]');
+    const locale = 'lib/l10n/locale_controller.dart';
+    const generated = 'lib/l10n/app_localizations.dart';
+    const adapter = 'lib/data/transfer_container.dart';
+    const space = 'lib/data/disk_space.dart';
+    for (final kind in ['import', 'export']) {
+      final files = {
+        locale: "$kind 'app_localizations.dart';",
+        generated: "import 'generated_en.dart'; class Translation {}",
+        'lib/l10n/generated_en.dart': 'class English {}',
+        adapter: "$kind 'disk_space.dart';",
+        space: 'class Space {}',
+        'lib/l10n/clock_format.dart': "export 'locale_controller.dart';",
+        'lib/ui2/fresh.dart':
+            "import '../l10n/clock_format.dart' hide Translation; import '../data/transfer_container.dart' hide Space;",
+      };
+      for (final entry in files.entries) {
+        File('${root.path}/${entry.key}')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(entry.value);
+      }
+      final result = await Process.run('dart', [
+        '--packages=.dart_tool/package_config.json',
+        'tool/check_borders.dart',
+        '--lib',
+        '${root.path}/lib',
+        '--baseline',
+        baseline.path,
+        '--json',
+      ]);
+      expect(
+        result.exitCode,
+        kind == 'import' ? 0 : 1,
+        reason: result.stderr.toString(),
+      );
+      final violations =
+          jsonDecode(result.stdout as String)['violations'] as List;
+      expect(
+        violations.map((v) => v['via']),
+        unorderedEquals([
+          if (kind == 'export') ...[
+            [locale, generated],
+            [adapter, space],
+          ],
+        ]),
+      );
     }
   });
 

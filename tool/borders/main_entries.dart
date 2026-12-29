@@ -108,8 +108,9 @@ final class EntryPolicy {
           prefix = prefix._children.putIfAbsent(edge, RoutePrefix.new);
           previous = to;
         }
-        if (prefix.terminal)
+        if (prefix.terminal) {
           throw ArgumentError('$root: duplicate route $route');
+        }
         prefix._terminal = true;
       }
 
@@ -132,8 +133,9 @@ final class EntryPolicy {
         }
       }
       final extra = rows.keys.toSet().difference(reached);
-      if (extra.isNotEmpty)
+      if (extra.isNotEmpty) {
         throw ArgumentError('$root: unreachable or public members $extra');
+      }
     }
     closed = Map.unmodifiable({
       for (final entry in entries)
