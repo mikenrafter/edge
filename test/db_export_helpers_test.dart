@@ -170,7 +170,7 @@ void main() {
         final keys = (await copy.query('sync_cursor')).map((r) => r['name']);
         expect(keys, contains('bookmark'));
         for (final key in alarms) {
-          expect(keys.contains(key), !strip);
+          expect(keys.contains(key), isFalse);
         }
         expect(
           (await exportedPrefs(path))?['theme_choice'],
