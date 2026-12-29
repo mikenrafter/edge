@@ -1,16 +1,21 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/data/backup_extras.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/import/backup_crypto.dart';
+import 'package:openstrap_edge/l10n/app_localizations.dart';
+import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/store/core/numbers.dart';
 import 'package:openstrap_edge/store/core/open_file.dart';
 import 'package:openstrap_edge/store/core/schema_upgrade.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
+import 'package:openstrap_edge/ui2/grammar.dart' show StatusCard;
+import 'package:openstrap_edge/ui2/onboarding/welcome.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'backup/backup_support.dart';
@@ -49,6 +54,7 @@ void main() {
     String? auxiliary,
     bool settings = false,
     bool series = false,
+    bool frozen = false,
     bool reading = false,
   }) async {
     final file = File('${env.docs.path}/source-${sequence++}.db');
@@ -87,7 +93,7 @@ void main() {
           'CREATE TABLE day_result(day_id TEXT,algo_version INTEGER,'
           'computed_at INTEGER,finalized INTEGER,payload_json TEXT,PRIMARY KEY(day_id,algo_version))',
         );
-        await db.insert('day_result', _row(version, time, 'backup'));
+        await db.insert('day_result', _row(version, time, 'backup', frozen: frozen));
         if (series) {
           await db.execute(
             'CREATE TABLE metric_series_version(date TEXT PRIMARY KEY,algo_version INTEGER,source TEXT)',
@@ -208,6 +214,37 @@ void main() {
     await checkRefusalOnFreshAndEstablishedStores(input, isA<StoreUnknown>());
     expect((await allPrefs()).containsKey('notif_water_interval'), isFalse);
   });
+
+  const newer = 'This backup needs a newer version of the app.';
+  const unknown = 'This version cannot read this file.';
+  for (final (kind, fixture, message) in [
+    ('unknown schema', () => source(schema: 67, version: 158), unknown),
+    ('malformed version zero', () => source(schema: 0, version: 100), unknown),
+    ('newer main calculation', () => source(version: 161), newer),
+    ('newer app', () => source(schema: 98, marked: true, version: 159), newer),
+    ('pilot', () => source(pilot: true, version: 158), 'Your data has not been moved yet.'),
+  ]) {
+    testWidgets('runImport explains the refusal for $kind', (tester) async {
+      final report = (await tester.runAsync(() async {
+        final file = await fixture();
+        final l = await AppLocalizations.delegate.load(const Locale('en'));
+        return runImport(AppState.forTesting(), [file.path], l: l);
+      }))!;
+      expect(report.nothingLanded, isTrue);
+      final result = report.files.single;
+      expect(result.problem, isTrue);
+      expect(result.summary, message);
+      expect(report.readError, '${result.name}: $message');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: ImportReport(report))),
+        ),
+      );
+      final card = tester.widget<StatusCard>(find.byType(StatusCard).first);
+      expect(card.why, report.readError);
+      expect(card.fix, message == newer ? 'Update the app' : 'Try another file');
+    });
+  }
 
   test('settings_only_zero_schema_stays_accepted', () async {
     final settings = await source(schema: 0, settings: true);
@@ -334,6 +371,37 @@ void main() {
         LocalDb.debugRowByRowMerge = rowMode;
         final raw = await source(version: 100, time: 30, series: true);
         await checkFrozenMerge(await wrap(raw));
+      });
+    }
+
+    for (final version in [kAlgoVersion, kAlgoVersion - 1]) {
+      test('$engine restores a real day and trends over a skip marker (v$version)', () async {
+        LocalDb.debugRowByRowMerge = rowMode;
+        final live = await LocalDb.instance;
+        await DerivationEngine().debugMarkDaySkipped(_day, 0, 0, reason: 'timeout');
+        final skipped = (await live.query('day_result')).single;
+        expect(skipped['skipped'], 1);
+        expect(skipped['computed_at'], greaterThan(20));
+        final backup = await source(
+          schema: 97,
+          marked: true,
+          version: version,
+          frozen: true,
+          series: true,
+        );
+        final counts = await LocalDb.importFromDbFile(backup.path);
+        final restored = (await live.query(
+          'day_result',
+          where: 'algo_version=?',
+          whereArgs: [version],
+        )).single;
+        expect(restored['payload_json'], '{"tag":"backup"}');
+        expect(restored['skipped'], 0);
+        expect(restored['finalized'], 1);
+        expect((await live.query('metric_series')).single['value'], 58);
+        expect((await live.query('metric_series_version')).single['algo_version'], version);
+        expect(counts['_days'], 1);
+        expect(counts[LocalDb.kRestoreChangedRowsKey], 3);
       });
     }
 
