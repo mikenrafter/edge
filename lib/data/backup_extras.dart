@@ -6,6 +6,12 @@ export '../store/core/settings.dart'
 // the live schema and database restore table list never include them.
 import 'dart:collection';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' show min;
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' show sha256;
+import 'storage_operation.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
@@ -102,6 +108,9 @@ class RestoreProgress {
   final _restored = <String, int>{};
   int? snapshotMs;
   int unreadableRows = 0;
+  final _sounds = <String, SoundStatus>{};
+  final _missing = <String>[];
+  bool? _filesOmitted;
   bool markersComplete = false;
   int? _latestDeleteMs;
   int _erasedAgain = 0;
@@ -128,6 +137,9 @@ class RestoreProgress {
     hasUnreadableMarkers: _hasUnreadableMarkers,
     erasedAgain: _erasedAgain,
     unreadable: unreadableRows + refusedPrefs.length,
+    sounds: Map.unmodifiable(_sounds),
+    missingFiles: List.unmodifiable(_missing),
+    filesOmitted: _filesOmitted,
   );
 
   /// Table (or step) being worked on, so it names where a failure happened.
@@ -177,6 +189,18 @@ Object? _withoutReproState(Object? raw) {
   }
 }
 
+Future<int> _selectedSoundBytes(SoundFiles sounds) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  var bytes = 0;
+  final seen = <String>{};
+  for (final key in sounds._fields.keys) {
+    final name = sounds._name(key, prefs.get(key));
+    if (name != null && seen.add(name)) bytes += await sounds._length(name) ?? 0;
+  }
+  return bytes;
+}
+
 Future<void> writeBackupPrefs(String path, {int? snapshotMs,
     SoundFiles? sounds, bool includeSounds = true}) async {
   final stamp = snapshotMs ?? DateTime.now().millisecondsSinceEpoch;
@@ -189,9 +213,15 @@ Future<void> writeBackupPrefs(String path, {int? snapshotMs,
       await tx.insert('backup_snapshot', {'at_ms': stamp});
       await tx.execute('CREATE TABLE backup_prefs '
           '(key TEXT PRIMARY KEY, type TEXT NOT NULL, value TEXT NOT NULL)');
+      final names = <String>{};
       for (final key in prefs.getKeys()) {
         if (!_backedUp(key)) continue;
         final raw = prefs.get(key);
+        if (sounds != null && sounds._fields.containsKey(key)) {
+          final name = sounds._name(key, raw);
+          if (name == null) continue;
+          names.add(name);
+        }
         final value = _encode(
             key == 'local_profile_json' ? _withoutReproState(raw) : raw);
         if (value == null) continue;
@@ -199,6 +229,7 @@ Future<void> writeBackupPrefs(String path, {int? snapshotMs,
           'key': key, 'type': value.$1, 'value': value.$2,
         });
       }
+      await sounds?._export(tx, names, includeSounds);
       // Presence only, never the credential or its denylisted preference.
       // Do not access the keychain during export (it may be locked).
       await tx.execute('CREATE TABLE backup_secrets (key TEXT PRIMARY KEY)');
@@ -263,6 +294,18 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
   Future<bool> Function(String, Object?)? acceptSelection,
   RestoreProgress? progress,
 }) async {
+  if (sounds != null) {
+    return withStorageOperation(() => _restorePrefs(path, counts, freshInstall,
+        dropHealthExports, acceptSelection, progress, sounds));
+  }
+  return _restorePrefs(path, counts, freshInstall, dropHealthExports,
+      acceptSelection, progress, sounds);
+}
+
+Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
+    bool freshInstall, bool dropHealthExports,
+    Future<bool> Function(String, Object?)? acceptSelection,
+    RestoreProgress? progress, SoundFiles? sounds) async {
   final src = await openDatabase(path, readOnly: true, singleInstance: false);
   try {
     final receipt = progress ?? RestoreProgress();
@@ -278,7 +321,10 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
     if (await _hasTable(src, 'backup_prefs')) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      for (final row in await src.query('backup_prefs')) {
+      final rows = await src.query('backup_prefs');
+      final files = sounds == null ? null : _SoundRestore(sounds, src, receipt);
+      await files?.inspect(rows);
+      for (final row in rows) {
         // A non-text key means an incompatible settings table. Preserve
         // the failure so a retry still gets the fresh-install verdict.
         final key = row['key'] as String;
@@ -295,7 +341,8 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
           refused.add(key);
           continue;
         }
-        final want = expectedPrefType(key);
+        final file = sounds?._fields.containsKey(key) ?? false;
+        final want = file ? 'string' : expectedPrefType(key);
         if (want != null && row['type'] != want) {
           refused.add(key);
           continue;
@@ -308,7 +355,21 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
             refused.add(key);
             continue;
           }
-          ok = await _write(prefs, key, '${row['type']}', '${row['value']}');
+          if (file) {
+            final selection = await files!.resolve(key, row['value']);
+            if (selection == null) continue;
+            // SharedPreferences updates its cache before the platform returns.
+            // On refusal restore the old choice in memory as well as on disk.
+            try {
+              ok = await _write(prefs, key, 'string', selection);
+            } catch (_) {
+              await prefs.reload();
+              rethrow;
+            }
+            if (!ok) await prefs.reload();
+          } else {
+            ok = await _write(prefs, key, '${row['type']}', '${row['value']}');
+          }
         } on FormatException {
           refused.add(key);
           continue;
@@ -316,6 +377,7 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
         if (!ok) throw StateError('Could not restore preference $key');
         written.add(key);
         receipt.recordRestored(declaredSettings[key]?.feature ?? 'settings', 1);
+        if (file) sounds!.debugAfterWrite?.call('preference');
       }
     }
     final needs = <String>[];

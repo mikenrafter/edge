@@ -238,7 +238,10 @@ const _localState = {
   'feature_claim', 'sleep_streak_point',
 };
 
-const _backupOnlyTables = {'backup_prefs', 'backup_secrets', 'backup_snapshot'};
+const _backupOnlyTables = {
+  'backup_prefs', 'backup_secrets', 'backup_snapshot',
+  'backup_sounds', 'backup_sound_chunks',
+};
 
 Set<String> excludedFromCopy({
   required bool backup,
