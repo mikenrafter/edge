@@ -32,16 +32,21 @@ class _Uses extends RecursiveAstVisitor<void> {
       e != null && types.contains(e.toSource().split('.').last);
 
   @override
+  void visitComment(Comment node) {}
+
+  @override
   void visitInstanceCreationExpression(InstanceCreationExpression n) {
-    if (n.constructorName.toSource().split('.').any(types.contains))
+    if (n.constructorName.toSource().split('.').any(types.contains)) {
       uses.add(n);
+    }
     super.visitInstanceCreationExpression(n);
   }
 
   @override
   void visitConstructorReference(ConstructorReference n) {
-    if (n.constructorName.toSource().split('.').any(types.contains))
+    if (n.constructorName.toSource().split('.').any(types.contains)) {
       uses.add(n);
+    }
     super.visitConstructorReference(n);
   }
 
@@ -79,8 +84,9 @@ Map<String, List<AstNode>> _construction(Map<String, String> files) {
       final unit = units.putIfAbsent(path, () => _parse(source));
       for (final alias in unit.declarations.whereType<GenericTypeAlias>()) {
         final type = alias.type;
-        if (type is NamedType && types.contains(type.name.lexeme))
+        if (type is NamedType && types.contains(type.name.lexeme)) {
           types.add(alias.name.lexeme);
+        }
       }
     }
     if (count == types.length) break;
@@ -134,7 +140,7 @@ void main() {
     expect(
       _construction({
         'ok':
-            'final count = LocalRepositoryImpl.bundleDecodes; // LocalRepositoryImpl()',
+            '/// [LocalRepositoryImpl.getNightBeats]\nfinal count = LocalRepositoryImpl.bundleDecodes; // LocalRepositoryImpl()',
       }),
       isEmpty,
     );
@@ -150,7 +156,15 @@ void main() {
               !file.path.contains('/.dart_tool/'))
             file.path: file.readAsStringSync(),
     });
-    expect(found.keys, [_state]);
+    expect(
+      found.keys,
+      [_state],
+      reason: [
+        for (final e in found.entries)
+          for (final node in e.value)
+            '${e.key}:${node.offset} ${node.toSource()}',
+      ].join('\n'),
+    );
     final call = found[_state]!.single;
     expect(
       call.thisOrAncestorOfType<FunctionDeclaration>()!.name.lexeme,

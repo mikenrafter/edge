@@ -146,14 +146,16 @@ void main() {
 
   test('native is told ready only once AppState registered its hooks', () {
     final src = File('lib/sync/ios_shortcut_sync.dart').readAsStringSync();
+    final start = src.indexOf('static Future<void> init(HeadlessRepositoryFactory repository)');
+    expect(start, isNonNegative);
     final init = src.substring(
-      src.indexOf('static Future<void> init()'),
+      start,
       src.indexOf('static Future<ShortcutSyncResult> run('),
     );
     expect(init, isNot(contains("'ready'")));
     final attach = src.substring(
       src.indexOf('static void attachForeground('),
-      src.indexOf('static Future<void> init()'),
+      start,
     );
     expect(attach.indexOf("'ready'"),
         greaterThan(attach.indexOf('foregroundEngine = engine')));
