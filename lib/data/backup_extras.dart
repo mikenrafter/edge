@@ -42,6 +42,7 @@ final class RestoreReport {
     this.snapshotMs,
     this.latestDeleteMs,
     this.markersComplete = true,
+    this.hasUnreadableMarkers = false,
     this.unreadable = 0,
     this.erasedAgain = 0,
     this.missingFiles = const [],
@@ -50,7 +51,7 @@ final class RestoreReport {
 
   final Map<String, int> restored;
   final int? snapshotMs, latestDeleteMs;
-  final bool markersComplete;
+  final bool markersComplete, hasUnreadableMarkers;
   final int unreadable, erasedAgain;
   final List<String> missingFiles;
   final bool? filesOmitted;
@@ -66,7 +67,7 @@ final class RestoreReport {
   }
 
   bool mayShowPrivateWords([int? lastDelete]) =>
-      olderThanLastDelete(lastDelete) == false;
+      !hasUnreadableMarkers && olderThanLastDelete(lastDelete) == false;
 }
 
 /// Keeps the existing row-count API while reporting settings and lost secrets.
@@ -84,7 +85,7 @@ class ImportSummary extends MapView<String, int> {
   final List<String> needsReentry;
   /// Read failed or timed out; absence is unknown. A later import retries it.
   final List<String> unreadableSecrets;
-  /// Rows in the backup that could not be read; skipped, the rest restored.
+  /// Settings skipped because they were unreadable or their selection was withheld.
   final List<String> refusedPrefs;
 }
 
@@ -99,11 +100,14 @@ class RestoreProgress {
   bool markersComplete = false;
   int? _latestDeleteMs;
   int _erasedAgain = 0;
+  bool _hasUnreadableMarkers = false;
 
-  void recordDeletions(int latest, int affected, int bad) {
+  void recordDeletions(int latest, int affected, int bad,
+      {bool countUnreadable = true}) {
     if (latest > (_latestDeleteMs ?? 0)) _latestDeleteMs = latest;
     _erasedAgain = affected;
-    unreadableRows += bad;
+    if (bad > 0) _hasUnreadableMarkers = true;
+    if (countUnreadable) unreadableRows += bad;
   }
 
   // Called after the page transaction or settings write has returned.
@@ -116,6 +120,7 @@ class RestoreProgress {
     snapshotMs: snapshotMs,
     latestDeleteMs: _latestDeleteMs,
     markersComplete: markersComplete,
+    hasUnreadableMarkers: _hasUnreadableMarkers,
     erasedAgain: _erasedAgain,
     unreadable: unreadableRows + refusedPrefs.length,
   );
@@ -280,6 +285,7 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
         // block every setting after it. Storage refusing a write is a real
         // failure and must not be reported as a successful restore.
         if (acceptSelection != null && !await acceptSelection(key, row['value'])) {
+          refused.add(key);
           continue;
         }
         final want = expectedPrefType(key);

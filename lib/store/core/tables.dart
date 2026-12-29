@@ -187,8 +187,12 @@ final class EraseMarker {
     while (true) {
       // Count every row in an incomplete ledger without interpreting a
       // missing field as an identity or timestamp.
+      // Darwin reads text up to the first NUL. Mask invalid identities
+      // before they cross the driver, keeping the row for the report.
       final page = complete
-          ? await db.rawQuery('SELECT rowid AS _cursor,kind AS kind,id AS id,'
+          ? await db.rawQuery('SELECT rowid AS _cursor,'
+              'CASE WHEN instr(kind, char(0)) = 0 THEN kind END AS kind,'
+              'CASE WHEN instr(id, char(0)) = 0 THEN id END AS id,'
               'at_ms AS at_ms FROM erased WHERE rowid >= ? ORDER BY rowid LIMIT 400',
               [first])
           : await db.rawQuery('SELECT rowid AS _cursor FROM erased '

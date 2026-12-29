@@ -5720,7 +5720,7 @@ class LocalDb {
           await _ldbDropCopyTriggers(copy, name);
         }
         await _ldbReplayErased(copy, await _ldbEraseOwners(copy, tables),
-            nowMs, {}, null, beforePageCommit: (_) async {},
+            () => nowMs, {}, null, beforePageCommit: (_) async {},
             onPageCommitted: () {}, initial: false);
       }
       await copy.execute('VACUUM');
@@ -11259,7 +11259,7 @@ class LocalDb {
     await deleteComputeFreshness(kNapReviewQueueKey);
     final src = await openDatabase(path, readOnly: true);
     final descriptions = _backupTables;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    int nowMs() => DateTime.now().millisecondsSinceEpoch;
     late final Map<EraseKind, StoredTable> owners;
     final affected = <(String, String)>{};
     Future<void> replay({required bool initial}) => _ldbReplayErased(
@@ -11388,12 +11388,12 @@ class LocalDb {
       try {
         await _ldbMergeErased(src, db, owners, nowMs, affected, progress,
             beforePageCommit: beforePageCommit, onPageCommitted: onPageCommitted,
-            counts: counts, addChanged: addChanged);
+            counts: counts, addChanged: addChanged, tolerant: tolerant);
       } catch (_) {
         // A damaged file may still yield the legacy salvage list. It has
         // no erasable owners and never restores private selections.
         if (!tolerant) rethrow;
-        counts[erasedTable.name] = 0;
+        counts[erasedTable.name] ??= 0;
       }
       if ((only ?? tables).contains(SubstrateArchive.table)) {
         try {
@@ -11570,7 +11570,7 @@ class LocalDb {
               addChanged: addChanged, prepare: (txn, queue) async {
               if (description != null) {
                 (accepted, unreadable) = await _ldbMergeDescribedPage(
-                    txn, description, page, cols, nowMs, suppressed);
+                    txn, description, page, cols, nowMs(), suppressed);
                 return null;
               }
               if (t == SubstrateArchive.table) {

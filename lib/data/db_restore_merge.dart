@@ -700,12 +700,13 @@ Future<Map<EraseKind, StoredTable>> _ldbEraseOwners(
 // Marker pages precede all imported items. A stopped import can therefore
 // contain a prefix of deletions but never an item awaiting a later deletion.
 Future<void> _ldbMergeErased(
-  Database src, Database db, Map<EraseKind, StoredTable> owners, int nowMs,
+  Database src, Database db, Map<EraseKind, StoredTable> owners, int Function() clock,
   Set<(String, String)> affected, RestoreProgress? progress, {
   required Future<void> Function(Transaction) beforePageCommit,
   required void Function() onPageCommitted,
   required Map<String, int> counts,
   required void Function(String, int) addChanged,
+  required bool tolerant,
 }) async {
   final name = erasedTable.name;
   progress?.phase = name;
@@ -715,6 +716,7 @@ Future<void> _ldbMergeErased(
       final removed = <(String, String)>{};
       var changed = 0, bad = 0, latest = 0;
       await db.scopedTransaction((txn) async {
+        final nowMs = clock();
         await beforePageCommit(txn);
         for (final row in page) {
           final mark = EraseMarker.decode(row, nowMs);
@@ -738,6 +740,8 @@ Future<void> _ldbMergeErased(
       progress?.recordDeletions(latest, affected.length, bad);
       addChanged(name, changed);
       copied += changed;
+      // Salvage can return even if the next page fails.
+      if (tolerant && copied != 0) counts[name] = copied;
     }
   }
   if (copied != 0) counts[name] = copied;
@@ -747,7 +751,7 @@ Future<void> _ldbMergeErased(
 // Recheck local markers on the same writer that verifies and removes the
 // item. Reading a marker alone must not rotate identity or commit a restore.
 Future<void> _ldbReplayErased(
-  Database db, Map<EraseKind, StoredTable> owners, int nowMs,
+  Database db, Map<EraseKind, StoredTable> owners, int Function() clock,
   Set<(String, String)> affected, RestoreProgress? progress, {
   required Future<void> Function(Transaction) beforePageCommit,
   required void Function() onPageCommitted,
@@ -757,10 +761,11 @@ Future<void> _ldbReplayErased(
     final removed = <(String, String)>{};
     var latest = 0, bad = 0;
     await db.scopedTransaction((txn) async {
+      final nowMs = clock();
       for (final row in page) {
         final mark = EraseMarker.decode(row, nowMs);
         if (mark == null) {
-          if (initial) bad++;
+          bad++;
           continue;
         }
         if (mark.atMs > latest) latest = mark.atMs;
@@ -774,7 +779,9 @@ Future<void> _ldbReplayErased(
     });
     if (removed.isNotEmpty) onPageCommitted();
     affected.addAll(removed);
-    progress?.recordDeletions(latest, affected.length, bad);
+    // A second read can invalidate private text without counting the same
+    // unreadable rows twice.
+    progress?.recordDeletions(latest, affected.length, bad, countUnreadable: initial);
   }
 }
 
