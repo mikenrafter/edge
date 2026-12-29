@@ -22,7 +22,7 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../days/core/staging_provenance.dart';
 import '../store/core/sampling.dart';
-import '../compute/derivation_engine.dart' hide kAlgoVersion;
+import '../compute/derivation_engine.dart' show skinTempBaselineNights;
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../days/core/recovery_policy.dart' show servedReadiness;
 import '../compute/hr_max.dart' show trainingZones;

@@ -70,8 +70,9 @@ Set<String> _forbidden(String root, String Function(String) read) {
         _ => <StringLiteral>[],
       }) {
         final to = resolveTarget(path, literal.stringValue!);
-        if (to.startsWith('dart:') && to != 'dart:io' && to != 'dart:ui')
+        if (to.startsWith('dart:') && to != 'dart:io' && to != 'dart:ui') {
           continue;
+        }
         if (Area(to).core) {
           walk(to);
         } else {

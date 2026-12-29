@@ -1,5 +1,7 @@
 import '../store/core/worker_runner.dart' as worker;
 import '../days/core/recovery_policy.dart';
+import '../days/core/skin_temp_policy.dart';
+export '../days/core/skin_temp_policy.dart';
 export '../days/core/recovery_policy.dart'
     show
         kHeadlineFreezeMarginSec,
@@ -117,42 +119,6 @@ import 'profile.dart';
 import 'substrate.dart';
 import 'vendor_sleep.dart';
 
-
-/// First algo version whose gen4 skin temp comes from u16@72. Older gen4 (or
-/// unstamped) days hold u16@68 counts and stay out of baselines and records.
-const int kGen4TempCutover = 146;
-
-/// The skin-temp nights the baseline admits: not imported, not another
-/// family's, not stamped below the temp cutover for gen4, and stamped at all
-/// (no stamp, nothing says it is not a u16@68 night). Shared by the baseline
-/// loader and the `need_baseline` night count so they cannot drift.
-Set<String> skinTempAdmittedDates(
-  Iterable<String> dates,
-  Set<String> imported,
-  Set<String> foreignFamily,
-  List<Map<String, dynamic>> versions,
-) {
-  final stamped = <String>{};
-  final legacy = <String>{};
-  for (final r in versions) {
-    final d = r['date'];
-    if (d is! String) continue;
-    stamped.add(d);
-    if (isLegacyGen4Temp(
-        r['algo_version'] as num? ?? kAlgoVersion, r['device_family'])) {
-      legacy.add(d);
-    }
-  }
-  return {
-    for (final d in dates)
-      if (stamped.contains(d) &&
-          !legacy.contains(d) &&
-          !imported.contains(d) &&
-          !foreignFamily.contains(d))
-        d,
-  };
-}
-
 /// How many stored skin-temp nights the baseline would admit right now.
 Future<int> skinTempBaselineNights() async => skinTempAdmittedDates(
       [
@@ -163,11 +129,6 @@ Future<int> skinTempBaselineNights() async => skinTempAdmittedDates(
       await LocalDb.foreignFamilyDates(ignore: kWearableFamilies),
       await LocalDb.metricSeriesVersions(),
     ).length;
-
-/// True for a stored day whose skin temp is the legacy @68 quantity.
-bool isLegacyGen4Temp(num? algoVersion, Object? family) =>
-    (algoVersion ?? kAlgoVersion) < kGen4TempCutover &&
-    (family == null || family == 'gen4');
 
 /// Backfills rewrite old days under the current version; without this the
 /// stored @68 temp would then pass the version masks. Drops the temp scalars
