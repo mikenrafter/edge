@@ -74,7 +74,16 @@ import '../compute/inputs/canonical.dart'
         onWearableDaysChanged,
         refreshSessionSensorSources,
         substrateDays;
-import '../compute/manual_session.dart' show supersededSuggestionIds;
+import '../compute/manual_session.dart'
+    show
+        ManualWindowError,
+        ManualWindowException,
+        buildManualSessionRow,
+        computeManualSessionStats,
+        manualSessionId,
+        sampleSpansSec,
+        supersededSuggestionIds,
+        validateManualWindow;
 import '../compute/step_calibration_fit.dart';
 import '../compute/hr_max.dart';
 import '../compute/inputs/measurement_inputs.dart'
@@ -180,6 +189,8 @@ import 'package:uuid/uuid.dart';
 export 'derive_coordinator.dart' show DeriveRunHook;
 export 'workout_controller.dart' show LiveWorkoutState;
 
+part 'repository_commands.dart';
+
 /// Shared by the foreground app and the two iOS widget refresh paths.
 /// Only a foreground caller can supply the profile writer and review callback.
 LocalRepositoryImpl createLocalRepository({
@@ -193,6 +204,7 @@ LocalRepositoryImpl createLocalRepository({
   wearableClasses: wearableClassesFor,
   trainingZones: trainingZones,
   skinTempBaselineNights: skinTempBaselineNights,
+  commands: _ManualActivityCommands.new,
 );
 
 /// The onboarding/app gate states, in order. See [AppState.route].
