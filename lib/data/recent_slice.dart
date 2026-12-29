@@ -1,5 +1,5 @@
 // The "last 2 weeks" database for an issue report: a new SQLite file with the
-// SAME schema as the live database (tables, indexes, views, triggers,
+// same public schema as the live database (tables, indexes, views, triggers,
 // user_version), so every tool that opens a full export opens this too. The
 // bulky time series keep only their last [kSliceDays] days (the second-by-
 // second ones possibly fewer, to fit the upload cap); the small, diagnostic

@@ -17,7 +17,7 @@ typedef AttachCopyWhere = Future<String?> Function(
 
 /// Build [dest] (replaced if it exists) from the database at [srcPath]. The
 /// source is only ever READ. On failure [dest] is deleted and the error
-/// rethrown.
+/// rethrown. Excluded tables and their indexes and triggers never enter the copy.
 Future<void> attachCopy(
     String srcPath, String dest, AttachCopyWhere whereFor,
     {Set<String> exclude = const {}}) async {

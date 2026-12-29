@@ -481,14 +481,16 @@ void main() {
           {'decoded_onehz': 2, 'sync_ledger': 2, 'day_result': 2});
       await db.delete('decoded_onehz', where: 'rec_ts = ?', whereArgs: [mid]);
       await db.delete('sync_ledger', where: "chunk_id = 'mid'");
-      // Same schema: every table, index, view and trigger, and user_version.
+      // The report carries the complete public schema and no dev log.
       Future<List<String>> schema(Database d) async => [
             for (final r in await d.rawQuery(
                 "SELECT type || ':' || name AS n FROM sqlite_master "
                 "WHERE name != 'android_metadata' ORDER BY 1"))
               r['n'] as String
           ];
-      expect(await schema(copy), await schema(db));
+      final publicSchema = await schema(db);
+      expect(publicSchema.remove('table:dev_log'), isTrue);
+      expect(await schema(copy), publicSchema);
       expect((await copy.rawQuery('PRAGMA user_version')).first.values.first,
           LocalDb.schemaVersion);
     });
