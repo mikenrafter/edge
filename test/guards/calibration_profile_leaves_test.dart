@@ -35,9 +35,10 @@ void main() {
             ? {'dart:convert', 'dart:math'}
             : <String>{},
       );
+      // Both pre-split files are identical here and survive stack rebases.
       final old = Process.runSync('git', [
         'show',
-        '54f004b1c3d8c55e9e5c4238cfd662f30d15b313:$facade',
+        'f2d993457f4435bf3c058d59d8abab21720ca113:$facade',
       ]);
       expect(old.exitCode, 0);
       final original = parseString(
