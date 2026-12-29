@@ -3,6 +3,8 @@ import 'package:collection/collection.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:path/path.dart' as p;
 
+import 'main_entries.dart';
+
 const modules = {
   'store',
   'permits',
@@ -173,10 +175,12 @@ class BorderEngine {
     this.baseline = const {},
     this.typeBaseline = const {},
     BorderPin? pin,
+    this.entries = const [],
   }) : pin = pin ?? BorderPin({});
   final Map<String, SourceFile> files;
   final Set<String> baseline, typeBaseline;
   final BorderPin pin;
+  final List<MainEntry> entries;
   final _errors = <String, BorderViolation>{};
   void reject(
     String rule,
