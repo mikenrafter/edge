@@ -13,7 +13,7 @@
 // nothing above this file references HTTP, JWT, or a backend URL anymore.
 
 import '../models/activity_suggestion.dart';
-import '../compute/manual_session.dart' show SessionSpan;
+import '../days/core/manual_window.dart' show SessionSpan;
 import '../gps/route_models.dart';
 import 'journal_fields.dart';
 

@@ -28,7 +28,10 @@ import '../days/core/recovery_policy.dart' show servedReadiness;
 import '../compute/hr_max.dart';
 import '../compute/inputs/canonical.dart'
     show deviceFlagOn, withoutWearableEstimates;
-import '../compute/manual_session.dart' hide sampleSpansSec, medianGapSec;
+import '../compute/manual_session.dart'
+    show buildManualSessionRow, computeManualSessionStats, manualSessionId,
+        reconcileSessionScore, supersededSuggestionIds;
+import '../days/core/manual_window.dart';
 import '../compute/onehz_pipeline.dart'
     show kUnknownAbsenceNote, needInputNote, skinTempAbsentNote;
 import '../compute/profile.dart';

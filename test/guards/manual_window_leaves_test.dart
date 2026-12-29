@@ -55,8 +55,9 @@ void main() {
       ).directives.whereType<ImportDirective>();
       for (final directive in imports) {
         final uri = directive.uri.stringValue!;
-        if (!leaves.keys.any((name) => uri.endsWith('/compute/$name.dart')))
+        if (!leaves.keys.any((name) => uri.endsWith('/compute/$name.dart'))) {
           continue;
+        }
         expect(file, 'local_repository_impl', reason: uri);
         expect(uri, endsWith('/compute/manual_session.dart'));
         final shows = directive.combinators.whereType<ShowCombinator>();
