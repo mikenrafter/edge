@@ -20,6 +20,7 @@ import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/onboarding/welcome.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:sqflite_common/sqflite_logger.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _FakePathProvider extends PathProviderPlatform {
@@ -1304,11 +1305,33 @@ void main() {
       () async {
     await _seed();
     await LocalDb.pruneDecodedBeforeRecTs(cutoff, archive: policy);
+    // The general cleanup hook runs on every export. Observe the archive
+    // copy itself, with no private cursors left over to require compaction.
+    await (await _db()).delete('sync_cursor', where: LocalDb.localCursorSql);
+    final previous = databaseFactory;
+    final sql = <String>[];
+    // ignore: experimental_member_use
+    databaseFactory = SqfliteDatabaseFactoryLogger(
+      previous,
+      options: SqfliteLoggerOptions(
+        type: SqfliteDatabaseFactoryLoggerType.invoke,
+        log: (event) {
+          if (event is! SqfliteLoggerInvokeEvent) return;
+          final args = event.arguments;
+          if (args is Map && args['sql'] is String) {
+            sql.add((args['sql'] as String).toLowerCase());
+          }
+        },
+      ),
+    );
     LocalDb.debugForceAttachExport = true;
-    // The strip-and-VACUUM step must not run on this path at all.
-    LocalDb.debugFailExportStrip = true;
     try {
       final path = await LocalDb.exportCopy(includeSubstrateArchive: false);
+      expect(sql, contains('attach database ? as src'));
+      expect(sql, contains(contains('insert into main."decoded_onehz"')));
+      expect(sql.where((s) => s.startsWith('vacuum')), isEmpty);
+      expect(sql.where((s) => s.contains(SubstrateArchive.table) &&
+          (s.startsWith('insert') || s.startsWith('delete'))), isEmpty);
       final db = await databaseFactory.openDatabase(path,
           options: OpenDatabaseOptions(singleInstance: false));
       try {
@@ -1324,7 +1347,7 @@ void main() {
         await db.close();
       }
     } finally {
-      LocalDb.debugFailExportStrip = false;
+      databaseFactory = previous;
       LocalDb.debugForceAttachExport = false;
     }
   });
