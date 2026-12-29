@@ -15127,10 +15127,13 @@ class LocalDb {
     SubstrateArchivePolicy? archive,
     void Function(String message)? log,
     bool Function()? shouldYield,
+    StorageRingWindow Function()? ringWindow,
     int? maxArchiveBuckets,
   }) async {
+    bool pause() => ringWindow?.call().shouldYield ?? false;
     final db = await instance;
     final policy = archive ?? await substrateArchivePolicy();
+    if (pause()) return 0;
     // `deleted` used to just stay 0 forever - none of the txn.delete() calls'
     // return values (rows actually deleted) were ever added to it, so the
     // caller's `if (deleted > 0) log(...)` never fired even on a real prune.
@@ -15141,12 +15144,16 @@ class LocalDb {
         cutoffSec,
         log: log,
         shouldYield: shouldYield,
+        pauseForAlarm: pause,
         maxBuckets: maxArchiveBuckets,
         onDeleted: cursorName == null
             ? null
             : (txn, beforeSec) => _raiseCursorVia(txn, cursorName, beforeSec),
       );
     }
+    // The remaining deletes and cursor update are a separate piece. Each
+    // committed archive bucket already raised its own cursor atomically.
+    if (pause()) return deleted;
     // With archiving on, only the undatable rows are left for this delete;
     // a bucket the archive kept live must stay live.
     final decodedWhere = policy.enabled ? 'rec_ts <= 0' : 'rec_ts < ?';

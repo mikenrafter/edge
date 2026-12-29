@@ -411,6 +411,7 @@ abstract final class SubstrateArchive {
     int cutoffSec, {
     void Function(String message)? log,
     bool Function()? shouldYield,
+    bool Function()? pauseForAlarm,
     int? maxBuckets,
     Future<void> Function(Transaction txn, int beforeSec)? onDeleted,
   }) async {
@@ -452,6 +453,7 @@ abstract final class SubstrateArchive {
           continue;
         }
         attempted++;
+        if (pauseForAlarm?.call() ?? false) break;
         if (shouldYield?.call() ?? false) {
           log?.call(
             'substrate archive: offload active, leaving the rest live for the '

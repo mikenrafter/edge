@@ -7895,7 +7895,8 @@ class DerivationEngine {
       cutoffSec,
       cursorName: _prunedBeforeCursor,
       log: _log,
-      shouldYield: _yieldStorage,
+      shouldYield: offloadActive,
+      ringWindow: ringWindow,
       // A background engine runs on a short, throttled budget in its own
       // isolate, where the foreground offload flag is not visible: one bucket
       // per pass bounds how long it can hold the write lock.
