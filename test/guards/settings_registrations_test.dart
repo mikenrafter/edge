@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/store/core/settings.dart';
 import 'package:openstrap_edge/store/core/tables.dart';
 
-import '../../tool/storage_rules/lib/legacy_preferences.dart';
+import 'preference_inventory.dart' show readLegacyOpeners;
 
 // S07d after the gesture store took over its two preference opens. Removing
 // one file never buys a replacement file, including a part of an old library.
@@ -58,7 +58,7 @@ const _ceiling = {
 
 void main() {
   test('the opener ceiling can only shrink', () {
-    expect(legacyOpeners.difference(_ceiling), isEmpty);
+    expect(readLegacyOpeners().difference(_ceiling), isEmpty);
   });
 
   test('only legacy settings have dynamic keys', () {

@@ -14,8 +14,7 @@ const _live = 'gesture_double_tap';
 const _capture = 'gesture_double_tap.capture';
 
 class _RejectBeforeWrite extends FailingPreferencesStore {
-  _RejectBeforeWrite(SharedPreferencesStorePlatform store)
-    : super(store, key: _capture);
+  _RejectBeforeWrite(super.delegate) : super(key: _capture);
 
   @override
   Future<bool> setValue(String type, String key, Object value) async =>
