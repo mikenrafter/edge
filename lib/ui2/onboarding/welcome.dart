@@ -33,7 +33,7 @@ import '../../sync/reset_gate.dart';
 import '../ui2.dart';
 
 String? storageRefusalMessage(Object error, AppLocalizations? l) =>
-    error is StorageRingRefusal
+    isStorageRingRefusal(error)
         ? (l ?? lookupAppLocalizations(const Locale('en'))).storageAlarmWait
         : null;
 

@@ -188,11 +188,12 @@ import 'breathing_controller.dart';
 import 'coalescing_runner.dart';
 import 'package:uuid/uuid.dart';
 
-export '../data/storage_operation.dart' show StorageRingRefusal;
 export 'derive_coordinator.dart' show DeriveRunHook;
 export 'workout_controller.dart' show LiveWorkoutState;
 
 part 'repository_commands.dart';
+
+bool isStorageRingRefusal(Object error) => error is StorageRingRefusal;
 
 /// Shared by the foreground app and the two iOS widget refresh paths.
 /// Only a foreground caller can supply the profile writer and review callback.
