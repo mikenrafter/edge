@@ -3,7 +3,8 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _base = 'ef89f0d4c78ffc1306750c0b24c7630986c4c522';
+// Pin the pre-extraction file itself so rebasing its parent keeps the same proof.
+const _originalDb = 'e7fd9477d8704c110b5e110e321bdaa2a6b22543';
 const _db = 'lib/data/db.dart';
 const _parts = {
   'db_schema_features.dart': [
@@ -28,7 +29,7 @@ Map<String, MethodDeclaration> _methods(CompilationUnit unit) => {
 
 void main() {
   test('feature_parts_keep_handles_sql_and_dispatch', () {
-    final pinned = Process.runSync('git', ['show', '$_base:$_db']);
+    final pinned = Process.runSync('git', ['cat-file', 'blob', _originalDb]);
     expect(pinned.exitCode, 0);
     final before = _methods(parseString(content: pinned.stdout as String).unit);
     final unit = parseString(content: File(_db).readAsStringSync()).unit;
