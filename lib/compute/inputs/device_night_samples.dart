@@ -12,7 +12,7 @@
 
 import 'dart:math' as math;
 
-import '../../ble/adapters/_registry.dart' show kDeviceRmssdFamilies;
+import '../../band/core/device_catalogue.dart' show kDeviceRmssdFamilies;
 import '../../data/db.dart';
 
 /// A reading outside this range is not a resting RMSSD (a dropout, a sensor

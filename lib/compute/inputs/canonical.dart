@@ -15,16 +15,15 @@ import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'package:openstrap_analytics/onehz.dart' as ana;
 
-import '../../ble/adapters/_registry.dart'
+import '../../band/core/device_catalogue.dart'
     show
-        BandEntry,
+        PairingDevice,
         DeviceCategory,
         categoryOf,
         declaredSignals,
-        kBleHrs,
-        kCoros,
+        kCorosId,
         kDeviceRmssdFamilies,
-        kPolarPmd;
+        kWorkoutArmedSensors;
 import '../../band/core/signals.dart' show InputSignal;
 import '../../data/day_label.dart';
 import '../../data/db.dart';
@@ -41,6 +40,8 @@ import 'pebble_inputs.dart';
 import 'sparse_inputs.dart';
 import 'ultrahuman_inputs.dart';
 import 'validation_bands.dart';
+
+export '../../band/core/device_catalogue.dart' show kWorkoutArmedSensors;
 
 /// The method tag of our readiness on a wearable's day: the composite over
 /// resting HR and skin temperature only (no beats, so no HRV), with the
@@ -158,7 +159,7 @@ const String kNoActiveWearable = 'none';
 /// feeds no number and has no toggle, so a flag left on from before reads
 /// off: it would otherwise rank the watch in a signal priority.
 Future<bool> wearableEnabled(String adapterId) async =>
-    adapterId != kCoros.id &&
+    adapterId != kCorosId &&
     await LocalDb.getCursor(wearableEnabledCursor(adapterId)) == '1';
 
 /// A paired device that can be the day's wearable: a non-primary
@@ -175,7 +176,7 @@ bool isWearableRow(Map<String, Object?> row) =>
 /// replaces a band through its own confirm flow ([bandPaired]).
 String? heldByMainDevice(
   Iterable<Map<String, Object?>> rows,
-  BandEntry entry, {
+  PairingDevice entry, {
   required bool bandPaired,
   String? bandName,
 }) {
@@ -428,13 +429,6 @@ Future<void> adoptPairedWearable(String deviceId, String adapterId) async {
     debugPrint('[pair] could not make $adapterId the active wearable: $e');
   }
 }
-
-/// The workout sensors a workout arms and disarms (`AppState`), so what they
-/// record inside a session is that workout's. A Coros watch is a workout
-/// sensor too but syncs in short background windows, never per workout: a
-/// stray window inside a session would take the session over, so it is no
-/// session source.
-final Set<String> kWorkoutArmedSensors = {kBleHrs.id, kPolarPmd.id};
 
 /// Reloads [LocalDb.sessionSensorSources] from the flags: every workout-armed
 /// sensor ([kWorkoutArmedSensors]) whose flag is on; and with it

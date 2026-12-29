@@ -48,7 +48,7 @@ import '../health/health_export.dart';
 import '../health/health_nap_export.dart';
 import '../import/whoop_import.dart' show WhoopImporter;
 import 'journal_fields.dart';
-import '../ble/adapters/_registry.dart' show kBandRegistry;
+import '../band/core/device_catalogue.dart' show deviceLabel;
 import 'local_repository.dart';
 import 'series_codec.dart';
 import '../gps/route_models.dart';
@@ -2537,11 +2537,7 @@ class LocalRepositoryImpl extends LocalRepository {
     final devices = await LocalDb.deviceRows();
     final labels = {
       for (final r in devices)
-        r['id']: (r['label'] as String?) ??
-            kBandRegistry
-                .where((e) => e.id == r['adapter_id'])
-                .firstOrNull
-                ?.label,
+        r['id']: deviceLabel(r['adapter_id'], r['label'] as String?),
     };
     final families = {
       for (final r in devices) r['id']: r['adapter_id'] as String?,

@@ -2,8 +2,8 @@
 //
 // Dart AOT has no runtime code loading, no `dart:mirrors`, and lazy static
 // initialisation defeats import-for-side-effects registration (ASSUMPTIONS
-// E4), so this is a hand-maintained `const` list. Adding a band is a source
-// edit here and nothing else. Revisit past ~50 entries.
+// E4), so this is a hand-maintained `const` list. Add device metadata in band/core and wire
+// details here. Revisit past ~50 entries.
 //
 // SCOPE — this file is the IDENTITY half only. The session seam now exists in
 // `adapter.dart` (`BandAdapter` / `BandLink` / `BandEvent`) and an adapter
@@ -45,7 +45,27 @@
 
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
-import 'signals.dart';
+import '../../band/core/device_catalogue.dart';
+import '../../band/core/neutral_sample.dart' show TimeAnchor;
+
+export '../../band/core/neutral_sample.dart' show TimeAnchor;
+export '../../band/core/device_catalogue.dart'
+    show
+        DeviceCategory,
+        kWhoopGen4Signals,
+        kOuraSignals,
+        kUltrahumanSignals,
+        kMiBand234Signals,
+        kPebbleSignals,
+        kPolarLoopSignals,
+        kColmiSignals,
+        kHelioStrapSignals,
+        kGarminSignals,
+        kHrSensorSignals,
+        kAdapterSignals,
+        kDeviceRmssdFamilies,
+        categoryOf,
+        declaredSignals;
 
 /// GATT Heart Rate Service and its Heart Rate Measurement characteristic.
 /// Written out in full 128-bit form rather than the 16-bit shorthand: the
@@ -227,27 +247,6 @@ const String kColmiWriteChar = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 /// here, tagged by the same command id the request went out under.
 const String kColmiNotifyChar = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
-/// What a stored timestamp actually IS for a given band.
-///
-/// The distinction is load-bearing and it is not cosmetic. A WHOOP record
-/// carries the instant the band itself stamped on the reading; a `0x2A37`
-/// strap carries beat-to-beat DURATIONS and no clock at all, so the only time
-/// we can attach is the moment the notification reached this phone — which
-/// BLE delivery jitter and stack batching move by tens of milliseconds.
-///
-/// RMSSD, pNN50 and everything else computed off the durations stay correct on
-/// [arrival]. Lomb-Scargle, `cvhr_per_hour`, `spanSec` and anything else that
-/// reads the time AXIS must refuse on it (MULTIBAND_PLAN §3.2, §5.3). This
-/// enum is what lets that refusal be code instead of a doc note.
-enum TimeAnchor {
-  /// The source stamped the reading itself. Every WHOOP record.
-  measured,
-
-  /// The instant the sample reached the phone. Approximate, and never to be
-  /// written into a column that means "where the beat was".
-  arrival,
-}
-
 /// The two OBSERVED client delays in the WHOOP 5 bootstrap: 600 ms between the
 /// bond completing and notification registration, and 500 ms between the last
 /// CCC write and the first command (on a captured link GET_HELLO went out
@@ -318,11 +317,6 @@ class BandWireCommands {
   });
 }
 
-/// What a device is FOR, which decides where its rows may become numbers:
-/// a wearable's own days (the active one, flagged on), a workout sensor's
-/// sessions only, a health measurement's own reading only.
-enum DeviceCategory { wearable, workoutSensor, healthMeasurement }
-
 /// Whether a device can be the user's main device or only a workout add-on.
 enum DeviceRole { band, sensor }
 
@@ -389,10 +383,11 @@ const List<String> kGenericResetStepKeys = <String>[
 /// type carries the edge-side facts that live above the codec — discovery and
 /// the inner-record field offsets — following the same "it is data, not a
 /// branch" pattern rather than inventing a parallel one.
-class BandEntry {
+class BandEntry implements PairingDevice {
   /// Stable identifier. Stamped into `DeviceState.generation` and, downstream,
   /// `device_family` and `decoded_*.source` — so it is a storage key: never
   /// rename a shipped one.
+  @override
   final String id;
 
   /// Human label for logs and (later) the pairing UI.
@@ -525,6 +520,7 @@ class BandEntry {
   final List<int> bondTriggerValue;
 
   /// What this device is for ([DeviceCategory]). A framed band is a wearable.
+  @override
   final DeviceCategory category;
 
   /// Whether the safeguard recognises this entry as a band (or a plain
@@ -580,7 +576,7 @@ class BandEntry {
         _service = null,
         bondTriggerCharacteristic = null,
         bondTriggerValue = kPebblePairingTriggerValue,
-        category = DeviceCategory.wearable,
+        category = kFramedCategory,
         timeAnchor = TimeAnchor.measured;
 
   /// A notify-only sensor: one service, one or more notify characteristics, no
@@ -628,6 +624,7 @@ class BandEntry {
 
   /// True when this band speaks a framed envelope, i.e. the offload engine can
   /// drive it. The one predicate every WHOOP-only consumer filters on.
+  @override
   bool get isFramed => wire != null;
 
   /// Service UUID to advertise-filter the scan on.
@@ -656,7 +653,7 @@ bool _nameContainsWhoop(String lowercaseName) => lowercaseName.contains('whoop')
 /// out rather than left to their defaults because this is a table, and a table
 /// that says nothing about a band is not evidence that the band does nothing.
 const BandEntry kWhoopGen4 = BandEntry.framed(
-  id: 'gen4',
+  id: kWhoopGen4Id,
   role: DeviceRole.band,
   kind: DeviceKind.strap,
   resetSteps: ResetSteps.unverified(
@@ -669,7 +666,7 @@ const BandEntry kWhoopGen4 = BandEntry.framed(
     officialUrl:
         'https://support.whoop.com/s/article/WHOOP-4-0-iOS-Connectivity-and-Pairing?language=en_US',
   ),
-  label: 'WHOOP 4',
+  label: kWhoopGen4Label,
   gatt: GattProfile.gen4,
   wire: BandProfile.gen4,
   innerOpcodeOffset: 2,
@@ -699,10 +696,10 @@ const BandEntry kWhoopGen4 = BandEntry.framed(
 /// WHOOP 5 / MG ("fd4b"). Same inner payload layout as gen4 — only the
 /// envelope differs, which is exactly what [BandProfile] models.
 const BandEntry kWhoopGen5 = BandEntry.framed(
-  id: 'gen5',
+  id: kWhoopGen5Id,
   role: DeviceRole.band,
   kind: DeviceKind.strap,
-  label: 'WHOOP 5',
+  label: kWhoopGen5Label,
   gatt: GattProfile.gen5,
   wire: BandProfile.gen5,
   innerOpcodeOffset: 2,
@@ -750,15 +747,15 @@ const BandEntry kWhoopGen5 = BandEntry.framed(
 /// (`withStrapSessions`); a workout arms it, so it records no night. Flag
 /// off, nothing derives from it.
 const BandEntry kBleHrs = BandEntry.notify(
-  id: 'ble_hrs',
+  id: kBleHrsId,
   role: DeviceRole.sensor,
   // HRS alone identifies no body position: watches and armbands use it too.
   kind: DeviceKind.other,
   resetSteps: ResetSteps.noOfficialSite(
     reason: 'Generic Bluetooth heart-rate profile; maker unknown',
   ),
-  category: DeviceCategory.workoutSensor,
-  label: 'Bluetooth heart rate sensor',
+  category: kBleHrsCategory,
+  label: kBleHrsLabel,
   service: kHeartRateServiceUuid,
   characteristics: <String>[kHeartRateMeasurementUuid],
   // The strap reports durations and has no clock. See [TimeAnchor].
@@ -782,12 +779,12 @@ const BandEntry kBleHrs = BandEntry.notify(
 /// ruling R6). Its wearable flag is off by default and a flag-off Loop
 /// contributes nothing anywhere.
 const BandEntry kPolarLoop = BandEntry.notify(
-  id: 'polar_loop',
+  id: kPolarLoopId,
   role: DeviceRole.band,
   kind: DeviceKind.band,
   resetSteps: ResetSteps.unverified(officialUrl: 'https://support.polar.com'),
-  category: DeviceCategory.wearable,
-  label: 'Polar Loop',
+  category: kPolarLoopCategory,
+  label: kPolarLoopLabel,
   service: kPolarPftpService,
   characteristics: <String>[
     kPolarPftpRequestChar,
@@ -834,15 +831,15 @@ bool _looksLikePolarLoop(String lowercaseName) =>
 /// (H7/H9/H10) are left to [kBleHrs]: they are ECG straps without PPI.
 /// Pairing confirms the PMD characteristics and the PPI feature bit.
 const BandEntry kPolarPmd = BandEntry.notify(
-  id: 'polar_pmd',
+  id: kPolarPmdId,
   role: DeviceRole.sensor,
   kind: DeviceKind.armband,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://support.polar.com/en/how-can-i-reset-my-sensor',
   ),
-  category: DeviceCategory.workoutSensor,
-  label: 'Polar sensor',
+  category: kPolarPmdCategory,
+  label: kPolarPmdLabel,
   service: kPolarPmdService,
   characteristics: <String>[kPolarPmdControlChar, kPolarPmdDataChar],
   // The frame's own timestamp is not used; beats are stamped on arrival.
@@ -881,15 +878,15 @@ bool _looksLikePolarPpi(String lowercaseName) =>
 /// [kAskSensorCompanyIds] and `_awaitAdapterOn` in `oura_link.dart`). That
 /// proves nothing about decode correctness.
 const BandEntry kOura = BandEntry.notify(
-  id: 'oura',
+  id: kOuraId,
   role: DeviceRole.band,
   kind: DeviceKind.ring,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://support.ouraring.com/hc/en-us/articles/360025446854-Factory-Reset-an-Oura-Product',
   ),
-  category: DeviceCategory.wearable,
-  label: 'Oura Ring',
+  category: kOuraCategory,
+  label: kOuraLabel,
   service: kOuraService,
   // Both, and the command characteristic is genuinely required: unlike a
   // heart-rate strap this band answers nothing until it has been written to.
@@ -929,7 +926,7 @@ const BandEntry kOura = BandEntry.notify(
 /// No workout arms it (it syncs in short background windows), so it is no
 /// session source either, flag or not (`kWorkoutArmedSensors`).
 const BandEntry kCoros = BandEntry.notify(
-  id: 'coros',
+  id: kCorosId,
   role: DeviceRole.band,
   kind: DeviceKind.watch,
   resetSteps: ResetSteps.unverified(
@@ -937,8 +934,8 @@ const BandEntry kCoros = BandEntry.notify(
         'https://support.coros.com/hc/en-us/articles/360046709991-How-to-remove-your-COROS-watch-properly-from-paired-smart-device',
   ),
   canBeMainDevice: false,
-  category: DeviceCategory.workoutSensor,
-  label: 'Coros watch',
+  category: kCorosCategory,
+  label: kCorosLabel,
   service: kCorosService,
   characteristics: <String>[kBatteryLevelUuid],
   timeAnchor: TimeAnchor.arrival,
@@ -981,7 +978,7 @@ bool _looksLikeCoros(String lowercaseName) =>
 /// vendor observations. Its HR reaches a derived number only as the active
 /// wearable's substrate, while its flag is on (`compute/inputs/canonical.dart`).
 const BandEntry kGarmin = BandEntry.notify(
-  id: 'garmin',
+  id: kGarminId,
   role: DeviceRole.band,
   kind: DeviceKind.watch,
   resetSteps: ResetSteps.unverified(
@@ -989,8 +986,8 @@ const BandEntry kGarmin = BandEntry.notify(
         'https://support.garmin.com/',
   ),
   canBeMainDevice: false,
-  category: DeviceCategory.wearable,
-  label: 'Garmin watch',
+  category: kGarminCategory,
+  label: kGarminLabel,
   service: kGarminService,
   characteristics: <String>[],
   scanCompanyIds: kGarminCompanyIds,
@@ -1033,15 +1030,15 @@ const BandEntry kGarmin = BandEntry.notify(
 /// by service only: iOS 18+ may not find it at all (see [kAskPickerSensors])
 /// until a real ring's advertisement settles it.
 const BandEntry kUltrahuman = BandEntry.notify(
-  id: 'ultrahuman',
+  id: kUltrahumanId,
   role: DeviceRole.band,
   kind: DeviceKind.ring,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://www.ultrahuman.com/blog/how-to-reset-ultrahuman-ring-air/',
   ),
-  category: DeviceCategory.wearable,
-  label: 'Ultrahuman Ring Air',
+  category: kUltrahumanCategory,
+  label: kUltrahumanLabel,
   service: kUltrahumanCommandService,
   characteristics: <String>[kUltrahumanWriteChar, kUltrahumanNotifyChar],
   timeAnchor: TimeAnchor.measured,
@@ -1078,15 +1075,15 @@ bool _looksLikeUltrahuman(String lowercaseName) =>
 /// observations; none of it reaches a metric unless the default-off
 /// `wearable_enabled:miband234` flag is on and it is the active wearable.
 const BandEntry kMiBand234 = BandEntry.notify(
-  id: 'miband234',
+  id: kMiBand234Id,
   role: DeviceRole.band,
   kind: DeviceKind.band,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://www.mi.com/global/support/faq/details/KA-515630/',
   ),
-  category: DeviceCategory.wearable,
-  label: 'Mi Band 2/3',
+  category: kMiBand234Category,
+  label: kMiBand234Label,
   service: kHuami234Service,
   characteristics: <String>[kHuami234AuthChar],
   // The host sets the band's clock; stored minutes are stamped against it.
@@ -1122,14 +1119,14 @@ const String kHuami2021FetchDataChar = kHuamiActivityDataChar;
 /// this specific device) — a wrong guess here only means the scan filter
 /// never matches, not a silent wrong decode.
 const BandEntry kHelioStrap = BandEntry.notify(
-  id: 'helio_strap',
+  id: kHelioStrapId,
   role: DeviceRole.band,
   kind: DeviceKind.strap,
   resetSteps: ResetSteps.unverified(
     officialUrl: 'https://support.amazfit.com/en/amazfit_helio_strap/',
   ),
-  category: DeviceCategory.wearable,
-  label: 'Amazfit Helio Strap',
+  category: kHelioStrapCategory,
+  label: kHelioStrapLabel,
   service: kHuami234Service,
   characteristics: <String>[
     kHuami2021ChunkWriteChar,
@@ -1164,15 +1161,15 @@ bool _looksLikeHelioStrap(String lowercaseName) =>
 /// EXPERIMENTAL, and it stays that way: nobody on this project owns one, so
 /// not a byte of this path has met hardware (ASSUMPTIONS R6).
 const BandEntry kPebble = BandEntry.notify(
-  id: 'pebble',
+  id: kPebbleId,
   role: DeviceRole.band,
   kind: DeviceKind.watch,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://help.repebble.com/en/articles/15403048-restarting-resetting-your-watch',
   ),
-  category: DeviceCategory.wearable,
-  label: 'Pebble',
+  category: kPebbleCategory,
+  label: kPebbleLabel,
   service: kPebbleServiceUuid,
   characteristics: <String>[
     kPebblePairingTriggerUuid,
@@ -1230,15 +1227,15 @@ const String kColmiAdvertisedHint = '0000fee7-0000-1000-8000-00805f9b34fb';
 /// known to advertise (see [kAskPickerSensors]), so on iOS 18+ it may not be
 /// found at all until a real ring's advertisement settles it.
 const BandEntry kColmi = BandEntry.notify(
-  id: 'colmi',
+  id: kColmiId,
   role: DeviceRole.band,
   kind: DeviceKind.ring,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://www.colmi.com/',
   ),
-  category: DeviceCategory.wearable,
-  label: 'Colmi ring',
+  category: kColmiCategory,
+  label: kColmiLabel,
   service: kColmiService,
   characteristics: <String>[kColmiWriteChar, kColmiNotifyChar],
   timeAnchor: TimeAnchor.measured,
@@ -1253,14 +1250,14 @@ const BandEntry kColmi = BandEntry.notify(
 /// EXPERIMENTAL (ASSUMPTIONS R6): nobody on this project owns one. Readings
 /// become attributed `body_temp` observations; nothing derives from them.
 const BandEntry kThermometer = BandEntry.notify(
-  id: 'thermometer',
+  id: kThermometerId,
   role: DeviceRole.sensor,
   kind: DeviceKind.thermometer,
   resetSteps: ResetSteps.noOfficialSite(
     reason: 'Generic Bluetooth thermometer; no single maker',
   ),
-  category: DeviceCategory.healthMeasurement,
-  label: 'Bluetooth thermometer',
+  category: kThermometerCategory,
+  label: kThermometerLabel,
   service: kHtpService,
   characteristics: <String>[kHtpTemperatureMeasurement],
   timeAnchor: TimeAnchor.measured,
@@ -1284,15 +1281,15 @@ bool _looksLikeThermometer(String lowercaseName) =>
 /// (`newestWeighing`); impedance
 /// stays a measurement only.
 const BandEntry kMiScaleComposition = BandEntry.notify(
-  id: 'miscale_bc',
+  id: kMiScaleCompositionId,
   role: DeviceRole.sensor,
   kind: DeviceKind.scale,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://www.mi.com/global/support/',
   ),
-  category: DeviceCategory.healthMeasurement,
-  label: 'Mi Body Composition Scale',
+  category: kMiScaleCompositionCategory,
+  label: kMiScaleCompositionLabel,
   service: kMiScaleBodyCompositionService,
   characteristics: <String>[kMiScaleBodyCompositionChar],
   timeAnchor: TimeAnchor.measured,
@@ -1312,15 +1309,15 @@ bool _looksLikeMiCompositionScale(String lowercaseName) =>
 /// its developer flag on (default off) the newest becomes the profile's
 /// weight (`newestWeighing`).
 const BandEntry kMiScale2 = BandEntry.notify(
-  id: 'miscale2',
+  id: kMiScale2Id,
   role: DeviceRole.sensor,
   kind: DeviceKind.scale,
   resetSteps: ResetSteps.unverified(
     officialUrl:
         'https://www.mi.com/ph/support/article/KA-12895',
   ),
-  category: DeviceCategory.healthMeasurement,
-  label: 'Mi Smart Scale 2',
+  category: kMiScale2Category,
+  label: kMiScale2Label,
   service: kMiScaleWeightService,
   characteristics: <String>[kMiScaleWeightChar],
   timeAnchor: TimeAnchor.measured,
@@ -1506,171 +1503,3 @@ const Map<String, String> kAskSharedServiceNames = <String, String>{
 /// a [BandProfile] rather than an entry.
 BandEntry bandEntryFor(BandProfile wire) =>
     kBandRegistry.firstWhere((e) => e.wire?.type == wire.type);
-
-/// gen4 R24 v24/v12 — every entry is a column `LocalDb._queueDecodedOneHz`
-/// actually writes (db.dart:4722, cross-checked against the schema rather
-/// than the wire offsets, which are protocol-repo facts this file cannot
-/// verify without touching the sealed protocol package). `ppgGreen` (the
-/// green channel, @29/31) is NOT declared — it lands in `samples`, not a
-/// substrate column any metric reads. `accelHighRate` is NOT declared — R10's
-/// 100 Hz stream is ephemeral and never persisted (invariant 1), and a 1 Hz
-/// accel bound is invalid there anyway (see `signals.dart`).
-const Map<InputSignal, Duration> kWhoopGen4Signals = <InputSignal, Duration>{
-  InputSignal.hr1Hz: Duration(seconds: 1), // hr u8@17
-  InputSignal.rrIntervals: Duration(seconds: 1), // rrCount@18 + i16LE pairs@19
-  InputSignal.accel1Hz: Duration(seconds: 1), // f32 @36/40/44
-  InputSignal.ppgRedIr: Duration(seconds: 1), // u16 @64/66
-  // u16 @72: a temperature CANDIDATE, relative (not degrees, not a body
-  // temperature). @68 is not a temperature and is no longer declared as one.
-  InputSignal.skinTempRaw: Duration(seconds: 1),
-};
-
-/// The signals this ring supplies.
-const Map<InputSignal, Duration> kOuraSignals = {
-  InputSignal.hrSparse: Duration(minutes: 5),
-  InputSignal.rrIntervals: Duration.zero,
-  InputSignal.skinTempC: Duration.zero,
-  InputSignal.deviceStages: Duration.zero,
-  InputSignal.deviceHrv: Duration(minutes: 5),
-  InputSignal.deviceSpo2: Duration(seconds: 1),
-};
-
-/// The signals this ring supplies. The 5-min
-/// cadence is the ring's nominal record interval.
-const Map<InputSignal, Duration> kUltrahumanSignals = {
-  InputSignal.hrSparse: Duration(minutes: 5),
-  InputSignal.steps: Duration(days: 1),
-  InputSignal.skinTempC: Duration(minutes: 5),
-  InputSignal.activityLevel: Duration(minutes: 5),
-  InputSignal.deviceHrv: Duration(days: 1),
-  InputSignal.deviceSpo2: Duration(days: 1),
-};
-
-/// The signals this band supplies: one HR reading per stored minute, its
-/// daily step total and its own per-minute sleep kind.
-const Map<InputSignal, Duration> kMiBand234Signals = {
-  InputSignal.hrSparse: Duration(minutes: 1),
-  InputSignal.steps: Duration(days: 1),
-  InputSignal.deviceStages: Duration(minutes: 1),
-};
-
-/// The signals this watch supplies (HR in the v7+ minute record), its daily
-/// step total and its own sleep periods.
-const Map<InputSignal, Duration> kPebbleSignals = {
-  InputSignal.hrSparse: Duration(minutes: 1),
-  InputSignal.steps: Duration(days: 1),
-  InputSignal.deviceStages: Duration.zero,
-};
-
-/// What the device supplies: heart rate, a daily step total, its own sleep
-/// stages and a few vendor figures.
-const Map<InputSignal, Duration> kPolarLoopSignals = {
-  InputSignal.hrSparse: Duration(minutes: 5),
-  InputSignal.steps: Duration(days: 1),
-  InputSignal.deviceStages: Duration.zero,
-  InputSignal.vendorScalars: Duration.zero,
-};
-
-/// The signals this ring supplies.
-const Map<InputSignal, Duration> kColmiSignals = {
-  InputSignal.hrSparse: Duration(minutes: 5),
-  InputSignal.steps: Duration(days: 1),
-  InputSignal.skinTempC: Duration(minutes: 30),
-  InputSignal.deviceHrv: Duration(days: 1),
-  InputSignal.deviceStages: Duration.zero,
-  InputSignal.deviceSpo2: Duration(days: 1),
-  InputSignal.deviceStress: Duration(days: 1),
-};
-
-/// The signals this strap supplies.
-const Map<InputSignal, Duration> kHelioStrapSignals = {
-  InputSignal.hrSparse: Duration(minutes: 1),
-  InputSignal.steps: Duration(minutes: 1),
-  InputSignal.skinTempC: Duration(minutes: 1),
-  InputSignal.deviceStress: Duration(minutes: 1),
-  InputSignal.deviceHrv: Duration(minutes: 2),
-  InputSignal.deviceResp: Duration(minutes: 30),
-  InputSignal.deviceSpo2: Duration(minutes: 5),
-  InputSignal.deviceStages: Duration.zero,
-  InputSignal.vendorScalars: Duration.zero,
-};
-
-/// The signals this watch supplies: monitoring HR, about once a minute; its
-/// daily step total; its own sleep levels (variable-length periods); its
-/// own nightly HRV and respiration; its own SpO2 and stress, as daily means.
-///
-const Map<InputSignal, Duration> kGarminSignals = {
-  InputSignal.hrSparse: Duration(minutes: 1),
-  InputSignal.steps: Duration(days: 1),
-  InputSignal.deviceStages: Duration.zero,
-  InputSignal.deviceHrv: Duration(days: 1),
-  InputSignal.deviceResp: Duration(days: 1),
-  InputSignal.deviceSpo2: Duration(days: 1),
-  InputSignal.deviceStress: Duration(days: 1),
-};
-
-/// HR sensor signals shared by `ble_hrs`, `polar_pmd` and `coros`: sparse HR
-/// plus RR at 1 s.
-const Map<InputSignal, Duration> kHrSensorSignals = {
-  InputSignal.hrSparse: Duration(seconds: 1),
-  InputSignal.rrIntervals: Duration(seconds: 1),
-};
-
-/// `BandAdapter.signals`, by `device.adapter_id` — what M6's per-device
-/// filter (final-plan §6.1, §6.5) reads with no query at all.
-///
-/// DRIFT FROM THE OBVIOUS `Map<String, BandAdapter>` SHAPE (M1 did not add
-/// this — verified via grep, zero matches — so M6 adds it here per §1's own
-/// fallback instruction). `WhoopFramedAdapter` needs a live `BleEngine` to
-/// construct (`whoop_gen4.dart`) and there is no such instance at this
-/// static, top-level scope; `OuraAdapter` needs a pairing key. Every adapter's
-/// `signals` getter returns one of the consts defined above, so this table and
-/// the adapters share a single declaration and cannot drift.
-///
-/// gen5 reuses gen4's map: `kWhoopGen5`'s own doc comment states "same inner
-/// payload layout as gen4 — only the envelope differs", so gen4's declared
-/// signal set is the verified fact for gen5 too, not a guess.
-const Map<String, Map<InputSignal, Duration>> kAdapterSignals =
-    <String, Map<InputSignal, Duration>>{
-  'gen4': kWhoopGen4Signals,
-  'gen5': kWhoopGen4Signals,
-  'ble_hrs': kHrSensorSignals,
-  'oura': kOuraSignals,
-  'polar_pmd': kHrSensorSignals,
-  'coros': kHrSensorSignals,
-  'ultrahuman': kUltrahumanSignals,
-  'miband234': kMiBand234Signals,
-  'pebble': kPebbleSignals,
-  'polar_loop': kPolarLoopSignals,
-  'colmi': kColmiSignals,
-  'helio_strap': kHelioStrapSignals,
-  'thermometer': <InputSignal, Duration>{},
-  'miscale_bc': <InputSignal, Duration>{},
-  'miscale2': <InputSignal, Duration>{},
-  'garmin': kGarminSignals,
-};
-
-/// POLICY EXCEPTION PE-1 (docs/internal/sparse_device_analytics_architecture.md
-/// §1, owner decision 2026-11-22): the families whose OWN RMSSD readings
-/// (`decoded_onehz.dev_rmssd_ms`, raw timestamped samples in ms) our readiness
-/// may take as its HRV input, on a night no strap's beats gave our own.
-/// Raw samples only: a device's stress score, readiness, PAI, ODI or any
-/// aggregate it made stays in `observation`, display-only, forever. A family
-/// not listed here contributes nothing even with samples on disk.
-const Set<String> kDeviceRmssdFamilies = {'helio_strap'};
-
-/// [adapterId]'s [DeviceCategory], or null for an id this build has no
-/// entry for.
-DeviceCategory? categoryOf(String? adapterId) {
-  for (final e in kBandRegistry) {
-    if (e.id == adapterId) return e.category;
-  }
-  return null;
-}
-
-/// The signals one adapter declares, or empty for an id this build has no
-/// entry for — mirrors `bandLabelFor`'s null-is-honest shape
-/// (`devices.dart:122-127`): an unknown device is never quietly filed under
-/// the nearest one we know.
-Set<InputSignal> declaredSignals(String? adapterId) =>
-    kAdapterSignals[adapterId]?.keys.toSet() ?? const {};

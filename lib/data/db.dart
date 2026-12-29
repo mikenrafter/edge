@@ -34,7 +34,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
-import '../compute/inputs/canonical.dart' show kWorkoutArmedSensors;
 import '../store/core/sampling.dart';
 import '../store/core/worker_runner.dart' show runCancellableIsolate;
 // The running build's identity is a core leaf; remaining compute policies move
@@ -49,8 +48,8 @@ import '../days/core/recovery_policy.dart'
         recoveryStateOf,
         RecoveryStateWire;
 import '../days/core/sleep_profile_policy.dart' show SleepProfilePolicy;
-import '../ble/adapters/_registry.dart' show kAdapterSignals;
-import '../ble/adapters/adapter.dart' show NeutralSample;
+import '../band/core/device_catalogue.dart' show kAdapterSignals, kWorkoutArmedSensors;
+import '../band/core/neutral_sample.dart' show NeutralSample;
 import '../band/core/signals.dart' show InputSignal;
 import 'transfer_container.dart' show inflateGzip;
 import 'transfer_types.dart';

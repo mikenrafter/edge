@@ -3,8 +3,9 @@
 // band left empty) and "Workouts only" (a workout-armed sensor). Capabilities
 // come from the compute layer's eligibility rules, never from raw-signal
 // membership.
+import '../band/core/device_catalogue.dart' show kWorkoutArmedSensors;
 import '../compute/inputs/canonical.dart'
-    show Cell, MetricClass, capabilities, columnFor, kWorkoutArmedSensors;
+    show Cell, MetricClass, capabilities, columnFor;
 import 'adapters/_registry.dart';
 
 /// The two columns. A WHOOP fills [everyDay] as the main band; a ring or a
@@ -85,7 +86,7 @@ const List<DeviceCapability> kDayCapabilities = <DeviceCapability>[
 
 /// Capabilities decided per workout session, not per day: the band records a
 /// workout itself; a sensor only through the sensor path
-/// (`kWorkoutArmedSensors`, canonical.dart; `HrsLink.deriveTier`).
+/// (`kWorkoutArmedSensors`, device_catalogue.dart; `HrsLink.deriveTier`).
 const Set<DeviceCapability> kSessionCapabilities = <DeviceCapability>{
   DeviceCapability.workoutHeartRate,
   DeviceCapability.workoutBeatToBeat,

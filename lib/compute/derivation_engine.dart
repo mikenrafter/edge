@@ -80,7 +80,7 @@ import '../telemetry/firebase_bridge.dart';
 import '../telemetry/telemetry_service.dart';
 import 'crossday_pipeline.dart';
 import 'derive_pacing.dart';
-import '../ble/adapters/_registry.dart' show kDeviceRmssdFamilies;
+import '../band/core/device_catalogue.dart' show kDeviceRmssdFamilies;
 import 'inputs/canonical.dart';
 import 'inputs/device_night_samples.dart' show deviceNightRmssd;
 import 'inputs/garmin_inputs.dart'

@@ -7,7 +7,7 @@
 // weight, which calories, BMR and the strain anchors read. It goes through
 // the profile, never straight into a derive.
 
-import '../../ble/adapters/_registry.dart' show DeviceCategory, categoryOf;
+import '../../band/core/device_catalogue.dart' show DeviceCategory, categoryOf;
 import '../../data/db.dart';
 import 'canonical.dart' show deviceFlagOn, wearableEnabled;
 

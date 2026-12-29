@@ -12,7 +12,7 @@
 
 import 'dart:math' as math;
 
-import '../../ble/adapters/_registry.dart'
+import '../../band/core/device_catalogue.dart'
     show kAdapterSignals, kDeviceRmssdFamilies;
 import '../../band/core/signals.dart';
 import 'canonical.dart';

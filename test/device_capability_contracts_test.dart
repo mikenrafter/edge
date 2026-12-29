@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/band/core/device_catalogue.dart' as core;
+import 'package:openstrap_edge/band/core/neutral_sample.dart' as domain;
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/adapters/adapter.dart';
 import 'package:openstrap_edge/compute/inputs/canonical.dart';
@@ -177,6 +179,13 @@ void main() {
         signals.keys.toSet(),
       );
     }
+    expect(
+      core.deviceCatalogue.map((d) => (d.id, d.label, d.category.name)),
+      _expected.map((e) => (e.$1, e.$2, e.$3)),
+    );
+    expect(core.deviceLabel('oura', 'Desk'), 'Desk');
+    expect(core.deviceLabel('oura', null), 'Oura Ring');
+    expect(core.deviceLabel('unknown', null), isNull);
     expect(kDeviceRmssdFamilies, {'helio_strap'});
     for (final id in ['unknown', null]) {
       expect(categoryOf(id), isNull);
@@ -271,6 +280,8 @@ void main() {
       beatTsMs: [m - 810, m],
       gapMs: 40,
     );
+    expect(sample, isA<domain.NeutralSample>());
+    expect(sample.anchor, same(domain.TimeAnchor.arrival));
     expect(sample.gapMs, 40);
     await commit('A', sample);
     final first = (await db.query('decoded_onehz')).single;
@@ -331,6 +342,7 @@ void main() {
   });
 
   test('armed_sensors_have_one_owner_and_exclude_coros', () async {
+    expect(identical(kWorkoutArmedSensors, core.kWorkoutArmedSensors), isTrue);
     expect(kWorkoutArmedSensors, {'ble_hrs', 'polar_pmd'});
     for (final id in ['ble_hrs', 'polar_pmd', 'coros']) {
       await LocalDb.setCursor(wearableEnabledCursor(id), '1');
