@@ -13,6 +13,15 @@ import 'support/failing_preferences_store.dart';
 const _live = 'gesture_double_tap';
 const _capture = 'gesture_double_tap.capture';
 
+class _RejectBeforeWrite extends FailingPreferencesStore {
+  _RejectBeforeWrite(SharedPreferencesStorePlatform store)
+    : super(store, key: _capture);
+
+  @override
+  Future<bool> setValue(String type, String key, Object value) async =>
+      key == 'flutter.$_capture' ? false : delegate.setValue(type, key, value);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('openstrap/device_actions');
@@ -35,6 +44,30 @@ void main() {
   });
 
   group('t_15_d3', () {
+    test('an optimistic cache entry cannot authorize the reset', () async {
+      await prefs.setString(_live, 'torch');
+      SharedPreferencesStorePlatform.instance = _RejectBeforeWrite(disk);
+      await GestureSettings().bootstrap();
+      await GestureSettings().bootstrap();
+      await prefs.reload();
+      expect(prefs.get(_live), 'torch');
+      expect(prefs.get(_capture), isNull);
+      SharedPreferencesStorePlatform.instance = disk;
+      await GestureSettings().bootstrap();
+      await prefs.reload();
+      expect(prefs.get(_capture), jsonEncode('torch'));
+      expect(prefs.get(_live), 'none');
+    });
+
+    test('a different legacy snapshot cannot authorize the reset', () async {
+      await prefs.setString(_live, 'torch');
+      await prefs.setString(_capture, jsonEncode('volume_up'));
+      await GestureSettings().bootstrap();
+      await prefs.reload();
+      expect(prefs.get(_capture), jsonEncode('volume_up'));
+      expect(prefs.get(_live), 'torch');
+    });
+
     test('bootstrap_then_old_gesture_keys', () async {
       final settings = GestureSettings();
       await settings.bootstrap();
