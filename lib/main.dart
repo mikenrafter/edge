@@ -117,7 +117,7 @@ Future<void> main() async {
         .timeout(_kStartupInitTimeout);
   } catch (_) {/* older plugin / unsupported platform — ignore */}
 
-  await _safeInit('IosShortcutSync', IosShortcutSync.init);
+  await _safeInit('IosShortcutSync', () => IosShortcutSync.init(createLocalRepository));
 
   // Optional startup services. A failure in any one of these must NEVER block the
   // first frame — they are awaited before runApp, so an unguarded throw (e.g. the
@@ -126,7 +126,7 @@ Future<void> main() async {
   // iOS: registers the CoreBluetooth-restoration wake handler (no-op on Android).
   await _safeInit('IosBleRestore', IosBleRestore.init);
   // iOS: BGProcessingTask Dart handler (openstrap/bg_task channel). No-op on Android.
-  await _safeInit('IosBgTask', IosBgTask.init);
+  await _safeInit('IosBgTask', () => IosBgTask.init(createLocalRepository));
   // Android: headless auto-connect after reboot (no-op if a view is attached or iOS).
   await _safeInit('HeadlessBoot', maybeHeadlessBoot);
   await _safeInit('WidgetService', WidgetService.init);

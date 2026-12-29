@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/sync/background_sync.dart';
 import 'package:openstrap_edge/sync/band_ownership.dart';
 import 'package:openstrap_edge/sync/headless_gate.dart';
@@ -100,6 +101,7 @@ void main() {
       final result = await IosShortcutSync.run(
         'reset',
         const Duration(seconds: 2),
+        createLocalRepository,
       );
       expect(result.status, 'failed');
       expect(HeadlessSyncGate.busy, isFalse);
@@ -181,6 +183,7 @@ void main() {
       final result = await IosShortcutSync.run(
         'unpaired',
         const Duration(seconds: 2),
+        createLocalRepository,
       );
       expect(result.toMap(), {'status': 'notPaired', 'records': 0});
       expect(HeadlessSyncGate.busy, isFalse);
@@ -199,6 +202,7 @@ void main() {
     final result = await IosShortcutSync.run(
       'setup',
       const Duration(seconds: 2),
+      createLocalRepository,
     );
     expect(result.status, 'setupRequired');
     expect(HeadlessSyncGate.busy, isFalse);
@@ -213,6 +217,7 @@ void main() {
       final result = await IosShortcutSync.run(
         'overlap',
         const Duration(seconds: 2),
+        createLocalRepository,
       );
       expect(result.status, 'alreadyRunning');
       expect(HeadlessSyncGate.busy, isTrue);
@@ -220,7 +225,9 @@ void main() {
       await wake;
       expect(HeadlessSyncGate.busy, isFalse);
       expect(
-        (await IosShortcutSync.run('next', const Duration(seconds: 2))).status,
+        (await IosShortcutSync.run(
+          'next', const Duration(seconds: 2), createLocalRepository,
+        )).status,
         'notPaired',
       );
     },
@@ -245,6 +252,7 @@ void main() {
       final result = await IosShortcutSync.run(
         'adapter',
         const Duration(seconds: 10),
+        createLocalRepository,
       );
       expect(result.status, 'bluetoothUnavailable');
       expect(HeadlessSyncGate.timedOutRuns, 0);
@@ -272,6 +280,7 @@ void main() {
       final result = await IosShortcutSync.run(
         'deadline',
         const Duration(milliseconds: 300),
+        createLocalRepository,
       );
       expect(result.status, 'partial');
       await pumpEventQueue();
@@ -305,6 +314,7 @@ void main() {
     final result = await IosShortcutSync.run(
       'committed',
       const Duration(milliseconds: 300),
+      createLocalRepository,
     );
     expect(result.status, 'partial');
     expect(result.records, 42);
@@ -330,6 +340,7 @@ void main() {
     final result = await IosShortcutSync.run(
       'joined',
       const Duration(seconds: 5),
+      createLocalRepository,
     );
     expect(result.status, 'partial');
     expect(result.records, 3);

@@ -60,6 +60,11 @@ import 'series_codec.dart';
 import '../gps/route_models.dart';
 import '../gps/route_math.dart' as rmath;
 
+/// Headless callers can read their captured profile but cannot supply a writer.
+typedef HeadlessRepositoryFactory = LocalRepositoryImpl Function({
+  required Map<String, dynamic>? Function() getProfileMap,
+});
+
 class LocalRepositoryImpl extends LocalRepository {
   LocalRepositoryImpl({required this.getProfileMap, this.saveProfileFields, this.onActivitiesChanged});
 

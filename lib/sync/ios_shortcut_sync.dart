@@ -54,7 +54,7 @@ class IosShortcutSync {
     );
   }
 
-  static Future<void> init() async {
+  static Future<void> init(HeadlessRepositoryFactory repository) async {
     if (!Platform.isIOS) return;
     channel.setMethodCallHandler((call) async {
       final args = (call.arguments as Map?) ?? const {};
@@ -62,7 +62,7 @@ class IosShortcutSync {
         case 'run':
           final id = args['id'] as String;
           final milliseconds = (args['budgetMs'] as int).clamp(1, 600000);
-          return (await run(id, Duration(milliseconds: milliseconds))).toMap();
+          return (await run(id, Duration(milliseconds: milliseconds), repository)).toMap();
         case 'cancel':
           if (_active?.id == args['id']) _active?.stop('cancelled');
           return null;
@@ -93,7 +93,11 @@ class IosShortcutSync {
     }
   }
 
-  static Future<ShortcutSyncResult> run(String id, Duration budget) async {
+  static Future<ShortcutSyncResult> run(
+    String id,
+    Duration budget,
+    HeadlessRepositoryFactory repository,
+  ) async {
     if (_active != null) return const ShortcutSyncResult('alreadyRunning');
     final task = ShortcutSyncTask(
       id,
@@ -112,7 +116,7 @@ class IosShortcutSync {
     _active = task;
     final work = () async {
       try {
-        return await HeadlessSyncGate.tryRun('shortcut', () => _sync(task)) ??
+        return await HeadlessSyncGate.tryRun('shortcut', () => _sync(task, repository)) ??
             const ShortcutSyncResult('alreadyRunning');
       } catch (e, st) {
         debugPrint('[shortcut-sync] failed: $e\n$st');
@@ -134,7 +138,10 @@ class IosShortcutSync {
     );
   }
 
-  static Future<ShortcutSyncResult> _sync(ShortcutSyncTask task) async {
+  static Future<ShortcutSyncResult> _sync(
+    ShortcutSyncTask task,
+    HeadlessRepositoryFactory repository,
+  ) async {
     // Every check below is against the generation this run started under: a
     // reset that starts and finishes while the drain is running still ends
     // the run before its derive writes into the emptied store.
@@ -230,7 +237,7 @@ class IosShortcutSync {
             AppLifecycleState.resumed) {
           return ShortcutSyncResult('complete', records: task.records);
         }
-        return await _derive(task, resetGen);
+        return await _derive(task, resetGen, repository);
       } finally {
         _onForegroundCommitFailure = null;
         _onForegroundCommitted = null;
@@ -243,7 +250,7 @@ class IosShortcutSync {
     final lease = BandOwnership.tryAcquireHeadless();
     if (lease == null) return const ShortcutSyncResult('alreadyRunning');
     try {
-      return await _headless(task, paired, resetGen);
+      return await _headless(task, paired, resetGen, repository);
     } finally {
       BandOwnership.release(lease);
     }
@@ -253,6 +260,7 @@ class IosShortcutSync {
     ShortcutSyncTask task,
     PairedDevice paired,
     int resetGen,
+    HeadlessRepositoryFactory repository,
   ) async {
     final engine = createHeadlessSyncEngine(
       paired: paired,
@@ -306,7 +314,7 @@ class IosShortcutSync {
         if (report.complete && !backlogRemains) {
           await disconnectHeadless(engine, bound: _shutdownBankBound(task));
           task.onStop = null;
-          return await _derive(task, resetGen);
+          return await _derive(task, resetGen, repository);
         }
         if (!report.complete ||
             report.batches == 0 ||
@@ -337,7 +345,10 @@ class IosShortcutSync {
   }
 
   static Future<ShortcutSyncResult> _derive(
-      ShortcutSyncTask task, int resetGen) async {
+    ShortcutSyncTask task,
+    int resetGen,
+    HeadlessRepositoryFactory repository,
+  ) async {
     if (task.stopped) return task.expired;
     task.update('processing');
     final profile = await loadHeadlessProfile();
@@ -363,7 +374,7 @@ class IosShortcutSync {
     // busy or failed: nothing new was derived, don't refresh from stale rows.
     if (!clean) return ShortcutSyncResult('partial', records: task.records);
     await WidgetService.refresh(
-      LocalRepositoryImpl(getProfileMap: () => profile.toMap()),
+      repository(getProfileMap: () => profile.toMap()),
     );
     return ShortcutSyncResult('complete', records: task.records);
   }

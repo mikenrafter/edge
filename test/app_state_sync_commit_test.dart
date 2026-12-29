@@ -74,7 +74,9 @@ void main() {
       await PairedDevice.save(kRemoteId, kSerial, generation: 'gen4');
       IosShortcutSync.foregroundEngine = () => app.engine;
       IosShortcutSync.foregroundSync = body;
-      return IosShortcutSync.run('commit', const Duration(seconds: 10));
+      return IosShortcutSync.run(
+        'commit', const Duration(seconds: 10), createLocalRepository,
+      );
     }
 
     test('a durable commit is reported to the Shortcut only after it landed',

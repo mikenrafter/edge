@@ -50,18 +50,21 @@ class IosBgTask {
 
   /// Register the method call handler. Call once at startup from main().
   /// No-op on Android.
-  static Future<void> init() async {
+  static Future<void> init(HeadlessRepositoryFactory repository) async {
     if (!Platform.isIOS) return;
     _ch.setMethodCallHandler((call) async {
       if (call.method != 'run') return null;
       // BGAppRefreshTask passes {'mode': 'sync'} → LIGHT profile (sync only).
       final args = call.arguments;
       final mode = args is Map ? args['mode']?.toString() : null;
-      return _run(syncOnly: mode == 'sync');
+      return _run(repository, syncOnly: mode == 'sync');
     });
   }
 
-  static Future<bool> _run({required bool syncOnly}) async {
+  static Future<bool> _run(
+    HeadlessRepositoryFactory repository, {
+    required bool syncOnly,
+  }) async {
     // ONE shared gate across every headless entry point (BGProcessingTask,
     // BGAppRefreshTask, the BLE-restore wake) — see HeadlessSyncGate. A busy
     // gate means another wake is already syncing: skip, report success.
@@ -96,7 +99,7 @@ class IosBgTask {
             // baseline-dependent scalars on recent finalized days if the
             // rolling baseline moved. Cheap no-op when unchanged.
             await engine.rescanRecent(profile);
-            await _refreshWidgetSnapshot(profile);
+            await _refreshWidgetSnapshot(profile, repository);
           } catch (e) {
             debugPrint('[ios-bgtask] heavy derive skipped: $e');
           }
@@ -109,7 +112,7 @@ class IosBgTask {
                 log: (l) => debugPrint('[ios-bgrefresh-derive] $l'),
                 background: true);
             await engine.run(profile, heavy: false);
-            await _refreshWidgetSnapshot(profile);
+            await _refreshWidgetSnapshot(profile, repository);
           } catch (e) {
             debugPrint('[ios-bgrefresh] light derive skipped: $e');
           }
@@ -148,9 +151,12 @@ class IosBgTask {
   /// answer would silently reflect however-stale the last Today-screen visit
   /// was (or "I don't have today's numbers yet" if that never happened at
   /// all). Best-effort — never throws into the caller.
-  static Future<void> _refreshWidgetSnapshot(Profile profile) async {
+  static Future<void> _refreshWidgetSnapshot(
+    Profile profile,
+    HeadlessRepositoryFactory repository,
+  ) async {
     await WidgetService.refresh(
-      LocalRepositoryImpl(getProfileMap: () => profile.toMap()),
+      repository(getProfileMap: () => profile.toMap()),
     );
   }
 }
