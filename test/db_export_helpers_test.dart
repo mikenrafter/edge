@@ -19,6 +19,8 @@ void main() {
 
   setUpAll(() async {
     env = await BackupEnv.create('export_helpers.db');
+    // Observe the real WAL checkpoint without replacing SQLite.
+    // ignore: experimental_member_use
     databaseFactory = SqfliteDatabaseFactoryLogger(
       databaseFactoryFfi,
       options: SqfliteLoggerOptions(
