@@ -96,34 +96,54 @@ void main() {
     );
   }
 
-  test('headless cleanup sees a deadline beyond the first alarm page', () async {
-    final db = await LocalDb.instance;
-    final app = _App()..due = true;
-    addTearDown(app.dispose);
-    final late = DateTime.now().add(const Duration(hours: 2));
-    final batch = db.batch();
-    for (var i = 0; i < 400; i++) {
-      batch.insert('alarms', AlarmItem(
-        id: 'a-$i', hour: late.hour, minute: late.minute,
-        weekdaysMask: kAlarmEveryDayMask,
-      ).toRow());
-    }
-    batch.insert('alarms', app.alarms.single.toRow());
-    await batch.commit(noResult: true);
-    final engine = await createHeadlessDerivationEngine();
-    await engine.run(const Profile());
-    expect(await LocalDb.computeFreshness(LocalDb.kReencodeCursorKey), isNull);
-  });
+  test(
+    'headless cleanup sees a deadline beyond the first alarm page',
+    () async {
+      final db = await LocalDb.instance;
+      final app = _App()..due = true;
+      addTearDown(app.dispose);
+      final late = DateTime.now().add(const Duration(hours: 2));
+      final batch = db.batch();
+      for (var i = 0; i < 400; i++) {
+        batch.insert(
+          'alarms',
+          AlarmItem(
+            id: 'a-$i',
+            hour: late.hour,
+            minute: late.minute,
+            weekdaysMask: kAlarmEveryDayMask,
+          ).toRow(),
+        );
+      }
+      batch.insert('alarms', app.alarms.single.toRow());
+      await batch.commit(noResult: true);
+      final engine = await createHeadlessDerivationEngine();
+      await engine.run(const Profile());
+      expect(
+        await LocalDb.computeFreshness(LocalDb.kReencodeCursorKey),
+        isNull,
+      );
+    },
+  );
 
-  test('headless cleanup respects a legacy one-time alarm before migration', () async {
-    final at = DateTime.now().add(const Duration(seconds: 90));
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(kOnceAlarmsKey, '[${at.millisecondsSinceEpoch ~/ 1000}]');
-    final engine = await createHeadlessDerivationEngine();
-    await engine.run(const Profile());
-    expect(await LocalDb.computeFreshness(LocalDb.kReencodeCursorKey), isNull);
-    expect(await LocalDb.alarmRows(), isEmpty);
-  });
+  test(
+    'headless cleanup respects a legacy one-time alarm before migration',
+    () async {
+      final at = DateTime.now().add(const Duration(seconds: 90));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        kOnceAlarmsKey,
+        '[${at.millisecondsSinceEpoch ~/ 1000}]',
+      );
+      final engine = await createHeadlessDerivationEngine();
+      await engine.run(const Profile());
+      expect(
+        await LocalDb.computeFreshness(LocalDb.kReencodeCursorKey),
+        isNull,
+      );
+      expect(await LocalDb.alarmRows(), isEmpty);
+    },
+  );
 
   for (final queued in [false, true]) {
     test(

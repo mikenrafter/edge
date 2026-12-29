@@ -1385,8 +1385,29 @@ ana.SleepNightObservation? observationOfNight(
 }
 
 class DerivationEngine {
+  // Synthetic engines may run without an alarm owner. Production callers
+  // must choose a live schedule or a deadline for this headless pass.
+  @visibleForTesting
   DerivationEngine({this.log, this.background = false, this.offloadActive,
       this.ringWindow});
+
+  DerivationEngine.scheduled({
+    required StorageRingWindow Function() ringWindow,
+    this.log,
+    this.background = false,
+    this.offloadActive,
+  }) : ringWindow = ringWindow;
+
+  DerivationEngine.headless({
+    required DateTime? nextAlarm,
+    void Function(String)? log,
+  }) : this.scheduled(
+          log: log,
+          background: true,
+          ringWindow: () => StorageRingWindow(
+            untilRing: nextAlarm?.difference(DateTime.now()),
+          ),
+        );
 
   final StorageRingWindow Function()? ringWindow;
   bool get _pauseCleanup => ringWindow?.call().shouldYield ?? false;
@@ -1863,6 +1884,8 @@ class DerivationEngine {
             deferred: true,
           );
         }
+        // Pruning and the free-space probe can cross the refusal deadline.
+        ringWindow?.call().checkStart();
         onStep?.call(CompactStep.vacuum);
         if (!await LocalDb.vacuumAndCheckpoint()) {
           // The size below is measured on disk, WAL included, so the result

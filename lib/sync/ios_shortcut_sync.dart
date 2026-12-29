@@ -353,16 +353,17 @@ class IosShortcutSync {
     task.update('processing');
     final profile = await loadHeadlessProfile();
     if (task.stopped) return task.expired;
+    final DerivationEngine derive = await createHeadlessDerivationEngine(
+      log: (line) => debugPrint('[shortcut-derive] $line'),
+    );
+    if (task.stopped) return task.expired;
     if (ResetGate.changedSince(resetGen)) {
       throw StateError('data reset in progress');
     }
     // onOutcome fires only from a pass that took the engine's latch; a busy
     // skip returns 0 without it.
     var clean = false;
-    await DerivationEngine(
-      log: (line) => debugPrint('[shortcut-derive] $line'),
-      background: true,
-    ).run(
+    await derive.run(
       profile,
       heavy: false,
       onOutcome: (failedDays, error) => clean = error == null && failedDays == 0,

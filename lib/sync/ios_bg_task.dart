@@ -91,9 +91,9 @@ class IosBgTask {
           // Heavy derive pass (full sleep staging + 24h spectra, stale days).
           try {
             final profile = await _loadProfile();
-            final engine = DerivationEngine(
-                log: (l) => debugPrint('[ios-bgtask-derive] $l'),
-                background: true);
+            final DerivationEngine engine = await createHeadlessDerivationEngine(
+              log: (l) => debugPrint('[ios-bgtask-derive] $l'),
+            );
             await engine.run(profile, heavy: true);
             // Baseline-dirty rescan on the iOS BGTask tick: refresh
             // baseline-dependent scalars on recent finalized days if the
@@ -108,9 +108,9 @@ class IosBgTask {
           // This keeps today's metrics fresh without tripping the CPU watchdog.
           try {
             final profile = await _loadProfile();
-            final engine = DerivationEngine(
-                log: (l) => debugPrint('[ios-bgrefresh-derive] $l'),
-                background: true);
+            final DerivationEngine engine = await createHeadlessDerivationEngine(
+              log: (l) => debugPrint('[ios-bgrefresh-derive] $l'),
+            );
             await engine.run(profile, heavy: false);
             await _refreshWidgetSnapshot(profile, repository);
           } catch (e) {

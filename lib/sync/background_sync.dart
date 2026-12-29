@@ -287,6 +287,19 @@ BleEngine createHeadlessSyncEngine({
 
 /// Post-connect work every headless connect owes the band, whichever entry
 /// point made it: pin the discovered generation, then program the HighFreq
+/// Refresh after the drain, outside the derive latch. Each cleanup boundary
+/// then checks the remaining time synchronously, without waiting on storage.
+Future<DerivationEngine> createHeadlessDerivationEngine({
+  void Function(String)? log,
+}) async {
+  final generation = ResetGate.generation;
+  final deadline = await nextPersistedAlarm(generation);
+  if (ResetGate.changedSince(generation)) {
+    throw StateError('alarm load cancelled by reset');
+  }
+  return DerivationEngine.headless(log: log, nextAlarm: deadline);
+}
+
 /// Load all unified [AlarmItem]s from `alarms`, performing a one-time atomic
 /// migration from legacy `alarm_schedule` + SharedPreferences `alarm_once` if
 /// `alarms_migrated_v1` has not yet been recorded and legacy data exists.
@@ -547,10 +560,12 @@ Future<bool> _runHeadlessSync({BandLease? lease}) async {
       return true;
     }
     try {
-      await DerivationEngine(
+      final profile = await loadHeadlessProfile();
+      final derive = await createHeadlessDerivationEngine(
         log: (l) => debugPrint('[bgsync-derive] $l'),
-        background: true,
-      ).run(await loadHeadlessProfile());
+      );
+      if (ResetGate.changedSince(runGen)) return true;
+      await derive.run(profile);
     } catch (e) {
       debugPrint('[bgsync] derive skipped: $e');
     }

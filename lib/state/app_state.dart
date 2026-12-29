@@ -374,7 +374,7 @@ class AppState extends ChangeNotifier {
   // timeout, so seeding the scheduler alone left a headless first sweep running
   // the foreground budget. Late-initialized, so this reads the value both
   // constructors have already set by the time anything touches `_derive`.
-  late final DerivationEngine _derive = DerivationEngine(
+  late final DerivationEngine _derive = DerivationEngine.scheduled(
     log: _log,
     background: _background,
     offloadActive: () => _deriveScheduler.offloadActive,
@@ -3794,18 +3794,17 @@ class AppState extends ChangeNotifier {
   }
 
   /// Set how long pruned raw readings stay in `substrate_archive`. A shorter
-  /// window evicts the days it no longer covers right away, behind the derive
-  /// latch so a prune that is archiving a bucket finishes first.
-  ///
-  /// The eviction runs on every set, not only on a shortening: it deletes
-  /// nothing past what a longer window keeps, and an eviction that failed
-  /// after the setting was saved is retried by choosing the same window again.
+  /// window normally evicts old buckets under the derive latch. Near an alarm
+  /// save the preference and leave eviction to the next housekeeping pass.
   Future<void> setSubstrateArchiveWindow(SubstrateArchivePolicy next) async {
     await LocalDb.setSubstrateArchivePolicy(next);
-    final edge = await LocalDb.substrateArchiveEdge();
-    if (edge == null) return;
-    final evicted = await DerivationEngine.whileIdle(
-        () => LocalDb.evictSubstrateArchive(next, edge));
+    if (_storageRingWindow().shouldYield) return;
+    final evicted = await DerivationEngine.whileIdle(() async {
+      if (_storageRingWindow().shouldYield) return 0;
+      final edge = await LocalDb.substrateArchiveEdge();
+      if (edge == null || _storageRingWindow().shouldYield) return 0;
+      return LocalDb.evictSubstrateArchive(next, edge);
+    });
     if (evicted > 0) _log('[db] archive window shortened: $evicted bucket(s)');
   }
 

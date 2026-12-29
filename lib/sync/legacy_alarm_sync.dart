@@ -9,6 +9,47 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/db.dart';
 import '../state/alarm_schedule.dart';
 
+/// Snapshot the next deadline without migrating, disabling or re-arming any
+/// alarm. A headless derive can also run without a preceding BLE connection.
+Future<DateTime?> nextPersistedAlarm(int generation) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  return LocalDb.alarmTransaction(generation, (txn) async {
+    // Both helpers are strictly forward-looking. Include the current instant.
+    final after = DateTime.now().subtract(const Duration(microseconds: 1));
+    DateTime? earliest;
+    String? lastId;
+    while (true) {
+      final page = await txn.query(
+        'alarms',
+        where: lastId == null ? null : 'id > ?',
+        whereArgs: lastId == null ? null : [lastId],
+        orderBy: 'id',
+        limit: 400,
+      );
+      if (page.isEmpty) break;
+      final hit = nextAlarmHit(page.map(AlarmItem.fromRow).toList(), after);
+      if (hit != null && (earliest == null || hit.at.isBefore(earliest))) {
+        earliest = hit.at;
+      }
+      lastId = page.last['id'] as String;
+      if (page.length < 400) break;
+    }
+    // Disabled unified alarms are still authoritative. Never resurrect an
+    // old mirror once the unified schedule has been adopted.
+    if (lastId != null ||
+        await LocalDb.getCursor('alarms_migrated_v1', txn: txn) != null) {
+      return earliest;
+    }
+    final weekly = await txn.query('alarm_schedule', limit: 7);
+    return nextAlarmOccurrence(
+      weekly.map(AlarmScheduleEntry.fromRow).toList(),
+      after,
+      once: parseOnceAlarms(prefs.getString(kOnceAlarmsKey), after),
+    );
+  });
+}
+
 /// Thrown when the legacy one-time alarm mirror write fails.
 class LegacyAlarmMirrorException extends StateError {
   LegacyAlarmMirrorException(super.message);
