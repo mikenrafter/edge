@@ -41,7 +41,7 @@ import 'dart:typed_data';
 
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
-import '../../compute/vendor_sleep.dart' show VendorEpoch;
+import '../../days/core/vendor_sleep.dart' show VendorEpoch;
 import '../../data/observation.dart';
 import '_registry.dart';
 import 'adapter.dart';

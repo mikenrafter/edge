@@ -33,7 +33,7 @@ import '../compute/onehz_pipeline.dart'
     show kUnknownAbsenceNote, needInputNote, skinTempAbsentNote;
 import '../compute/profile.dart';
 import '../compute/quiet_level.dart';
-import '../compute/vendor_sleep.dart'
+import '../days/core/vendor_sleep.dart'
     show vendorHypnogram, vendorSleepMinutes, vendorStageMinutes;
 import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
 import 'session_load.dart';

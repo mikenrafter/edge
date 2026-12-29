@@ -37,7 +37,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import '../../compute/vendor_sleep.dart' show VendorEpoch;
+import '../../days/core/vendor_sleep.dart' show VendorEpoch;
 import '../../data/observation.dart' show Observation;
 import '_registry.dart';
 import 'signals.dart';

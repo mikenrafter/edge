@@ -69,7 +69,7 @@ import 'package:openstrap_protocol/openstrap_protocol.dart';
 import 'package:pointycastle/export.dart' show AESEngine, ECBBlockCipher, KeyParameter;
 
 import '../../compute/substrate.dart' show plausibleHrOrNull;
-import '../../compute/vendor_sleep.dart' show VendorEpoch;
+import '../../days/core/vendor_sleep.dart' show VendorEpoch;
 import '../../data/observation.dart';
 import '_registry.dart';
 import 'adapter.dart';

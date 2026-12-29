@@ -64,7 +64,7 @@ import 'backup_extras.dart';
 import '../models/activity_suggestion.dart';
 import '../compute/accepted_naps.dart';
 import '../compute/nap_edits.dart' show NapEditKind;
-import '../compute/vendor_sleep.dart' show VendorEpoch, VendorNight;
+import '../days/core/vendor_sleep.dart' show VendorEpoch, VendorNight;
 import 'journal_fields.dart';
 import 'live_coverage_policy.dart';
 import '../compute/step_calibration_fit.dart';

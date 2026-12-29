@@ -47,7 +47,7 @@ import 'package:pointycastle/export.dart' show AESEngine, ECBBlockCipher, KeyPar
 
 import '../../data/observation.dart'
     show Observation, ObservationSource;
-import '../../compute/vendor_sleep.dart' show VendorEpoch;
+import '../../days/core/vendor_sleep.dart' show VendorEpoch;
 import '_registry.dart';
 import 'adapter.dart';
 import 'inbox.dart';
