@@ -125,8 +125,9 @@ const sql = 'SELECT * FROM decoded_onehz';
       ];
       write(file.key, lines.join('\n'));
       for (var i = 0; i < lines.length; i++) {
-        if (lines[i].endsWith('// reject'))
+        if (lines[i].endsWith('// reject')) {
           expected.add('${file.key}:${i + 1}');
+        }
       }
     }
 

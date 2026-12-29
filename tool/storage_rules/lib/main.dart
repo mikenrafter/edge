@@ -188,13 +188,15 @@ class _Uses extends RecursiveAstVisitor<void> {
   void relation(AstNode node, String name) {
     if (name == 'sqlite_master' || name == 'sqlite_sequence') return;
     if (name == '?') {
-      if (owner != 'main')
+      if (owner != 'main') {
         reject(node, 'Cannot resolve a dynamic table in $owner.');
+      }
       return;
     }
     final expected = tables[name] ?? 'main';
-    if (expected != owner)
+    if (expected != owner) {
       reject(node, '$name belongs to $expected, used by $owner.');
+    }
   }
 
   void sql(Expression node, _Text value) {
@@ -260,12 +262,14 @@ class _Uses extends RecursiveAstVisitor<void> {
         _descriptionField(first, 'create')) {
       return;
     }
-    if (owner == 'store' && _raw.contains(method) && _descriptorSql(first))
+    if (owner == 'store' && _raw.contains(method) && _descriptorSql(first)) {
       return;
+    }
     final value = _value(first);
     if (value == null || (owner != 'main' && value.unresolved)) {
-      if (owner != 'main')
+      if (owner != 'main') {
         reject(first, 'Cannot resolve the SQL passed to $method.');
+      }
     } else if (_raw.contains(method)) {
       sql(first, value);
     } else {
@@ -377,21 +381,24 @@ bool _descriptorSql(Expression node) {
       }
     }
   }
-  if (expressions.isEmpty || !_descriptionField(expressions.first, 'name'))
+  if (expressions.isEmpty || !_descriptionField(expressions.first, 'name')) {
     return false;
+  }
   switch (template.toString()) {
     case 'CREATE TABLE IF NOT EXISTS ? (':
     case 'PRAGMA table_info("?")':
       return expressions.length == 1;
     case 'ALTER TABLE "?" ADD COLUMN "?" ?':
       final loop = node.thisOrAncestorOfType<ForStatement>()?.forLoopParts;
-      if (loop is! ForEachPartsWithDeclaration || expressions.length != 3)
+      if (loop is! ForEachPartsWithDeclaration || expressions.length != 3) {
         return false;
+      }
       final entries = loop.iterable;
       if (entries is! PropertyAccess ||
           entries.propertyName.name != 'entries' ||
-          !_descriptionField(entries.realTarget, 'additions'))
+          !_descriptionField(entries.realTarget, 'additions')) {
         return false;
+      }
       final column = loop.loopVariable.declaredFragment?.element;
       bool field(Expression expr, String name) =>
           expr is PrefixedIdentifier &&
