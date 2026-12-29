@@ -184,8 +184,8 @@ void main() {
       expect((await second.query('fixture_note', where: "id = 'new'")).single, item('new', 22));
       final marks = await second.query('erased');
       expect(marks, hasLength(6));
-      expect(marks, contains(marker('note', 'older', 30)));
-      expect(marks, contains(marker('note', 'tie', 20)));
+      expect(marks, contains(equals(marker('note', 'older', 30))));
+      expect(marks, contains(equals(marker('note', 'tie', 20))));
       expect((await LocalDb.importFromDbFile(next)).report.erasedAgain, 0);
       expect((await LocalDb.importFromDbFile(old)).report.erasedAgain, 5);
       expect(await ids(second, 'note'), {'new', 'elsewhere'});
@@ -327,5 +327,40 @@ void main() {
     await for (final f in Directory(env.dbDir).list()) {
       if (f.path.startsWith('${env.dbDir}/${LocalDb.dbName}.newer-')) await f.delete();
     }
+  });
+
+  test('partial marker import with a recent snapshot still withholds private words', () async {
+    final path = await sourceFile(env, [
+      for (var i = 0; i < 401; i++) marker('note', 'id-$i', 5),
+    ]);
+    await writeBackupPrefs(path);
+    await live();
+    final progress = RestoreProgress();
+    var page = 0;
+    LocalDb.debugBeforePageCommit = (_) async {
+      if (++page == 2) throw StateError('stop');
+    };
+    await expectLater(LocalDb.importFromDbFile(path, progress: progress), throwsStateError);
+    expect(progress.report.snapshotMs, isNotNull);
+    expect(progress.report.mayShowPrivateWords(), isFalse);
+    expect(progress.settings!.report.mayShowPrivateWords(), isFalse);
+    LocalDb.debugBeforePageCommit = null;
+    expect((await LocalDb.importFromDbFile(path)).report.mayShowPrivateWords(), isTrue);
+  });
+
+  test('SQLite name casing and minimum rowid cannot hide a marker', () async {
+    final path = await sourceFile(env, []);
+    final src = await openDatabase(path, singleInstance: false);
+    await src.execute('ALTER TABLE erased RENAME TO marker_rows');
+    await src.execute('ALTER TABLE marker_rows RENAME TO ERASED');
+    await src.insert('erased', {'rowid': -0x8000000000000000, ...marker('note', 'gone', 99)});
+    await createOwners(src);
+    await src.insert('fixture_note', item('gone', 55));
+    await src.close();
+    final db = await live();
+    final result = await LocalDb.importFromDbFile(path);
+    expect(await ids(db, 'note'), isEmpty);
+    expect(result.report.erasedAgain, 1);
+    expect(await db.query('erased'), [marker('note', 'gone', 99)]);
   });
 }
