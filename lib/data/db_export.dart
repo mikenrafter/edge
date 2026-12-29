@@ -22,6 +22,12 @@ Future<Map<String, String?>> _ldbCopyExclusions(
     'occurrence': "state IS NULL OR state <> 'ended'",
   }.entries) {
     if (!names.contains(rule.key) || strip.containsKey(rule.key)) continue;
+    if (rule.key == 'occurrence') {
+      final columns = await LocalDb._columnsOf(db, rule.key);
+      if (!columns.any((name) => name.toLowerCase() == 'state')) {
+        throw const StoreRefused(StoreUnknown());
+      }
+    }
     if ((await db.rawQuery(
         'SELECT 1 FROM "${rule.key}" WHERE ${rule.value} LIMIT 1')).isNotEmpty) {
       strip[rule.key] = rule.value;
