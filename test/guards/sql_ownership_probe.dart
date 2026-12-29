@@ -16,6 +16,8 @@ Future<void> main() async {
 name: ownership_probe
 environment:
   sdk: ^3.11.4
+dependencies:
+  sqflite_common: 2.5.8
 ''');
     final config = File('analysis_options.yaml').readAsStringSync();
     final plugin = RegExp(r'^plugins:\s*\n  edge_storage_rules:\s*\n    path: ([^\n]+)',
@@ -50,6 +52,12 @@ const sql = 'SELECT * FROM decoded_onehz';
         "db.rawQuery('SELECT * FROM day_result');",
         "db.rawQuery('SELECT * FROM dev_log'); // reject",
         "db.query(keys.marker); // reject",
+        "final read = db.query;",
+        "read(keys.table); // reject",
+        "final alias = read;",
+        "alias.call(keys.marker); // reject",
+        "read(keys.key);",
+        "forwardToOwner(db.rawQuery);",
         "final hidden = keys.table;",
         "db.query(hidden); // reject",
         "db.execute('CREATE TEMP TABLE dev_log(id INTEGER)'); // reject",
@@ -66,6 +74,11 @@ const sql = 'SELECT * FROM decoded_onehz';
       ],
       'lib/days/writer.dart': [
         "db.insert('day_outcome', {});",
+        r"db.rawQuery('SELECT * FROM day_outcome $sql'); // reject",
+        "db.rawQuery('SELECT * FROM day_outcome ' + sql); // reject",
+        "db.rawQuery('WITH RECURSIVE seq(x) AS (SELECT 1) SELECT * FROM seq');",
+        "db.rawQuery('WITH seq(x) AS (SELECT 1) SELECT * FROM seq');",
+        "db.rawQuery('WITH a(x,y) AS (SELECT 1,2), b(z) AS (SELECT y FROM a) SELECT * FROM b');",
         "db.query('day_result'); // reject",
         "db.rawQuery(keys.sql); // reject",
         r"db.rawQuery('SELECT * FROM ${keys.table}'); // reject",
@@ -102,7 +115,9 @@ const sql = 'SELECT * FROM decoded_onehz';
     for (final file in cases.entries) {
       final lines = [
         "import '../data/keys.dart' as keys;",
-        'void check(dynamic db, String sql) {',
+        "import 'package:sqflite_common/sqlite_api.dart';",
+        'void forwardToOwner(Function query) {}',
+        'void check(DatabaseExecutor db, String sql) {',
         ...file.value,
         '}',
       ];
