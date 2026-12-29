@@ -134,32 +134,61 @@ void main() {
     expect(await file.readAsBytes(), bytes);
   }
 
+  Future<File> gzipBackup(File raw) async =>
+      File('${raw.path}.gz').writeAsBytes(gzip.encode(await raw.readAsBytes()));
+
+  Future<File> decryptedBackup(File raw) async {
+    final enc = File('${raw.path}.osbk'), plain = File('${raw.path}.out');
+    await encryptBackupFile(raw, enc, 'fixture', iterations: 1000);
+    await decryptBackupFile(enc, plain, 'fixture');
+    addTearDown(() => plain.delete());
+    return plain;
+  }
+
   test('every_backup_wrapper_uses_one_verdict', () async {
     for (final pilot in [true, false]) {
       final raw = await source(pilot: pilot, version: 158);
       final bytes = await raw.readAsBytes();
-      final packed = await File('${raw.path}.gz').writeAsBytes(gzip.encode(bytes));
-      final enc = File('${raw.path}.osbk'), plain = File('${raw.path}.out');
-      await encryptBackupFile(raw, enc, 'fixture', iterations: 1000);
-      await decryptBackupFile(enc, plain, 'fixture');
-      try {
-        for (final file in [raw, packed, plain]) {
-          await env.wipe();
-          if (pilot) {
-            await refused(file, isA<StoreFromPilot>());
-          } else {
-            final counts = await LocalDb.importFromDbFile(file.path);
-            expect(counts['day_result'], 1);
-            expect(counts['_days'], 1);
-            expect((await LocalDb.dayResult(_day))!['payload_json'], '{"tag":"backup"}');
-          }
+      for (final file in [raw, await gzipBackup(raw), await decryptedBackup(raw)]) {
+        await env.wipe();
+        if (pilot) {
+          await refused(file, isA<StoreFromPilot>());
+        } else {
+          final counts = await LocalDb.importFromDbFile(file.path);
+          expect(counts['day_result'], 1);
+          expect(counts['_days'], 1);
+          expect((await LocalDb.dayResult(_day))!['payload_json'], '{"tag":"backup"}');
         }
-        expect(await raw.readAsBytes(), bytes);
-      } finally {
-        await plain.delete();
       }
+      expect(await raw.readAsBytes(), bytes);
     }
   });
+
+  Future<void> checkRefusalOnFreshAndEstablishedStores(File input, Matcher state) async {
+    await env.wipe();
+    final file = File('${env.dbDir}/${LocalDb.dbName}');
+    await refused(input, state);
+    expect(await file.exists(), isFalse);
+    await env.seedData();
+    await LocalDb.setCursor('garmin_range_reconciled:test', 'before');
+    await LocalDb.setCursor('health_export_through', 'before');
+    final live = await LocalDb.instance;
+    Future<List<Object>> snapshot() async => [
+      for (final t in [
+        'day_result',
+        'metric_series_version',
+        'store_identity',
+        'compute_freshness',
+        'sync_cursor',
+      ])
+        await live.query(t),
+      await allPrefs(),
+      await live.rawQuery('SELECT total_changes()'),
+    ];
+    final before = await snapshot();
+    await refused(input, state);
+    expect(await snapshot(), before);
+  }
 
   test('refusal_precedes_every_live_write', () async {
     for (final (input, state) in [
@@ -170,36 +199,14 @@ void main() {
       (await source(schema: 97, marked: true, ours: 160), isA<StoreNewerThanApp>()),
       (await source(schema: 98, marked: true, pilot: true, settings: true), isA<StoreFromPilot>()),
     ]) {
-      await env.wipe();
-      final file = File('${env.dbDir}/${LocalDb.dbName}');
-      await refused(input, state);
-      expect(await file.exists(), isFalse);
-      await env.seedData();
-      await LocalDb.setCursor('garmin_range_reconciled:test', 'before');
-      await LocalDb.setCursor('health_export_through', 'before');
-      final live = await LocalDb.instance;
-      Future<List<Object>> snapshot() async => [
-        for (final t in [
-          'day_result',
-          'metric_series_version',
-          'store_identity',
-          'compute_freshness',
-          'sync_cursor',
-        ])
-          await live.query(t),
-        await allPrefs(),
-        await live.rawQuery('SELECT total_changes()'),
-      ];
-      final before = await snapshot();
-      await refused(input, state);
-      expect(await snapshot(), before);
+      await checkRefusalOnFreshAndEstablishedStores(input, state);
     }
   });
 
   test('zero_schema_with_positive_algorithm_is_refused', () async {
-    await refused(await source(schema: 0, version: 100, settings: true), isA<StoreUnknown>());
+    final input = await source(schema: 0, version: 100, settings: true);
+    await checkRefusalOnFreshAndEstablishedStores(input, isA<StoreUnknown>());
     expect((await allPrefs()).containsKey('notif_water_interval'), isFalse);
-    expect(await LocalDb.dayResult(_day), isNull);
   });
 
   test('settings_only_zero_schema_stays_accepted', () async {
@@ -308,21 +315,50 @@ void main() {
     }
   });
 
+  Future<void> checkFrozenMerge(File incoming) async {
+    final live = await LocalDb.instance;
+    await live.insert('day_result', _row(100, 10, 'local', frozen: true));
+    await LocalDb.putMetricSeriesValue(_day, 'rhr', 61);
+    final before = await live.query('day_result');
+    final counts = await LocalDb.importFromDbFile(incoming.path);
+    for (final key in ['day_result', '_days', LocalDb.kRestoreChangedRowsKey]) {
+      expect(counts[key], 0, reason: key);
+    }
+    expect(await live.query('day_result'), before);
+    expect((await live.query('metric_series')).single['value'], 61);
+  }
+
+  for (final (engine, rowMode) in [('attached', false), ('row copy', true)]) {
+    for (final (wrapper, wrap) in [('gzip', gzipBackup), ('already decrypted', decryptedBackup)]) {
+      test('$engine protects a frozen key during restore ($wrapper)', () async {
+        LocalDb.debugRowByRowMerge = rowMode;
+        final raw = await source(version: 100, time: 30, series: true);
+        await checkFrozenMerge(await wrap(raw));
+      });
+    }
+
+    test('$engine replaces conflicting content at an equal timestamp', () async {
+      LocalDb.debugRowByRowMerge = rowMode;
+      final live = await LocalDb.instance;
+      await live.insert('day_result', _row(100, 20, 'local'));
+      final incoming = await source(version: 100, time: 20);
+      final counts = await LocalDb.importFromDbFile(incoming.path);
+      final row = (await live.query('day_result')).single;
+      expect(row['payload_json'], '{"tag":"backup"}');
+      expect(row['computed_at'], 20);
+      expect(row['finalized'], 0);
+      for (final key in ['day_result', '_days', LocalDb.kRestoreChangedRowsKey]) {
+        expect(counts[key], 1, reason: key);
+      }
+    });
+  }
+
   test('merge_protects_frozen_keys_but_copy_replaces_the_set', () async {
     for (final rowMode in [false, true]) {
       await env.wipe();
       LocalDb.debugRowByRowMerge = rowMode;
+      await checkFrozenMerge(await source(version: 100, time: 30, series: true));
       final live = await LocalDb.instance;
-      await live.insert('day_result', _row(100, 10, 'local', frozen: true));
-      await LocalDb.putMetricSeriesValue(_day, 'rhr', 61);
-      final before = await live.query('day_result');
-      final incoming = await source(version: 100, time: 30, series: true);
-      final counts = await LocalDb.importFromDbFile(incoming.path);
-      for (final key in ['day_result', '_days', LocalDb.kRestoreChangedRowsKey]) {
-        expect(counts[key], 0, reason: key);
-      }
-      expect(await live.query('day_result'), before);
-      expect((await live.query('metric_series')).single['value'], 61);
       await LocalDb.importFromDbFile((await source(version: 101)).path);
       expect(await live.query('day_result'), hasLength(2));
     }
