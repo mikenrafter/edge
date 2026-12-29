@@ -81,6 +81,7 @@ import '../compute/manual_session.dart'
         buildManualSessionRow,
         computeManualSessionStats,
         manualSessionId,
+        reconcileSessionScore,
         sampleSpansSec,
         supersededSuggestionIds,
         validateManualWindow;

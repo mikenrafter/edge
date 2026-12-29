@@ -580,6 +580,24 @@ Future<List<double>> quietHrrLevelsBefore(
         .valuesBefore('quiet_hrr', date,
         family: DerivationEngine._baselineFamily('quiet_hrr', deviceFamily));
 
+/// The median of the `quiet_hrr` levels from the trailing 28 calendar days (at most 28 rows) strictly before
+/// [dayLabel] (a LOCAL day label). Absent — never a stand-in — below three
+/// days, or when the read fails. Per method family like the day derive:
+/// [deviceFamily] is the strap/wearable that measured the session (null reads
+/// as a band's, as the derive does).
+Future<ana.Metric<ana.QuietLevel>> personalQuietLevelBefore(
+  String dayLabel, {
+  String? deviceFamily,
+}) async {
+  try {
+    return ana.personalQuietWakingHrr(
+      await quietHrrLevelsBefore(dayLabel, deviceFamily),
+    );
+  } catch (_) {
+    return ana.personalQuietWakingHrr(const []); // abstains, never a stand-in
+  }
+}
+
 /// Test seam: resolve the shared movement floor for [dayId] against the
 /// stored baseline history, exactly as a day derive does.
 @visibleForTesting

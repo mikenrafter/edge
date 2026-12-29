@@ -1,6 +1,6 @@
 // A session is priced on the same per-method-family quiet levels as its day.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/compute/derivation_engine.dart';
+import 'package:openstrap_edge/compute/derivation_engine.dart' hide personalQuietLevelBefore;
 import 'package:openstrap_edge/compute/quiet_level.dart';
 import 'package:openstrap_edge/data/db.dart';
 
