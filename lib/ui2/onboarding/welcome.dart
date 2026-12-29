@@ -32,6 +32,11 @@ import '../../store/core/store_state.dart';
 import '../../sync/reset_gate.dart';
 import '../ui2.dart';
 
+String? storageRefusalMessage(Object error, AppLocalizations? l) =>
+    error is StorageRingRefusal
+        ? (l ?? lookupAppLocalizations(const Locale('en'))).storageAlarmWait
+        : null;
+
 /// What an import actually achieved, including what it could NOT use.
 class ImportOutcome {
   final String source;
@@ -499,8 +504,9 @@ Future<ImportOutcome> _runImport(
   // failed import over history that did land.
   final fileErrors = <String>[];
   void fail(String p, Object why) {
-    fileErrors.add('${nameOf(p)}: $why');
-    files.add(ImportFileResult(nameOf(p), '$why', problem: true));
+    final message = storageRefusalMessage(why, l) ?? '$why';
+    fileErrors.add('${nameOf(p)}: $message');
+    files.add(ImportFileResult(nameOf(p), message, problem: true));
   }
   String? readErrorFix;
   void refuseBackup(String p, StoreRefused error) {

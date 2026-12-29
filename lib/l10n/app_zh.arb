@@ -158,6 +158,7 @@
   "dataReanalyzeEverything": "重新分析全部",
   "dataReanalyzeEverythingSub": "根据已存储的数据重新为每一天评分。长途飞行后，以及导入日期顺序错乱后需要执行此操作",
   "dataThatDidNotWork": "未成功",
+  "storageAlarmWait": "闹钟正在响铃，或将在 15 分钟内响铃。请在响铃结束后重试。",
   "dataFailed": "失败：{error}",
   "dataNothingExportedFailed": "未导出任何内容（{failed} 失败）。",
   "dataNothingToExportYet": "暂无可导出内容。",

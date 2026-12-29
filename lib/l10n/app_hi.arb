@@ -158,6 +158,7 @@
   "dataReanalyzeEverything": "सब कुछ फिर से विश्लेषण करें",
   "dataReanalyzeEverythingSub": "संग्रहीत डेटा से हर दिन को फिर से स्कोर करता है। लंबी उड़ान के बाद, और क्रम से बाहर आए इंपोर्ट के बाद आवश्यक",
   "dataThatDidNotWork": "यह काम नहीं किया",
+  "storageAlarmWait": "अलार्म बज रहा है या अगले 15 मिनट में बजने वाला है। अलार्म बंद होने के बाद फिर से कोशिश करें।",
   "dataFailed": "विफल: {error}",
   "dataNothingExportedFailed": "कुछ भी निर्यात नहीं हुआ ({failed} विफल)।",
   "dataNothingToExportYet": "अभी निर्यात करने के लिए कुछ नहीं है।",

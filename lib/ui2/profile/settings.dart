@@ -839,7 +839,7 @@ Future<void> _confirmReset(BuildContext c, AppState app) async {
   } catch (e) {
     if (c.mounted) {
       ScaffoldMessenger.of(c).showSnackBar(SnackBar(
-        content: Text(l?.dataFailed(e.toString()) ?? 'Failed: $e'),
+        content: Text(dataFailureMessage(e, l)),
       ));
     }
     return;

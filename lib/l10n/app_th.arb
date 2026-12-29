@@ -560,6 +560,7 @@
   "@dataThatDidNotWork": {
     "description": "Status card title: failure."
   },
+  "storageAlarmWait": "นาฬิกาปลุกกำลังดังหรือจะดังภายใน 15 นาที ลองอีกครั้งหลังจากเสียงปลุกหยุดแล้ว",
   "dataFailed": "ไม่สำเร็จ: {error}",
   "@dataFailed": {
     "description": "Generic failure message with error text.",

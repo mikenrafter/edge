@@ -682,6 +682,7 @@
   "@dataThatDidNotWork": {
     "description": "Status card title: failure."
   },
+  "storageAlarmWait": "An alarm is ringing or due within 15 minutes. Try again after it stops.",
   "dataFailed": "Failed: {error}",
   "@dataFailed": {
     "description": "Generic failure message with error text.",

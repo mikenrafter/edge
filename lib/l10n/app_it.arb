@@ -196,6 +196,7 @@
   "dataReanalyzeEverything": "Rianalizza tutto",
   "dataReanalyzeEverythingSub": "Ricalcola ogni giorno a partire dai dati salvati. Necessario dopo un volo a lungo raggio e dopo un'importazione che ha aggiunto giorni fuori ordine",
   "dataThatDidNotWork": "Non ha funzionato",
+  "storageAlarmWait": "Una sveglia sta suonando o suonerà nei prossimi 15 minuti. Riprova quando avrà smesso di suonare.",
   "dataFailed": "Non riuscito: {error}",
   "dataNothingExportedFailed": "Nulla esportato ({failed} non riusciti).",
   "dataNothingToExportYet": "Ancora niente da esportare.",

@@ -46,12 +46,18 @@ import '../onboarding/welcome.dart'
         ImportReport,
         PassphraseCancelled,
         askBackupPassphrase,
-        runImport;
+        runImport,
+        storageRefusalMessage;
 import '../screens/home_screen.dart' show dbRebuiltCard;
 import '../ui2.dart';
 import 'phone_import.dart';
 import 'profile.dart';
 import '../screens/detail_load.dart';
+
+String dataFailureMessage(Object error, AppLocalizations? l) =>
+    storageRefusalMessage(error, l) ??
+    l?.dataFailed(error.toString()) ??
+    'Failed: $error';
 
 /// What an action has to say for itself: the line to show, and whether it is a
 /// failure. Without the second half every outcome rendered as "Done ✓".
@@ -193,8 +199,7 @@ class _DataScreenState extends State<DataScreen> {
       // Closing the passphrase prompt is a decision. "Failed:" over it would
       // report the user's own choice back to them as a fault.
     } catch (e) {
-      _say(l?.dataFailed(e.toString()) ?? 'Failed: $e',
-          failed: true);
+      _say(dataFailureMessage(e, l), failed: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

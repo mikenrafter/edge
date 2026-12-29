@@ -188,6 +188,7 @@ import 'breathing_controller.dart';
 import 'coalescing_runner.dart';
 import 'package:uuid/uuid.dart';
 
+export '../data/storage_operation.dart' show StorageRingRefusal;
 export 'derive_coordinator.dart' show DeriveRunHook;
 export 'workout_controller.dart' show LiveWorkoutState;
 

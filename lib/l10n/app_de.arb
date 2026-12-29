@@ -161,6 +161,7 @@
   "dataReanalyzeEverything": "Alles neu analysieren",
   "dataReanalyzeEverythingSub": "Analysiert alle gespeicherten Tage erneut. Das ist beispielsweise nach einem Langstreckenflug oder einem Import mit falsch sortierten Tagen sinnvoll",
   "dataThatDidNotWork": "Das hat nicht funktioniert",
+  "storageAlarmWait": "Ein Wecker klingelt gerade oder in den nächsten 15 Minuten. Versuche es erneut, wenn er aufgehört hat zu klingeln.",
   "dataFailed": "Fehlgeschlagen: {error}",
   "dataNothingExportedFailed": "Nichts exportiert ({failed} fehlgeschlagen).",
   "dataNothingToExportYet": "Noch nichts zu exportieren.",

@@ -158,6 +158,7 @@
   "dataReanalyzeEverything": "Reanalisar tudo",
   "dataReanalyzeEverythingSub": "Pontua todos os dias de novo a partir do que está guardado. Necessário depois de um voo longo e depois de uma importação que trouxe dias fora de ordem",
   "dataThatDidNotWork": "Não funcionou",
+  "storageAlarmWait": "Um alarme está tocando ou vai tocar nos próximos 15 minutos. Tente novamente quando ele parar de tocar.",
   "dataFailed": "Falhou: {error}",
   "dataNothingExportedFailed": "Nada foi exportado ({failed} falharam).",
   "dataNothingToExportYet": "Ainda não há nada para exportar.",
