@@ -33,13 +33,15 @@ class _Uses extends RecursiveAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression n) {
-    if (types.contains(n.constructorName.type.name.lexeme)) uses.add(n);
+    if (n.constructorName.toSource().split('.').any(types.contains))
+      uses.add(n);
     super.visitInstanceCreationExpression(n);
   }
 
   @override
   void visitConstructorReference(ConstructorReference n) {
-    if (types.contains(n.constructorName.type.name.lexeme)) uses.add(n);
+    if (n.constructorName.toSource().split('.').any(types.contains))
+      uses.add(n);
     super.visitConstructorReference(n);
   }
 
@@ -47,8 +49,9 @@ class _Uses extends RecursiveAstVisitor<void> {
   void visitMethodInvocation(MethodInvocation n) {
     calls.add(n);
     if (types.contains(n.methodName.name) ||
-        (owner(n.target) && !statics.contains(n.methodName.name)))
+        (owner(n.target) && !statics.contains(n.methodName.name))) {
       uses.add(n);
+    }
     super.visitMethodInvocation(n);
   }
 
@@ -111,6 +114,8 @@ void main() {
       'R.named',
       'p.R()',
       'p.R.named()',
+      'new p.R.named()',
+      'new p.R()',
       'p.R.new',
       'p.R.named',
       'p.LocalRepositoryImpl()',
@@ -218,10 +223,12 @@ void main() {
   });
 
   test('both_zone_calls_forward_the_original_anchors', () {
-    expect(
-      _compact(_unit(_repo)),
-      contains('finalTrainingZonestrainingZones;'),
-    );
+    final fields =
+        (_unit(_repo).declarations.whereType<ClassDeclaration>().first.body
+                as BlockClassBody)
+            .members
+            .whereType<FieldDeclaration>();
+    expect(fields.map(_compact), contains('finalTrainingZonestrainingZones;'));
     expect(_calls(_repo, 'trainingZones'), [
       'trainingZones(age:_profileAge(),deviceFamily:deviceFamily,observedCeilingBpm:a.observedCeilingBpm,restingHrHistory:a.restingHrHistory,manualZoneLowerBpm:manualZoneBoundsFromProfile(getProfileMap()))',
       'trainingZones(age:_profileAge(),deviceFamily:family,observedCeilingBpm:ceiling?.bpm,restingHrHistory:rhrHistory,manualZoneLowerBpm:manualZoneBpm)',
