@@ -155,6 +155,24 @@ void main() {
     expect(await dest.query('sample_record'), hasLength(401));
   });
 
+  test('bad prune edge is reported without disturbing a valid local edge', () async {
+    final incoming = await live();
+    await LocalDb.setCursor(LocalDb.kDecodedPrunedBeforeCursor, 'not-a-cutoff');
+    await LocalDb.setCursor('bookmark', '42');
+    await incoming.insert('sample_choice', {
+      'group_id': 'g', 'field': 'keep', 'edited': 5, 'value': 'valid',
+    });
+    final path = await LocalDb.exportCopy();
+    await env.wipe();
+    await live();
+    await LocalDb.setCursor(LocalDb.kDecodedPrunedBeforeCursor, '75');
+    final summary = await LocalDb.importFromDbFile(path);
+    expect(await LocalDb.getCursor(LocalDb.kDecodedPrunedBeforeCursor), '75');
+    expect(await LocalDb.getCursor('bookmark'), '42');
+    expect(summary.report.restored['sample'], 1);
+    expect(summary.report.unreadable, 1);
+  });
+
   test('snapshot age uses export time, with unknown status for old or invalid metadata', () async {
     final now = DateTime.now().subtract(const Duration(days: 4));
     await setPrefs({'theme_choice': 'dark'});
