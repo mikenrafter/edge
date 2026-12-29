@@ -4,6 +4,8 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../tool/borders/engine.dart' show resolveTarget;
+
 ClassDeclaration _class(String path, String name) =>
     parseString(content: File(path).readAsStringSync()).unit.declarations
         .whereType<ClassDeclaration>()
@@ -93,5 +95,78 @@ void main() {
       ),
     );
     expect(_compact(owner), isNot(contains('DerivationEngine')));
+  });
+
+  test('detail_and_sweep_share_one_command_owner', () {
+    final repo = _class(repository, 'LocalRepositoryImpl');
+    final owner = _class(commands, '_ManualActivityCommands');
+    expect(
+      _method(repo, 'getWorkout'),
+      contains('await_commands.rescoreSessionFromSubstrate(stored)'),
+    );
+    expect(
+      _method(repo, 'rescoreRecentSessions'),
+      '=>_commands.rescoreRecentSessions(sinceDays:sinceDays);',
+    );
+    expect(
+      _method(owner, 'rescoreRecentSessions'),
+      contains('awaitrescoreSessionFromSubstrate(r)'),
+    );
+    final rescore = _method(owner, 'rescoreSessionFromSubstrate');
+    expect(rescore, contains('reconcileSessionScore('));
+    expect(rescore, contains('LocalDb.setSessionScores('));
+    expect(rescore, contains('ifWindow:(startTs,endTs),stamp:('));
+    expect(rescore, contains('await_stampSessionSensor('));
+    expect(
+      _method(owner, '_writeManualSession'),
+      contains('await_stampSessionSensor('),
+    );
+    expect(
+      _method(owner, '_stampSessionSensor'),
+      contains('LocalDb.setSessionSensor('),
+    );
+    expect(_compact(owner), contains('finalSet<String>_rescoredSessions='));
+    for (final name in [
+      'reconcileSessionScore',
+      '_rescoredSessions',
+      '_stampSessionSensor',
+      'setSessionScores',
+      'personalQuietLevelBefore',
+    ]) {
+      expect(_compact(repo), isNot(contains(name)));
+    }
+  });
+
+  test('data_has_zero_direct_compute_imports', () {
+    // Follow parts even outside the folder and include inactive branches.
+    // Ordinary imports end the walk at the first library boundary.
+    final seen = <String>{};
+    final bad = <String>{};
+    void check(String path) {
+      if (!seen.add(path)) return;
+      final unit = parseString(content: File(path).readAsStringSync()).unit;
+      for (final d in unit.directives) {
+        for (final uri in switch (d) {
+          NamespaceDirective() => [
+            d.uri,
+            ...d.configurations.map((c) => c.uri),
+          ],
+          PartDirective() => [d.uri],
+          _ => <StringLiteral>[],
+        }) {
+          final to = resolveTarget(path, uri.stringValue!);
+          if (to.startsWith('lib/compute/')) {
+            bad.add('$path -> $to');
+          } else if (d is PartDirective) {
+            check(to);
+          }
+        }
+      }
+    }
+
+    for (final f in Directory('lib/data').listSync(recursive: true)) {
+      if (f is File && f.path.endsWith('.dart')) check(f.path);
+    }
+    expect(bad, isEmpty);
   });
 }

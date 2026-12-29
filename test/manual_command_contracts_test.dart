@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/manual_session.dart';
 import 'package:openstrap_edge/data/activity_store.dart';
@@ -259,5 +261,165 @@ void main() {
     expect(changed['end_ts'], start + 9600);
     expect(after, {...before, 'sessions': after['sessions']});
     expect(await LocalDb.sessionSensorsOf(id), {'ble_hrs', 'garmin'});
+  });
+
+  test('detail_and_sweep_reconcile_the_same_score', () async {
+    await edSession(id: id, start: start, end: end);
+    const banked = {
+      'device_family': 'gen4',
+      'calories': 999.0,
+      'max_hr': 210,
+      'zone_min_json': '[10,0,0,0,0]',
+      'hrr_bpm': 32,
+      'rpe': 7,
+    };
+    await db.update('sessions', banked);
+    await LocalDb.appendRoutePoints(id, [
+      for (var i = 0; i <= 30; i++)
+        RoutePoint(
+          seq: i,
+          tsMs: (start + 11 * i) * 1000,
+          lat: 40.0 + 0.009 * i / 30,
+          lng: -74.0,
+        ).toRow(id),
+    ]);
+    // 539 seconds keeps the stronger live split. One more reaches 90%.
+    await edRows(start, start + 400, hr: 150);
+    await edRows(end - 139, end, hr: 150);
+    await edRows(end + 55, end + 65, hr: 110);
+    final sparse = await repo.getWorkout(id);
+    expect(sparse['zone_min_rebinned'], isFalse);
+    expect(sparse['calories'], 999);
+    expect(sparse['zone_min'], [10, 0, 0, 0, 0]);
+    expect(sparse['max_hr'], 150);
+    final partial = (await LocalDb.session(id))!;
+    expect(partial['trace_samples'], 539);
+    expect(partial['vo2max_estimate'], inInclusiveRange(30, 70));
+    expect((await LocalDb.workoutSplits(id)).first['avg_hr'], 150);
+    await edRows(start + 400, start + 401, hr: 150);
+    final detail = await repo.getWorkout(id);
+    expect(detail['zone_min_rebinned'], isTrue);
+    expect(detail['calories'], lessThan(999));
+    expect(detail['hrr60'], 32);
+    final full = (await LocalDb.session(id))!;
+    expect(full['trace_samples'], 540);
+    expect(full['avg_hr'], 150);
+    expect(full['strain'], isNull);
+    expect(full['vo2max_estimate'], partial['vo2max_estimate']);
+    final trace = jsonDecode(full['trace_json'] as String);
+    expect(trace['trace_seconds'], 540);
+    expect(trace['recovery_curve'], [
+      {'sec': 60, 'drop': 40},
+    ]);
+    final splits = await LocalDb.workoutSplits(id);
+
+    // Replay the same window from the unscored row through the drain path.
+    await LocalDb.putWorkoutSplits(id, []);
+    await edSession(id: id, start: start, end: end);
+    await db.update('sessions', banked);
+    expect(await repo.rescoreRecentSessions(), 1);
+    expect(await LocalDb.session(id), full);
+    expect(await LocalDb.workoutSplits(id), splits);
+
+    // A no-change pass can add a missing sensor without rewriting scores
+    // or dropping the old wearable. Count UPDATEs even on identical values.
+    await db.execute('CREATE TEMP TABLE score_writes (id TEXT)');
+    await db.execute(
+      """CREATE TEMP TRIGGER count_score AFTER UPDATE OF strain ON sessions
+      BEGIN INSERT INTO score_writes VALUES (NEW.id); END""",
+    );
+    await LocalDb.setSessionSensor(id, ['garmin']);
+    await db.update('decoded_onehz', {'source': 'ble_hrs'});
+    await repo.getWorkout(id);
+    expect(await LocalDb.sessionSensorsOf(id), {'garmin', 'ble_hrs'});
+    await repo.getWorkout(id);
+    expect(await LocalDb.session(id), full);
+    expect(await db.query('score_writes'), isEmpty);
+    expect(refreshes, 0);
+    expect(await db.query('day_result'), isEmpty);
+  });
+
+  test('stale_window_never_overwrites_and_partial_sweep_retries', () async {
+    await edSession(id: id, start: start, end: end, status: 'live');
+    await edRows(start, start + 120, hr: 120);
+    expect(await repo.rescoreRecentSessions(), 0);
+    await db.update('sessions', {'status': 'done'});
+    expect(await repo.rescoreRecentSessions(), 1);
+    expect((await LocalDb.session(id))!['trace_samples'], 120);
+    await edRows(start + 120, end + 1);
+    expect(await repo.rescoreRecentSessions(), 1);
+    expect((await LocalDb.session(id))!['trace_samples'], 600);
+
+    Future<int?> peak() async => (await LocalDb.session(id))?['max_hr'];
+    // The finished band window is skipped, then evicted when absent.
+    await db.update('sessions', {'max_hr': 88});
+    expect(await repo.rescoreRecentSessions(), 0);
+    expect(await peak(), 88);
+    await db.delete('sessions');
+    expect(await repo.rescoreRecentSessions(), 0);
+    await edSession(id: id, start: start, end: end);
+    expect(await repo.rescoreRecentSessions(), 1);
+    expect(await peak(), 170);
+    await db.update('sessions', {'end_ts': end - 60, 'max_hr': 88});
+    expect(await repo.rescoreRecentSessions(), 1);
+    expect(await peak(), 170);
+
+    // Move the frontier beyond an empty window, then mix two sources.
+    await db.delete('sessions');
+    await edSession(id: id, start: end + 100, end: end + 300);
+    await edRows(end + 301, end + 302);
+    expect(await repo.rescoreRecentSessions(), 0);
+    await edRows(end + 100, end + 101, source: 'garmin');
+    await edRows(end + 160, end + 200, source: 'ble_hrs');
+    expect(await repo.rescoreRecentSessions(), 1);
+    expect(await LocalDb.sessionSensorsOf(id), {'garmin', 'ble_hrs'});
+    await edRows(end + 200, end + 300, hr: 180, source: 'ble_hrs');
+    expect(await repo.rescoreRecentSessions(), 1);
+    expect(await peak(), 180);
+
+    // A failed input read must not mark a finished band window settled.
+    var fail = true;
+    final retry = createLocalRepository(
+      getProfileMap: () {
+        if (fail) throw StateError('profile unavailable');
+        return profile;
+      },
+    );
+    await db.delete('session_sensor');
+    await edSession(id: id, start: start, end: end);
+    expect(await retry.rescoreRecentSessions(), 0);
+    expect(await peak(), isNull);
+    fail = false;
+    expect(await retry.rescoreRecentSessions(), 1);
+    expect(await peak(), 170);
+
+    // Queue an edit on the same handle after reading HR and before the
+    // command reads the anchors and rechecks the session.
+    Future<void> race(Future<int> Function() edit, int expected) async {
+      await edSession(id: id, start: start, end: end);
+      Future<int>? pending;
+      final racing = createLocalRepository(
+        getProfileMap: () {
+          pending ??= edit();
+          return profile;
+        },
+      );
+      expect(await racing.rescoreRecentSessions(), expected);
+      expect(await pending, 1);
+    }
+
+    await race(() => db.update('sessions', {'type': 'walk', 'hrr_bpm': 28}), 1);
+    final updated = (await LocalDb.session(id))!;
+    expect(updated['type'], 'walk');
+    expect(updated['hrr_bpm'], 28);
+    expect(updated['max_hr'], 170);
+    await race(() => db.update('sessions', {'end_ts': end - 1}), 0);
+    expect(await peak(), isNull);
+    expect((await LocalDb.session(id))!['end_ts'], end - 1);
+    await race(() => db.delete('sessions'), 0);
+    expect(await LocalDb.session(id), isNull);
+    expect(await LocalDb.sessionSensorsOf(id), isEmpty);
+    expect(refreshes, 0);
+    expect(await db.query('day_result'), isEmpty);
   });
 }
