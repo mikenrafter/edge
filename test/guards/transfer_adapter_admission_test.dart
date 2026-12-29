@@ -117,6 +117,10 @@ void main() {
       for (final helper in _helpers) 'lib/data/$helper',
     });
     expect(mainLeaves, contains(_adapter));
+    expect(mainLeafImports.keys, [_adapter]);
+    expect(mainLeafImports[_adapter], {
+      for (final helper in _helpers) 'lib/data/$helper',
+    });
     for (final helper in _helpers) {
       expect(mainLeaves, isNot(contains('lib/data/$helper')));
     }

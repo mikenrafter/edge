@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import '../support/import_rules.dart';
 import '../../tool/borders/check.dart';
-import '../../tool/borders/engine.dart' show mainLeaves;
+import '../../tool/borders/engine.dart' show mainLeaves, mainLeafImports;
 import '../../tool/borders/resolved.dart';
 
 void main() {
@@ -76,9 +76,11 @@ void main() {
             leaf.edges.where((e) =>
                 !e.to.startsWith('dart:') &&
                 !e.to.startsWith('package:') &&
-                !mainLeaves.contains(e.to)),
+                !mainLeaves.contains(e.to) &&
+                !(e.kind == 'import' &&
+                    (mainLeafImports[leaf.path]?.contains(e.to) ?? false))),
             isEmpty,
-            reason: '${leaf.path} must depend only on SDK, packages or leaves',
+            reason: '${leaf.path} must use SDK, packages, leaves or its closed import set',
           );
         }
       },
