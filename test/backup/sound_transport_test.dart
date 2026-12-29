@@ -98,7 +98,8 @@ void main() {
       await File('${src.path}/$name').writeAsBytes(payload);
       await setPrefs({_key: name});
       expect(await sender.selectedBytes(), 0);
-      final path = await snapshot();
+      final path = '${env.root.path}/manifest.sqlite';
+      await writeBackupPrefs(path, sounds: sender);
       final db = await openDatabase(
         path,
         readOnly: true,
@@ -145,7 +146,7 @@ void main() {
         ),
       );
       try {
-        final result = await runBackup(exportSnapshot: snapshot);
+        final result = await runBackup(sounds: sender);
         expect(injected, isTrue);
         expect(result.error, contains('disk is full'));
         expect(result.error, isNot(contains(_name)));
