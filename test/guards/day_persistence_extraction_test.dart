@@ -58,7 +58,7 @@ String _moved(String source) {
 
 void main() {
   final old = Process.runSync('git', ['show', '$_base:lib/data/db.dart']);
-  expect(old.exitCode, 0, reason: '${old.stderr}');
+  if (old.exitCode != 0) throw StateError('${old.stderr}');
   final before = _methods(old.stdout as String);
   final source = File('lib/data/db.dart').readAsStringSync();
   final after = _methods(source);
@@ -68,7 +68,7 @@ void main() {
     ('db_day_reads.dart', _reads),
   ]) {
     test('$part retains complete bodies and forwards current handles', () {
-      expect(source, contains("part '$part';"));
+      expect(source.contains("part '$part';"), isTrue, reason: part);
       final unit = parseString(content: File('lib/data/$part').readAsStringSync()).unit;
       final functions = {
         for (final f in unit.declarations.whereType<FunctionDeclaration>())

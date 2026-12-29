@@ -8,11 +8,15 @@ Future<void> _seed({bool finalized = true, bool imported = false}) =>
     LocalDb.putDayResult(
       dayId: edDay,
       algoVersion: kAlgoVersion,
-      payloadJson: imported ? '{"imported":true}' : '{"scalars":{"rhr":51}}',
+      // This fixture has daytime rows only. A real prior night would
+      // deliberately survive a re-derive with missing sleep substrate.
+      payloadJson: imported
+          ? '{"imported":true}'
+          : finalized ? '{"scalars":{"steps":25}}' : '{"scalars":{"rhr":51}}',
       windowJson: '{}',
       finalized: finalized,
-      rhr: 51,
-      series: const {'rhr': 51},
+      rhr: finalized ? null : 51,
+      series: finalized ? const {} : const {'rhr': 51},
     );
 
 void main() {
