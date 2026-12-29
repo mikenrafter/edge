@@ -690,6 +690,109 @@ _ldbRestorePages(Database src, String t, {int limit = 2000}) async {
   }
 }
 
+Future<Map<EraseKind, StoredTable>> _ldbEraseOwners(
+    Database db, BackupTables tables) async => {
+  for (final target in tables.owners)
+    if (await LocalDb._objectType(db, target.name) == 'table')
+      target.eraseKind!: target,
+};
+
+// Marker pages precede all imported items. A stopped import can therefore
+// contain a prefix of deletions but never an item awaiting a later deletion.
+Future<void> _ldbMergeErased(
+  Database src, Database db, Map<EraseKind, StoredTable> owners, int nowMs,
+  Set<(String, String)> affected, RestoreProgress? progress, {
+  required Future<void> Function(Transaction) beforePageCommit,
+  required void Function() onPageCommitted,
+  required Map<String, int> counts,
+  required void Function(String, int) addChanged,
+}) async {
+  final name = erasedTable.name;
+  progress?.phase = name;
+  var copied = 0;
+  if (await LocalDb._objectType(src, name) == 'table') {
+    await for (final page in EraseMarker.pages(src.rawQuery)) {
+      final removed = <(String, String)>{};
+      var changed = 0, bad = 0, latest = 0;
+      await db.scopedTransaction((txn) async {
+        await beforePageCommit(txn);
+        for (final row in page) {
+          final mark = EraseMarker.decode(row, nowMs);
+          if (mark == null) {
+            bad++;
+            continue;
+          }
+          if (await mark.retain(txn, nowMs)) changed++;
+          if (mark.atMs > latest) latest = mark.atMs;
+          final target = owners[mark.kind];
+          if (target == null) continue;
+          final winner = await EraseMarker.lookup(txn.rawQuery, mark.kind, mark.id, nowMs);
+          if (winner == null) throw StateError('Deletion was not recorded');
+          if (await winner.suppress(txn, target, nowMs)) {
+            removed.add((mark.kind.name, mark.id));
+          }
+        }
+      });
+      onPageCommitted();
+      affected.addAll(removed);
+      progress?.recordDeletions(latest, affected.length, bad);
+      addChanged(name, changed);
+      copied += changed;
+    }
+  }
+  if (copied != 0) counts[name] = copied;
+  progress?.markersComplete = true;
+}
+
+// Recheck local markers on the same writer that verifies and removes the
+// item. Reading a marker alone must not rotate identity or commit a restore.
+Future<void> _ldbReplayErased(
+  Database db, Map<EraseKind, StoredTable> owners, int nowMs,
+  Set<(String, String)> affected, RestoreProgress? progress, {
+  required Future<void> Function(Transaction) beforePageCommit,
+  required void Function() onPageCommitted,
+  required bool initial,
+}) async {
+  await for (final page in EraseMarker.pages(db.rawQuery)) {
+    final removed = <(String, String)>{};
+    var latest = 0, bad = 0;
+    await db.scopedTransaction((txn) async {
+      for (final row in page) {
+        final mark = EraseMarker.decode(row, nowMs);
+        if (mark == null) {
+          if (initial) bad++;
+          continue;
+        }
+        if (mark.atMs > latest) latest = mark.atMs;
+        final target = owners[mark.kind];
+        if (target == null) continue;
+        final current = await EraseMarker.lookup(txn.rawQuery, mark.kind, mark.id, nowMs);
+        if (current == null || !await current.suppress(txn, target, nowMs)) continue;
+        removed.add((mark.kind.name, mark.id));
+      }
+      if (removed.isNotEmpty) await beforePageCommit(txn);
+    });
+    if (removed.isNotEmpty) onPageCommitted();
+    affected.addAll(removed);
+    progress?.recordDeletions(latest, affected.length, bad);
+  }
+}
+
+Future<bool> _ldbAcceptSelection(Database db, BackupTables tables,
+    RestoreProgress progress, String key, Object? value) async {
+  final target = tables.selectionOwner(key);
+  if (target == null) return true;
+  // Partial imports still restore ordinary preferences. A later marker
+  // page could invalidate a private selection, so defer it until retry.
+  if (!progress.markersComplete || !EraseMarker.validId(value)) return false;
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  return db.scopedTransaction((txn) async {
+    final marker = await EraseMarker.lookup(
+        txn.rawQuery, target.eraseKind!, value as String, nowMs);
+    return marker == null || await marker.matches(txn.rawQuery, target, nowMs) == false;
+  });
+}
+
 // A declared merge key need not be the primary key. Read it on the page's
 // transaction, including changes made by earlier rows of this same page.
 // Never REPLACE a different row that happens to share another unique index.
@@ -698,6 +801,8 @@ Future<(int, int)> _ldbMergeDescribedPage(
   StoredTable table,
   List<Map<String, Object?>> page,
   Set<String> columns,
+  int nowMs,
+  Set<(String, String)> suppressed,
 ) async {
   final where = table.mergeKey.map((key) => '"$key" = ?').join(' AND ');
   final stamp = table.editStamp;
@@ -710,6 +815,19 @@ Future<(int, int)> _ldbMergeDescribedPage(
     if (table.name == 'occurrence' && row['state'] != 'ended') continue;
     final key = [for (final part in table.mergeKey) row[part]];
     final edited = row[stamp];
+    final kind = table.eraseKind;
+    if (kind != null) {
+      final id = key.single;
+      if (id is! String || !EraseMarker.validId(id)) {
+        unreadable++;
+        continue;
+      }
+      final marker = await EraseMarker.lookup(txn.rawQuery, kind, id, nowMs);
+      if (marker != null && marker.suppresses(edited, nowMs)) {
+        suppressed.add((kind.name, id));
+        continue;
+      }
+    }
     if (key.any((v) => v is! int && (v is! String || v.isEmpty)) ||
         (stamp != null && (edited is! int || edited < 0))) {
       unreadable++;

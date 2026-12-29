@@ -94,6 +94,15 @@ class RestoreProgress {
   final _restored = <String, int>{};
   int? snapshotMs;
   int unreadableRows = 0;
+  bool markersComplete = false;
+  int? _latestDeleteMs;
+  int _erasedAgain = 0;
+
+  void recordDeletions(int latest, int affected, int bad) {
+    if (latest > (_latestDeleteMs ?? 0)) _latestDeleteMs = latest;
+    _erasedAgain = affected;
+    unreadableRows += bad;
+  }
 
   // Called after the page transaction or settings write has returned.
   void recordRestored(String feature, int changed) {
@@ -103,6 +112,8 @@ class RestoreProgress {
   RestoreReport get report => RestoreReport(
     restored: Map.unmodifiable(_restored),
     snapshotMs: snapshotMs,
+    latestDeleteMs: _latestDeleteMs,
+    erasedAgain: _erasedAgain,
     unreadable: unreadableRows + refusedPrefs.length,
   );
 
@@ -234,6 +245,7 @@ bool _needsServerReentry(String? saved) {
 Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
   required bool freshInstall,
   bool dropHealthExports = false,
+  Future<bool> Function(String, Object?)? acceptSelection,
   RestoreProgress? progress,
 }) async {
   final src = await openDatabase(path, readOnly: true, singleInstance: false);
@@ -264,6 +276,9 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
         // A malformed row is skipped and reported, so one bad value cannot
         // block every setting after it. Storage refusing a write is a real
         // failure and must not be reported as a successful restore.
+        if (acceptSelection != null && !await acceptSelection(key, row['value'])) {
+          continue;
+        }
         final want = expectedPrefType(key);
         if (want != null && row['type'] != want) {
           refused.add(key);

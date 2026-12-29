@@ -36,21 +36,46 @@ Future<Map<String, String?>> _ldbCopyExclusions(
   return strip;
 }
 
+// D2 may inspect only the admitted private stage. Keep a clean copy byte
+// identical and never access the newer live file for replay.
+Future<Set<String>> _ldbPendingDeletions(
+    Database db, BackupTables tables, int nowMs) async {
+  final owners = await _ldbEraseOwners(db, tables);
+  final pending = <String>{};
+  if (owners.isEmpty ||
+      await LocalDb._objectType(db, erasedTable.name) != 'table') return pending;
+  await for (final page in EraseMarker.pages(db.rawQuery)) {
+    for (final row in page) {
+      final mark = EraseMarker.decode(row, nowMs);
+      if (mark == null) continue;
+      final target = owners[mark.kind];
+      if (target != null && !pending.contains(target.name) &&
+          await mark.matches(db.rawQuery, target, nowMs) == true) {
+        pending.add(target.name);
+      }
+    }
+  }
+  return pending;
+}
+
+// A foreign trigger must never execute as part of sanitizing a copy.
+Future<void> _ldbDropCopyTriggers(Database db, String name) async {
+  final triggers = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='trigger' AND lower(tbl_name)=?",
+      [name]);
+  for (final trigger in triggers) {
+    final quoted = (trigger['name'] as String).replaceAll('"', '""');
+    await db.execute('DROP TRIGGER "$quoted"');
+  }
+}
+
 Future<void> _ldbStripCopy(Database db, Map<String, String?> strip) async {
   for (final entry in strip.entries) {
     final name = entry.key;
     if (entry.value == null) {
       await db.execute('DROP TABLE IF EXISTS "$name"');
     } else {
-      // A foreign trigger must never execute as part of sanitizing a copy.
-      // There are no app triggers on these mixed state tables.
-      final triggers = await db.rawQuery(
-          "SELECT name FROM sqlite_master WHERE type='trigger' AND lower(tbl_name)=?",
-          [name]);
-      for (final trigger in triggers) {
-        final quoted = (trigger['name'] as String).replaceAll('"', '""');
-        await db.execute('DROP TRIGGER "$quoted"');
-      }
+      await _ldbDropCopyTriggers(db, name);
       await db.delete(name, where: entry.value);
     }
   }

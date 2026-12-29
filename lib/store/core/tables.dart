@@ -88,6 +88,113 @@ const erasedTable = StoredTable(
   privateWords: true,
 );
 
+typedef EraseQuery = Future<List<Map<String, Object?>>> Function(
+    String, [List<Object?>?]);
+
+/// The source supplies values only. Only a local description can name a
+/// target. Every lookup and mutation uses the caller's current transaction.
+final class EraseMarker {
+  const EraseMarker._(this.kind, this.id, this.atMs);
+
+  final EraseKind kind;
+  final String id;
+  final int atMs;
+
+  static bool validId(Object? id) =>
+      id is String && id.trim().isNotEmpty && !id.contains('\u0000');
+
+  static EraseMarker? decode(Map<String, Object?> row, int nowMs) {
+    final id = row['id'], at = row['at_ms'];
+    if (!validId(id) || at is! int || at <= 0 || at > nowMs) return null;
+    for (final kind in EraseKind.values) {
+      if (kind.name == row['kind']) return EraseMarker._(kind, id as String, at);
+    }
+    return null;
+  }
+
+  bool suppresses(Object? edited, int nowMs) =>
+      edited is! int || edited <= atMs || edited > nowMs;
+
+  static Future<EraseMarker?> lookup(EraseQuery query, EraseKind kind,
+      String id, int nowMs) async {
+    final rows = await query(
+        'SELECT kind,id,at_ms FROM erased WHERE kind = ? AND id = ? LIMIT 2',
+        [kind.name, id]);
+    if (rows.isEmpty) return null;
+    if (rows.length != 1 || rows.single['id'] != id ||
+        rows.single['kind'] != kind.name) {
+      throw StateError('Ambiguous deletion key');
+    }
+    return decode(rows.single, nowMs);
+  }
+
+  /// Do not REPLACE. A second unique index may protect an unrelated row.
+  Future<bool> retain(Transaction txn, int nowMs) async {
+    final old = await lookup(txn.rawQuery, kind, id, nowMs);
+    if (old != null && old.atMs >= atMs) return false;
+    final changed = await txn.rawUpdate(
+        'UPDATE erased SET at_ms = ? WHERE kind = ? AND id = ?',
+        [atMs, kind.name, id]);
+    if (changed == 0) {
+      await txn.rawInsert('INSERT INTO erased(kind,id,at_ms) VALUES(?,?,?)',
+          [kind.name, id, atMs]);
+    }
+    return true;
+  }
+
+  String _predicate(StoredTable target) {
+    if (target.eraseKind != kind) throw StateError('Wrong deletion owner');
+    return '"${target.mergeKey.single}" COLLATE BINARY = ?';
+  }
+
+  /// Null means absent. In particular, absence is not a replayed deletion.
+  Future<bool?> matches(EraseQuery query, StoredTable target, int nowMs) async {
+    final key = target.mergeKey.single;
+    final stamp = target.editStamp;
+    final rows = await query('SELECT item."$key"${stamp == null ? '' : ', item."$stamp"'} '
+        'FROM "${target.name}" AS item WHERE ${_predicate(target)} LIMIT 2', [id]);
+    if (rows.isEmpty) return null;
+    if (rows.length != 1 || rows.single[key] != id) {
+      throw StateError('Ambiguous deletion target');
+    }
+    return suppresses(rows.single[stamp], nowMs);
+  }
+
+  Future<bool> suppress(Transaction txn, StoredTable target, int nowMs) async {
+    if (await matches(txn.rawQuery, target, nowMs) != true) return false;
+    final n = await txn.delete(target.name,
+        where: _predicate(target), whereArgs: [id]);
+    if (n != 1) throw StateError('Deletion did not affect one item');
+    return true;
+  }
+
+  // Include the lowest signed rowid. Reject columns shadowing the cursor:
+  // a foreign table must not hide a deletion behind a repeated page key.
+  static Stream<List<Map<String, Object?>>> pages(EraseQuery query) async* {
+    final columns = {
+      for (final r in await query('PRAGMA table_info(erased)'))
+        (r['name'] as String).toLowerCase(),
+    };
+    if (columns.isEmpty) return;
+    if (columns.contains('rowid')) throw StateError('Invalid deletion cursor');
+    final fields = [
+      for (final name in const ['kind', 'id', 'at_ms'])
+        columns.contains(name) ? name : 'NULL AS $name',
+    ].join(',');
+    int? after;
+    while (true) {
+      final page = await query(
+          'SELECT rowid AS _cursor,$fields FROM erased '
+          '${after == null ? '' : 'WHERE rowid > ? '}ORDER BY rowid LIMIT 400',
+          [if (after != null) after]);
+      if (page.isEmpty) return;
+      yield page;
+      if (page.length < 400) return;
+      after = page.last['_cursor'] as int;
+    }
+  }
+}
+
 const devLogTable = StoredTable(
   'dev_log', StoredKind.running,
   create: 'CREATE TABLE IF NOT EXISTS dev_log ('
@@ -139,12 +246,33 @@ final class BackupTables {
           for (final store in stores)
             for (final table in store.tables)
               table.name: (feature: store.feature, table: table),
-        };
+        } {
+    for (final entry in entries.values) {
+      final table = entry.table;
+      final kind = table.eraseKind;
+      if (kind == null) continue;
+      if (!table.kind.travels || table.mergeKey.length != 1 ||
+          _owners.containsKey(kind)) {
+        throw StateError('Invalid deletion owner');
+      }
+      _owners[kind] = table;
+      for (final key in table.selectedBy) {
+        if (_selections.containsKey(key)) throw StateError('Duplicate selection');
+        _selections[key] = table;
+      }
+    }
+  }
 
   final Map<String, ({String feature, StoredTable table})> entries;
 
+  final _owners = <EraseKind, StoredTable>{};
+  final _selections = <String, StoredTable>{};
+  Iterable<StoredTable> get owners => _owners.values;
+  StoredTable? selectionOwner(String key) => _selections[key];
+
   Iterable<String> get mergeNames => entries.keys.where((name) =>
-      name != buildLineTable.name && !_localState.contains(name) &&
+      name != buildLineTable.name && name != erasedTable.name &&
+      !_localState.contains(name) &&
       entries[name]!.table.kind.travels);
 
   Set<String> excluded({required bool backup}) => excludedFromCopy(

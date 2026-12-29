@@ -4,7 +4,7 @@ import 'store_open.dart';
 import '../store/core/numbers.dart';
 import '../store/core/open_file.dart';
 import '../store/core/tables.dart' show BackupTables, FeatureStore, StoredTable,
-    kFeatureStores, buildLineTable;
+    kFeatureStores, buildLineTable, erasedTable, EraseKind, EraseMarker;
 import 'main_upgrade.dart';
 import '../store/core/restore_copy.dart';
 import '../store/core/store_state.dart';
@@ -5696,12 +5696,16 @@ class LocalDb {
   // The recovery note may only refer to a complete, rechecked main file.
   // Leave clean stages read-only so installing one preserves its exact bytes.
   static Future<StoreState?> _prepareRestoreStage(String staged) async {
-    final exclude = _backupTables.excluded(backup: true);
+    final tables = _backupTables;
+    final exclude = tables.excluded(backup: true);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    late Set<String> pending;
     late Map<String, String?> strip;
     final refusal = await inspectStoreFile(staged, inspectAdmitted: (source) async {
       strip = await _ldbCopyExclusions(source, exclude);
+      pending = await _ldbPendingDeletions(source, tables, nowMs);
     });
-    if (refusal != null || strip.isEmpty) return refusal;
+    if (refusal != null || (strip.isEmpty && pending.isEmpty)) return refusal;
     final copy = await openDatabase(staged, singleInstance: false);
     try {
       // Only the main file is renamed. No committed cleanup may remain
@@ -5711,12 +5715,21 @@ class LocalDb {
         throw StateError('Cannot seal restored copy');
       }
       await _ldbStripCopy(copy, strip);
+      if (pending.isNotEmpty) {
+        for (final name in pending) {
+          await _ldbDropCopyTriggers(copy, name);
+        }
+        await _ldbReplayErased(copy, await _ldbEraseOwners(copy, tables),
+            nowMs, {}, null, beforePageCommit: (_) async {},
+            onPageCommitted: () {}, initial: false);
+      }
       await copy.execute('VACUUM');
     } finally {
       await copy.close();
     }
     return inspectStoreFile(staged, inspectAdmitted: (checked) async {
-      if ((await _ldbCopyExclusions(checked, exclude)).isNotEmpty) {
+      if ((await _ldbCopyExclusions(checked, exclude)).isNotEmpty ||
+          (await _ldbPendingDeletions(checked, tables, nowMs)).isNotEmpty) {
         throw const StoreRefused(StoreUnknown());
       }
     });
@@ -10990,6 +11003,9 @@ class LocalDb {
     }
     // Local so recovery works for a caller that passes no progress.
     final prog = progress ?? RestoreProgress();
+    final tables = _backupTables;
+    Future<bool> acceptSelection(String key, Object? value) =>
+        _ldbAcceptSelection(db, tables, prog, key, value);
     final Map<String, int> counts;
     // the backup's observations may hold rows from before the garmin range
     // checks; drop the markers so the next sync re-runs that cleanup. Done
@@ -11039,6 +11055,7 @@ class LocalDb {
         final phase = prog.phase;
         try {
           final restored = await restoreBackupPrefs(path, prog.counts,
+              acceptSelection: acceptSelection,
               freshInstall: fresh, dropHealthExports: true, progress: prog);
           prog.settings = restored;
           // Bookkeeping failure must not be reported as a settings failure.
@@ -11074,6 +11091,7 @@ class LocalDb {
     final ImportSummary summary;
     try {
       summary = await restoreBackupPrefs(path, counts,
+          acceptSelection: acceptSelection,
           freshInstall: fresh, dropHealthExports: true, progress: prog);
     } catch (_) {
       // The merge committed rows, so a retry sees an established phone; keep
@@ -11241,6 +11259,13 @@ class LocalDb {
     await deleteComputeFreshness(kNapReviewQueueKey);
     final src = await openDatabase(path, readOnly: true);
     final descriptions = _backupTables;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    late final Map<EraseKind, StoredTable> owners;
+    final affected = <(String, String)>{};
+    Future<void> replay({required bool initial}) => _ldbReplayErased(
+        db, owners, nowMs, affected, progress,
+        beforePageCommit: beforePageCommit, onPageCommitted: onPageCommitted,
+        initial: initial);
     final tables = [..._ldbRestoreTables(), ...descriptions.mergeNames];
     final mapping = {for (final pair in algorithms) pair.main: pair.ours};
     bool mapsVersion(String t) =>
@@ -11358,6 +11383,18 @@ class LocalDb {
       // The attach above only proved the file attaches; `src` reads next.
       await bulk.detach();
       await debugBeforeSourceReads?.call(src);
+      owners = await _ldbEraseOwners(db, descriptions);
+      await replay(initial: true);
+      try {
+        await _ldbMergeErased(src, db, owners, nowMs, affected, progress,
+            beforePageCommit: beforePageCommit, onPageCommitted: onPageCommitted,
+            counts: counts, addChanged: addChanged);
+      } catch (_) {
+        // A damaged file may still yield the legacy salvage list. It has
+        // no erasable owners and never restores private selections.
+        if (!tolerant) rethrow;
+        counts[erasedTable.name] = 0;
+      }
       if ((only ?? tables).contains(SubstrateArchive.table)) {
         try {
           await SubstrateArchive.adoptPolicy(src, db);
@@ -11523,6 +11560,7 @@ class LocalDb {
             final activityOwners = await _ldbRestoreOwners(
                 src, t, page, sourceHasActivityDecisions);
             var accepted = 0, unreadable = 0;
+            final suppressed = <(String, String)>{};
             final written = await _ldbCommitRestorePage(db, t,
               pk: pk,
               keepsLocal: policy.keepsLocal,
@@ -11532,7 +11570,7 @@ class LocalDb {
               addChanged: addChanged, prepare: (txn, queue) async {
               if (description != null) {
                 (accepted, unreadable) = await _ldbMergeDescribedPage(
-                    txn, description, page, cols);
+                    txn, description, page, cols, nowMs, suppressed);
                 return null;
               }
               if (t == SubstrateArchive.table) {
@@ -11795,6 +11833,8 @@ class LocalDb {
             if (t == SubstrateArchive.table) {
               progress?.recordRestored('main', accepted);
             } else if (description != null) {
+              affected.addAll(suppressed);
+              progress?.recordDeletions(0, affected.length, 0);
               addChanged(t, accepted);
             }
             copied += written + accepted;
@@ -11810,6 +11850,7 @@ class LocalDb {
           counts[t] = 0;
         }
       }
+      await replay(initial: false);
       failed = false;
     } finally {
       await bulk.cleanup(
