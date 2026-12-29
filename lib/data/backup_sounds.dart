@@ -260,20 +260,77 @@ final class _SoundRestore {
     if (_manifest) receipt._filesOmitted ??= false;
   }
 
-  Future<String?> resolve(String key, Object? raw) async {
+  Future<Map<String, Object?>> _metadata(String name) async {
+    final rows = await src.rawQuery(
+      "SELECT CASE WHEN typeof(version)='integer' THEN version END AS version, "
+      "CASE WHEN typeof(bytes) IN ('integer','null') THEN bytes ELSE -1 END AS bytes, "
+      "CASE WHEN typeof(state)='text' AND length(CAST(state AS BLOB))<=11 THEN state END AS state, "
+      "CASE WHEN typeof(digest)='text' AND length(CAST(digest AS BLOB))=64 THEN digest END AS digest, "
+      'digest IS NULL AS absent '
+      'FROM backup_sounds WHERE name COLLATE BINARY=? LIMIT 2',
+      [name],
+    );
+    if (rows.length != 1) throw const FormatException();
+    return rows.single;
+  }
+
+  // Bind the exception to the unchanged local choice and this exact incoming
+  // sound. Store no filenames or preference values in the completion marker.
+  String _token(String key, String name, String local, String digest) {
+    final data = jsonEncode([receipt.snapshotMs, key, name, local, digest]);
+    return sha256.convert(utf8.encode(data)).toString();
+  }
+
+  Future<Map<String, Object?>?> retryMetadata(
+    String key,
+    Object? raw,
+    Object? local,
+  ) async {
+    final marker = receipt.previousSettingsMarker;
+    if (marker == null ||
+        !marker.startsWith('1:') ||
+        local is! String ||
+        !_manifest ||
+        !_chunks ||
+        receipt._filesOmitted == true ||
+        _duplicates.contains(key)) {
+      return null;
+    }
+    final name = files._name(key, raw);
+    if (name == null) return null;
+    try {
+      final row = await _metadata(name);
+      final digest = row['digest'];
+      if (row['state'] != 'included' ||
+          digest is! String ||
+          !marker.split(':').contains(_token(key, name, local, digest))) {
+        return null;
+      }
+      return row;
+    } on FormatException {
+      return null;
+    } on DatabaseException {
+      return null;
+    }
+  }
+
+  Future<String?> resolve(
+    String key,
+    Object? raw,
+    Object? local,
+    Map<String, Object?>? retry,
+  ) async {
     if (receipt._sounds.containsKey(key)) return null;
     final field = files._fields[key]!;
     final name = files._name(key, raw);
     _SoundResult result = (status: SoundStatus.corrupt, name: null);
     if (name != null && !_duplicates.contains(key)) {
       try {
-        result = await _read(name);
+        result = await _read(key, name, local, retry);
       } on FormatException {
         // A bad file must not abort the other settings.
       } on DatabaseException {
         // Incompatible backup-only columns are corrupt, never an opt-out.
-      } on FileSystemException {
-        result = (status: SoundStatus.unavailable, name: null);
       }
     }
     receipt._sounds[key] = result.status;
@@ -285,7 +342,12 @@ final class _SoundRestore {
     return result.name == null ? null : field.encode(result.name!);
   }
 
-  Future<_SoundResult> _read(String name) async {
+  Future<_SoundResult> _read(
+    String key,
+    String name,
+    Object? local,
+    Map<String, Object?>? retry,
+  ) async {
     if (receipt._filesOmitted == true) {
       return (status: SoundStatus.omitted, name: null);
     }
@@ -296,17 +358,7 @@ final class _SoundRestore {
       );
     }
     if (!_manifest || !_chunks) throw const FormatException();
-    final rows = await src.rawQuery(
-      "SELECT CASE WHEN typeof(version)='integer' THEN version END AS version, "
-      "CASE WHEN typeof(bytes) IN ('integer','null') THEN bytes ELSE -1 END AS bytes, "
-      "CASE WHEN typeof(state)='text' AND length(CAST(state AS BLOB))<=11 THEN state END AS state, "
-      "CASE WHEN typeof(digest)='text' AND length(CAST(digest AS BLOB))=64 THEN digest END AS digest, "
-      'digest IS NULL AS absent '
-      'FROM backup_sounds WHERE name COLLATE BINARY=? LIMIT 2',
-      [name],
-    );
-    if (rows.length != 1) throw const FormatException();
-    final row = rows.single;
+    final row = retry ?? await _metadata(name);
     final size = row['bytes'];
     if (row['version'] is! int ||
         row['version'] != 1 ||
@@ -336,9 +388,16 @@ final class _SoundRestore {
         count != (size + _chunkSize - 1) ~/ _chunkSize) {
       throw const FormatException();
     }
-    return (
-      status: SoundStatus.included,
-      name: await files._publish(src, name, size, digest),
-    );
+    try {
+      return (
+        status: SoundStatus.included,
+        name: await files._publish(src, name, size, digest),
+      );
+    } on FileSystemException {
+      if (local is String) {
+        receipt._retrySounds.add(_token(key, name, local, digest));
+      }
+      return (status: SoundStatus.unavailable, name: null);
+    }
   }
 }

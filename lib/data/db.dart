@@ -11009,6 +11009,17 @@ class LocalDb {
     }
     // Local so recovery works for a caller that passes no progress.
     final prog = progress ?? RestoreProgress();
+    if (hasSettings && sounds != null && !fresh) {
+      prog.previousSettingsMarker = await getCursor(_kSettingsImported);
+    }
+
+    // Even when a sound cannot be published, the other settings are complete.
+    // Use the same local marker after a committed page and a complete merge.
+    Future<void> completeSettings() async {
+      if (hasSettings) await setCursor(_kSettingsImported, prog.settingsMarker);
+      await deleteCursor(_kSettingsPending);
+    }
+
     final tables = _backupTables;
     Future<bool> acceptSelection(String key, Object? value) =>
         _ldbAcceptSelection(db, tables, prog, key, value);
@@ -11066,8 +11077,7 @@ class LocalDb {
           prog.settings = restored;
           // Bookkeeping failure must not be reported as a settings failure.
           try {
-            if (hasSettings) await setCursor(_kSettingsImported, '1');
-            await deleteCursor(_kSettingsPending);
+            await completeSettings();
           } catch (_) {}
         } catch (e) {
           // The merge error below is the one rethrown; this one rides along.
@@ -11110,8 +11120,7 @@ class LocalDb {
     prog.settings = summary;
     // Persist only after settings restore succeeds, including a settings-only
     // backup without an onboarding choice. A later restore keeps local edits.
-    if (hasSettings) await setCursor(_kSettingsImported, '1');
-    await deleteCursor(_kSettingsPending);
+    await completeSettings();
     if (cursorErr != null) throw cursorErr;
     return summary;
   }

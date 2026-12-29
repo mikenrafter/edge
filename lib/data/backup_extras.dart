@@ -110,6 +110,13 @@ class RestoreProgress {
   int unreadableRows = 0;
   final _sounds = <String, SoundStatus>{};
   final _missing = <String>[];
+
+  // A non-null marker still establishes the install. Only a failed publication
+  // may add an exception for a selection that already exists on this phone.
+  String? previousSettingsMarker;
+  final _retrySounds = <String>[];
+  String get settingsMarker => ['1', ..._retrySounds].join(':');
+
   bool? _filesOmitted;
   bool markersComplete = false;
   int? _latestDeleteMs;
@@ -349,8 +356,14 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
         // A non-text key means an incompatible settings table. Preserve
         // the failure so a retry still gets the fresh-install verdict.
         final key = row['key'] as String;
-        if (!_backedUp(key) || (!freshInstall && prefs.containsKey(key))) {
-          continue;
+        if (!_backedUp(key)) continue;
+        final file = sounds?._fields.containsKey(key) ?? false;
+        final local = file ? prefs.get(key) : null;
+        Map<String, Object?>? retry;
+        if (!freshInstall && prefs.containsKey(key)) {
+          if (!file) continue;
+          retry = await files!.retryMetadata(key, row['value'], local);
+          if (retry == null) continue;
         }
         // What was sent to ONE phone's health store is not portable: carried
         // over, it keeps these weighings from ever reaching this phone's.
@@ -362,7 +375,6 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
           refused.add(key);
           continue;
         }
-        final file = sounds?._fields.containsKey(key) ?? false;
         final want = file ? 'string' : expectedPrefType(key);
         if (want != null && row['type'] != want) {
           refused.add(key);
@@ -377,7 +389,7 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
             continue;
           }
           if (file) {
-            final selection = await files!.resolve(key, row['value']);
+            final selection = await files!.resolve(key, row['value'], local, retry);
             if (selection == null) continue;
             // A name alone cannot prove identity across two phones.
             if (receipt._sounds[key] != SoundStatus.included &&
