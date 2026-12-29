@@ -10184,9 +10184,18 @@ class LocalDb {
 
   // ── VERSIONED DERIVED STORE I/O (day_result; main isolate only) ─────────────
 
-  /// Commit one version and its indexed scalars. A finalized collision
-  /// returns [Refused] before any mutation. A missing hook, SQL error or
-  /// throwing hook propagates and rolls back the transaction.
+  /// Commit a day and its indexed scalars. A new version gets a sibling
+  /// row. For a finalized key, the writer returns [Refused] unless [reason]
+  /// permits one of the following same-version writes.
+  ///
+  /// * [DayResultWrite.userRederive] for a forced run or user edit.
+  /// * [DayResultWrite.baselineRescan] for baseline or quiet-level rescoring.
+  /// * [DayResultWrite.importSnapshotReplace] for a replaceable snapshot.
+  ///   Measured rows survive unless a raw export extends its own snapshot.
+  /// * [DayResultWrite.valueIdenticalReencode] for a verified lossless
+  ///   payload rewrite that preserves the original timestamp and trends.
+  ///
+  /// A missing hook, SQL error or throwing hook rolls back and propagates.
   static Future<DayResultWriteResult> putDayResult({
     DayResultWrite reason = DayResultWrite.ordinary,
     required String dayId,
