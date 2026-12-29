@@ -8,6 +8,7 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/recent_slice.dart';
 import 'package:openstrap_edge/data/restore_classification.dart';
 import 'package:openstrap_edge/store/core/tables.dart';
+import 'package:sqflite_common/sqflite_logger.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'backup/backup_support.dart';
@@ -34,8 +35,9 @@ void main() {
 
   test('fresh_tables_have_one_creator', () async {
     final db = await LocalDb.instance;
+    // The original restore inventory blob survives rebases of its parent.
     final old = Process.runSync('git', [
-      'show', 'ef89f0d4c78ffc1306750c0b24c7630986c4c522:lib/data/restore_classification.dart',
+      'cat-file', 'blob', '97bb3984dafe1ada8f23935ac08e63aa86c41966',
     ]);
     expect(old.exitCode, 0);
     final legacy = RegExp("'(\\w+)': RestoreClass[.]")
@@ -88,6 +90,27 @@ void main() {
   });
 
   test('private_tables_stay_out_of_coach_and_reports', () async {
+    final routes = <String>[];
+    final previous = databaseFactory;
+    // ignore: experimental_member_use
+    databaseFactory = SqfliteDatabaseFactoryLogger(
+      previous,
+      options: SqfliteLoggerOptions(
+        type: SqfliteDatabaseFactoryLoggerType.invoke,
+        log: (event) {
+          if (event is! SqfliteLoggerInvokeEvent) return;
+          final args = event.arguments;
+          if (args is! Map || args['sql'] is! String) return;
+          final sql = args['sql'] as String;
+          if (sql.startsWith('VACUUM INTO')) routes.add('vacuum');
+          if (sql.startsWith('ATTACH DATABASE')) routes.add('attach');
+        },
+      ),
+    );
+    addTearDown(() async {
+      await LocalDb.close();
+      databaseFactory = previous;
+    });
     final db = await LocalDb.instance;
     await db.insert('dev_log', {'at_ms': 173, 'stage': 83, 'outcome': 7});
     final refused = jsonDecode(await CoachDb.runCoachSql('SELECT * FROM dev_log'));
@@ -113,7 +136,10 @@ void main() {
     for (final attach in [true, false]) {
       LocalDb.debugForceAttachExport = attach;
       for (final preferences in [true, false]) {
+        routes.clear();
         await empty(await LocalDb.exportCopy(includePrefs: preferences));
+        expect(routes, [attach ? 'attach' : 'vacuum'],
+            reason: 'includePrefs=$preferences, forceAttach=$attach');
       }
     }
     expect((await db.query('dev_log')).single['stage'], 83);

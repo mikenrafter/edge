@@ -139,7 +139,11 @@ void main() {
           method(day),
           if (!selected) method('2026-09-22'),
         ]);
-        if (selected) return;
+        if (selected) {
+          expect(await copy.rawQuery(
+              "SELECT 1 FROM sqlite_master WHERE lower(name) = 'dev_log'"), isEmpty);
+          return;
+        }
         expect(await copy.query('substrate_archive'), hasLength(strip ? 0 : 1));
         final keys = (await copy.query('sync_cursor')).map((r) => r['name']);
         expect(keys, contains('bookmark'));
@@ -164,7 +168,9 @@ void main() {
         strip: true,
       );
     }
+    await db.insert('dev_log', {'at_ms': lo * 1000, 'stage': 83});
     await verify(await LocalDb.exportDaysDb({day}), selected: true);
+    expect((await db.query('dev_log')).single['stage'], 83);
     expect(await db.query('decoded_onehz'), hasLength(4));
     for (final key in alarms) {
       expect(await LocalDb.getCursor(key), '42');

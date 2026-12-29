@@ -58,22 +58,33 @@ void main() {
         contains('includePrefs: false'));
   });
 
-  test('a full support report contains no backup settings or key signals', () async {
+  test('packaged full and recent reports omit settings and private diagnostics', () async {
     await env.wipe();
     await setPrefs({'theme_choice': 'dark', 'coach_api_key_present': true});
     final personal = await LocalDb.exportCopy();
     expect((await exportedPrefs(personal))!['theme_choice'], ('string', 'dark'));
     final app = AppState.forTesting();
     addTearDown(app.dispose);
-    final report = await collectReport(app, const ReportDraft(
-      category: ReportCategory.sync, title: 'Sync', description: 'Details',
-      fullDatabase: true,
-    ));
-    final zip = ZipDecoder().decodeBytes(await report.zip.readAsBytes());
-    final payload = zip.files.singleWhere((f) => f.name == 'database.db.gz');
-    final db = File('${env.root.path}/support.db');
-    await db.writeAsBytes(gzip.decode(payload.content as List<int>));
-    expect((await tablesOf(db.path)).where((t) => t.startsWith('backup_')), isEmpty);
+    final live = await LocalDb.instance;
+    await live.insert('dev_log', {
+      'at_ms': DateTime.now().millisecondsSinceEpoch, 'stage': 83,
+    });
+    for (final full in [true, false]) {
+      final report = await collectReport(app, ReportDraft(
+        category: ReportCategory.sync, title: 'Sync', description: 'Details',
+        fullDatabase: full, includeDatabase: !full,
+      ));
+      final zip = ZipDecoder().decodeBytes(await report.zip.readAsBytes());
+      final name = full ? 'database.db.gz' : 'database_14d.db.gz';
+      final payload = zip.files.singleWhere((f) => f.name == name);
+      final db = File('${env.root.path}/support-$full.sqlite');
+      await db.writeAsBytes(gzip.decode(payload.content as List<int>));
+      final tables = await tablesOf(db.path);
+      expect(tables, contains('day_result'), reason: name);
+      expect(tables.where((t) => t.startsWith('backup_')), isEmpty, reason: name);
+      expect(tables, isNot(contains('dev_log')), reason: name);
+      expect((await live.query('dev_log')).single['stage'], 83);
+    }
   });
 
   test('database report preparation holds one storage operation throughout',
