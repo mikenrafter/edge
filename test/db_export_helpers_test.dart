@@ -90,7 +90,15 @@ void main() {
         'rr_ms': 800 + i,
       });
     }
+    Map<String, Object> method(String date) => {
+      'date': date,
+      'key': 'rhr',
+      'method': 'overnight',
+      'family': 'gen4',
+      'class': 'measured',
+    };
     for (final d in [day, '2026-09-22']) {
+      await db.insert('metric_method', method(d));
       await db.insert('day_result', {
         'day_id': d,
         'algo_version': 100,
@@ -126,6 +134,10 @@ void main() {
         );
         expect((await copy.query('day_result', orderBy: 'day_id')).map((r) => r['payload_json']), [
           for (final d in [day, if (!selected) '2026-09-22']) '{"date":"$d"}',
+        ]);
+        expect(await copy.query('metric_method', orderBy: 'date'), [
+          method(day),
+          if (!selected) method('2026-09-22'),
         ]);
         if (selected) return;
         expect(await copy.query('substrate_archive'), hasLength(strip ? 0 : 1));

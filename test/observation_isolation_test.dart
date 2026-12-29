@@ -12,7 +12,7 @@
 //
 // Three layers, each reusing a mechanism this repo already has:
 //
-//  1. STRUCTURAL — the table name may only be reached from `lib/data/db.dart`.
+//  1. STRUCTURAL — only db.dart and its backup parts may name the table.
 //     Uses the same source scan the other structural tests are built on. This
 //     is the layer that catches the realistic violation: phase 4 adds a reader
 //     for the UI, and six months later someone joins it into a series.
@@ -58,7 +58,12 @@ class _FakePathProvider extends PathProviderPlatform {
 /// A reader that feeds `metric_series`, `day_result`, a `baselines` row, a
 /// rolling window, or any argument to an analytics function is the thing this
 /// whole file exists to stop.
-const _allowedToNameTheTable = {'lib/data/db.dart'};
+const _allowedToNameTheTable = {
+  'lib/data/db.dart',
+  // These parts of db.dart only copy or restore observation rows.
+  'lib/data/db_export.dart',
+  'lib/data/db_restore_open.dart',
+};
 
 /// How a Dart file actually reaches a SQLite table: as a quoted table name
 /// handed to sqflite, or named in SQL text. Case-insensitive on the keyword,
@@ -144,7 +149,7 @@ void main() {
   SharedPreferences.setMockInitialValues({});
 
   // ── LAYER 1 — structural ────────────────────────────────────────────────────
-  test('only lib/data/db.dart may reach the observation table', () {
+  test('only db.dart and its backup parts may reach the observation table', () {
     final offenders = <String>[];
     for (final e in Directory('lib').listSync(recursive: true)) {
       if (e is! File || !e.path.endsWith('.dart')) continue;

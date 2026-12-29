@@ -203,7 +203,7 @@ List<String> _ldbRestoreTables() => const [
   'metric_series_version',
   'metric_method',
   // Every day's step windows. Append-only with an AUTOINCREMENT id, so the
-  // merge drops the id and skips windows already here (see below).
+  // LocalDb._mergeFromDbFileBody drops the id and skips existing windows.
   'live_coverage',
   'notifications',
   'baselines',
@@ -215,7 +215,7 @@ List<String> _ldbRestoreTables() => const [
   // The devices this phone knows about — so a SECONDARY device's identity
   // survives a backup/restore round trip rather than leaving its rows in
   // `decoded_onehz` pointing at a `device_id` nothing can name. The PRIMARY
-  // row is deliberately skipped on the way in; see the guard below.
+  // row is skipped by LocalDb._mergeFromDbFileBody.
   'device',
   'device_coverage',
   'signal_priority',

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/backup_extras.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/transfer_types.dart';
+// ignore: implementation_imports
+import 'package:sqflite_common/src/factory.dart' show SqfliteDatabaseFactory;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'backup/backup_support.dart';
@@ -92,6 +94,24 @@ const _edited = """=> const {
 'sessions': (['id'], null),
 'strength_set': (['session_id'], null),
 };""";
+
+// The failed inspection never reaches the merge's debugBeforeSourceReads hook.
+class _InspectionFactory implements SqfliteDatabaseFactory {
+  _InspectionFactory(this.delegate);
+
+  final DatabaseFactory delegate;
+  final opened = <Database>[];
+
+  @override
+  Future<Database> openDatabase(String path, {OpenDatabaseOptions? options}) async {
+    final db = await delegate.openDatabase(path, options: options);
+    if (options?.readOnly == true && options?.singleInstance == false) opened.add(db);
+    return db;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late BackupEnv env;
@@ -208,6 +228,9 @@ void main() {
         expect(await LocalDb.getCursor('bookmark'), '42');
         expect(await LocalDb.getCursor('baseline_sig'), 'local');
         expect(await LocalDb.getCursor('health_export_through'), isNull);
+        if (mode == 'cleared') {
+          expect(await live.query('alarm_schedule'), isEmpty);
+        }
         final alarms = await live.query(
           'alarms',
           columns: ['id', 'hour', 'minute', 'weekdays_mask'],
@@ -293,10 +316,22 @@ void main() {
     final broken = await zipped(await source('broken'));
     final path = await zipped(await source('valid'));
     final progress = RestoreProgress();
-    await expectLater(
-      LocalDb.importFromDbFile(broken, progress: progress),
-      throwsA(isA<DatabaseException>()),
-    );
+    final inspection = _InspectionFactory(databaseFactory);
+    databaseFactoryOrNull = inspection;
+    try {
+      await expectLater(
+        LocalDb.importFromDbFile(broken, progress: progress),
+        throwsA(isA<DatabaseException>()),
+      );
+      final probe = inspection.opened.single;
+      expect(probe.isOpen, isFalse, reason: 'the failed inspection must close its source');
+      expect(await File(probe.path).parent.exists(), isFalse);
+    } finally {
+      databaseFactoryOrNull = inspection.delegate;
+      for (final db in inspection.opened) {
+        if (db.isOpen) await db.close();
+      }
+    }
     expect(progress.committed, isFalse);
     expect(progress.keysWritten, isEmpty);
     final entered = Completer<Database>(), release = Completer<void>();
