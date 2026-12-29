@@ -13,13 +13,14 @@ Future<Set<String>> _tableNames(DatabaseExecutor db) async => {
 
 /// Run in the read-only snapshot before WAL configuration or a restore note,
 /// then again inside the upgrade transaction before changing any identities.
-Future<List<String>?> _mainTables(
+Future<({List<String> tables, StoreState? refusal})> _mainTables(
   DatabaseExecutor db,
   Set<String> names,
   int stored,
   MainNumbers numbers,
 ) async {
-  if (stored > numbers.foldedSchema) return null;
+  const unknown = (tables: <String>[], refusal: StoreUnknown());
+  if (stored > numbers.foldedSchema) return unknown;
   final tables = <String>[];
   var highest = 0;
   for (final table in kMainAlgorithmTables) {
@@ -28,13 +29,19 @@ Future<List<String>?> _mainTables(
     if (!columns.any((row) => row['name'] == 'algo_version')) {
       // A day without its version is unreadable. Older auxiliary tables
       // without versioned outputs have nothing to remap.
-      if (table == 'day_result') return null;
+      if (table == 'day_result') return unknown;
       continue;
     }
     final versions = await db.rawQuery('SELECT DISTINCT algo_version FROM $table');
     for (final row in versions) {
       final value = row['algo_version'];
-      if (!knownMainAlgorithm(table, value, numbers)) return null;
+      if (!knownMainAlgorithm(table, value, numbers)) {
+        if (table == 'day_result' && stored > 0 &&
+            value is int && value > numbers.foldedAlgo) {
+          return const (tables: <String>[], refusal: StoreUnknown(newerDayAlgorithm: true));
+        }
+        return unknown;
+      }
       if (value is int && value > highest) highest = value;
     }
     tables.add(table);
@@ -46,7 +53,7 @@ Future<List<String>?> _mainTables(
     pilotTables: false,
     numbers: numbers,
   );
-  return refusal == null ? tables : null;
+  return (tables: tables, refusal: refusal);
 }
 
 Future<StoreState?> judgeDatabase(DatabaseExecutor db) async {
@@ -55,8 +62,7 @@ Future<StoreState?> judgeDatabase(DatabaseExecutor db) async {
   final stored =
       (await db.rawQuery('PRAGMA user_version')).single.values.single as int;
   if (!names.contains('build_line')) {
-    final tables = await _mainTables(db, names, stored, kMainNumbers);
-    return tables == null ? const StoreUnknown() : null;
+    return (await _mainTables(db, names, stored, kMainNumbers)).refusal;
   }
   final rows = await db.rawQuery('SELECT * FROM build_line');
   if (rows.length != 1) return const StoreUnknown();
@@ -105,8 +111,8 @@ class SchemaUpgrade {
         schemaStepsToRun(stored: stored, fromMain: false, steps: steps), [], numbers,
       );
     }
-    final tables = await _mainTables(db, names, stored, numbers);
-    if (tables == null) throw const StoreRefused(StoreUnknown());
+    final (:tables, :refusal) = await _mainTables(db, names, stored, numbers);
+    if (refusal != null) throw StoreRefused(refusal);
     return SchemaUpgrade._(
       schemaStepsToRun(stored: stored, fromMain: true, steps: steps), tables, numbers,
     );

@@ -20657,6 +20657,26 @@
       }
     }
   },
+  "importBackupNeedsUpdate": "This backup needs a newer version of the app.",
+  "@importBackupNeedsUpdate": {
+    "description": "The backup uses a newer app or day calculation."
+  },
+  "importBackupFromPilot": "Your data has not been moved yet.",
+  "@importBackupFromPilot": {
+    "description": "The selected backup came from the pilot app."
+  },
+  "importBackupUnsupported": "This version cannot read this file.",
+  "@importBackupUnsupported": {
+    "description": "The app could not identify a supported backup format."
+  },
+  "importRestoreInProgress": "A restore is already in progress.",
+  "@importRestoreInProgress": {
+    "description": "Another restore is using the local database."
+  },
+  "importRetryAfterRestore": "Try again when the restore finishes.",
+  "@importRetryAfterRestore": {
+    "description": "Advice when a restore is already running."
+  },
   "importStepRestoring": "Restoring {name} ({i} of {n}). A large backup takes a few minutes",
   "@importStepRestoring": {
     "description": "Data > Import.",

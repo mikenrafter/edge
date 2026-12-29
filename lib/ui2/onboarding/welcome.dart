@@ -28,6 +28,7 @@ import '../../import/lab_csv_import.dart';
 import '../../import/whoop_import.dart' show WhoopPartialImportException;
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
+import '../../store/core/store_state.dart';
 import '../../sync/reset_gate.dart';
 import '../ui2.dart';
 
@@ -98,6 +99,7 @@ class ImportOutcome {
 
   /// Part of a mixed selection could not be read while the rest imported.
   final String? readError;
+  final String? readErrorFix;
 
   /// Rows added from our own food, breathing and cycle sheets.
   final int entriesAdded;
@@ -137,6 +139,7 @@ class ImportOutcome {
     this.error,
     this.rollupError,
     this.readError,
+    this.readErrorFix,
     this.entriesAdded = 0,
     this.entriesAlreadyHere = 0,
     this.entriesDiffering = 0,
@@ -499,6 +502,23 @@ Future<ImportOutcome> _runImport(
     fileErrors.add('${nameOf(p)}: $why');
     files.add(ImportFileResult(nameOf(p), '$why', problem: true));
   }
+  String? readErrorFix;
+  void refuseBackup(String p, StoreRefused error) {
+    final strings = l ?? lookupAppLocalizations(const Locale('en'));
+    switch (error.state) {
+      case StoreNewerThanApp() || StoreUnknown(newerDayAlgorithm: true):
+        readErrorFix = strings.actionUpdateApp;
+        fail(p, strings.importBackupNeedsUpdate);
+      case StoreFromPilot():
+        fail(p, strings.importBackupFromPilot);
+      case StoreRestoring():
+        readErrorFix ??= strings.importRetryAfterRestore;
+        fail(p, strings.importRestoreInProgress);
+      case StoreUnknown() || StoreOpen():
+        fail(p, strings.importBackupUnsupported);
+    }
+  }
+
   void say(String step) => onProgress?.call(step);
   var entriesAdded = 0, entriesHere = 0, entriesDiffering = 0, rowsRestored = 0;
   // A zip the export screen wrote is its CSVs, each routed as if picked on
@@ -641,6 +661,9 @@ Future<ImportOutcome> _runImport(
         notReset();
         got = await app.importEdgeBackup(p, resetGeneration: resetGen);
         days += got;
+      } on StoreRefused catch (e) {
+        refuseBackup(p, e);
+        continue;
       } catch (e) {
         fail(p, e);
         continue;
@@ -796,6 +819,8 @@ Future<ImportOutcome> _runImport(
                     ].join(' · '),
               problem: refused > 0));
         }
+      } on StoreRefused catch (e) {
+        refuseBackup(p, e);
       } on FormatException {
         rejected.add(_notUtf8(p, l));
         files.add(ImportFileResult(nameOf(p), _notUtf8(p, l), problem: true));
@@ -1010,6 +1035,7 @@ Future<ImportOutcome> _runImport(
     // A file that would not decrypt is reported the same way a file that would
     // not parse is: named, alongside whatever else did land.
     readError: errors.isEmpty ? null : errors.join('\n'),
+    readErrorFix: readErrorFix,
     entriesAdded: entriesAdded,
     entriesAlreadyHere: entriesHere,
     entriesDiffering: entriesDiffering,
@@ -1364,7 +1390,7 @@ class ImportReport extends StatelessWidget {
                     'The file was read but there was nothing in it this app could '
                         'use, or every day in it was one this band had already '
                         'measured.'),
-        fix: l?.actionTryAnotherFile ?? 'Try another file',
+        fix: o.readErrorFix ?? l?.actionTryAnotherFile ?? 'Try another file',
         icon: LucideIcons.fileWarning,
       );
       // A re-import of days this phone already finalized lands nothing — and
@@ -1509,6 +1535,7 @@ class ImportReport extends StatelessWidget {
               'One of those files could not be read',
           l?.welcomeRestImported('${o.readError}') ??
               'The rest imported. ${o.readError}',
+          fix: o.readErrorFix ?? '',
           icon: LucideIcons.fileWarning,
         ),
       ],

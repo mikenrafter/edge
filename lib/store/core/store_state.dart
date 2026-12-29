@@ -23,7 +23,10 @@ final class StoreFromPilot extends StoreState {
 }
 
 final class StoreUnknown extends StoreState {
-  const StoreUnknown();
+  const StoreUnknown({this.newerDayAlgorithm = false});
+
+  /// Only a recognized main schema can identify a newer day calculation.
+  final bool newerDayAlgorithm;
 }
 
 final class StoreRefused implements Exception {
