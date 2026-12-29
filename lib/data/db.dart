@@ -81,6 +81,7 @@ import 'substrate_archive.dart';
 
 part 'db_export.dart';
 part 'db_restore_open.dart';
+part 'db_restore_merge.dart';
 part 'db_day_reads.dart';
 part 'db_day_results.dart';
 part 'db_input_revisions.dart';
@@ -11232,71 +11233,9 @@ class LocalDb {
     return summary;
   }
 
-  /// `raw_archive` out of a backup, whichever layout wrote it: the frame
-  /// store of this build, the hex-keyed table of an older one, or both (a
-  /// file saved mid-move). Every row is rebuilt through [rawArchiveRow], so a
-  /// frame already here, or in the backup twice, lands once. Paged on rowid,
-  /// like every other table the merge reads. Returns rows offered.
-  static Future<int> _mergeRawArchive(Database src, Database db, {
-    required Future<void> Function(Transaction) beforePageCommit,
-    required void Function() onPageCommitted,
-    void Function(int added)? onRowsAdded,
-  }) async {
-    var copied = 0;
-    Future<void> pageFrom(String table, String hexSql) async {
-      if (await _objectType(src, table) != 'table') return;
-      // Pre-v51 files have no device_id: every row is the primary band's.
-      final hasDevice = (await src.rawQuery('PRAGMA table_info($table)'))
-          .any((c) => c['name'] == 'device_id');
-      final deviceSql =
-          hasDevice ? 'device_id' : "'$kPrimaryDeviceId' AS device_id";
-      var after = _kBeforeEveryRowid;
-      while (true) {
-        final page = await src.rawQuery(
-          'SELECT rowid AS _r, $deviceSql, $hexSql AS hex, counter, '
-          'packet_type, rec_ts, captured_at, reason FROM $table '
-          'WHERE rowid > ? ORDER BY rowid LIMIT 500',
-          [after],
-        );
-        if (page.isEmpty) return;
-        after = (page.last['_r'] as num).toInt();
-        var added = 0;
-        await db.scopedTransaction((txn) async {
-          await beforePageCommit(txn);
-          final batch = txn.batch();
-          for (final r in page) {
-            final hex = r['hex'];
-            if (hex is! String) continue;
-            batch.insert(
-              rawArchiveTable,
-              rawArchiveRow(
-                deviceId: r['device_id'] as String? ?? kPrimaryDeviceId,
-                hex: hex,
-                counter: (r['counter'] as num?)?.toInt(),
-                packetType: (r['packet_type'] as num?)?.toInt() ?? 0,
-                recTs: (r['rec_ts'] as num?)?.toInt(),
-                capturedAt: (r['captured_at'] as num?)?.toInt() ?? 0,
-                reason: r['reason'] as String? ?? 'unknown',
-              ),
-              conflictAlgorithm: ConflictAlgorithm.ignore,
-            );
-            copied++;
-          }
-          // An ignored insert (a frame already here) returns no row id.
-          added = (await batch.commit())
-              .where((id) => id is int && id > 0)
-              .length;
-        });
-        onPageCommitted();
-        onRowsAdded?.call(added);
-      }
-    }
-
-    await pageFrom('raw_archive', 'hex'); // a table only in older files
-    await pageFrom(rawArchiveTable, _rawArchiveHexSql);
-    await pageFrom(_rawArchiveLegacy, 'hex');
-    return copied;
-  }
+  // Only this library's approved backup entry points may name this table.
+  // The row and attached paths share its expression-index identity decision.
+  static bool _usesObservationIdentity(String table) => table == 'observation';
 
   @visibleForTesting
   static List<String> get restoreTablesForTest => _ldbRestoreTables();
@@ -11349,111 +11288,6 @@ class LocalDb {
   /// same backup twice changes nothing the second time, and the report must
   /// say so instead of "N entries added".
   static const String kRestoreChangedRowsKey = '_rows_changed';
-
-  /// SQLite values compared the way the column holds them: 1 and 1.0 are the
-  /// same number, a blob by its bytes.
-  static bool _sameStoredValue(Object? a, Object? b) {
-    if (a is num && b is num) return a == b;
-    if (a is List<int> && b is List<int>) {
-      if (a.length != b.length) return false;
-      for (var i = 0; i < a.length; i++) {
-        if (a[i] != b[i]) return false;
-      }
-      return true;
-    }
-    return a == b;
-  }
-
-  static String _storedKeyPart(Object? v) => v is num
-      ? 'n${v.toDouble()}'
-      : v is List<int>
-          ? 'b${base64.encode(v)}'
-          : 's$v';
-
-  /// How many of [rows] writing into [table] changes: a row whose primary key
-  /// is new, or (when [ignore] is false for it) whose key is here holding a
-  /// different value in a column the row carries. A REPLACE of an identical
-  /// row and an INSERT OR IGNORE of a key already here change nothing.
-  /// [before] are rows of [table] this restore removed ahead of the write (a
-  /// set it replaces wholesale), read as if still there. A table with no
-  /// declared primary key counts every row: each insert adds one.
-  static Future<int> _countChangingRows(
-    DatabaseExecutor x,
-    String table,
-    List<String> pk,
-    List<Map<String, Object?>> rows,
-    bool Function(Map<String, Object?> row) ignore, {
-    Map<String, Map<String, Object?>> before = const {},
-  }) async {
-    // `observation` declares no key; its identity is the UNIQUE expression
-    // index (device_id, ts_ms, source_kind, COALESCE(vendor_key, key)).
-    final byIdentity = pk.isEmpty && table == 'observation';
-    if (pk.isEmpty && !byIdentity) return rows.length;
-    const obsIdentity = ['device_id', 'ts_ms', 'source_kind'];
-    final width = byIdentity ? 4 : pk.length;
-    Object? idPart(Map<String, Object?> r, int i) => byIdentity
-        ? (i < 3 ? r[obsIdentity[i]] : r['vendor_key'] ?? r['key'])
-        : r[pk[i]];
-    final idSql = byIdentity
-        ? const [
-            '"device_id"',
-            '"ts_ms"',
-            '"source_kind"',
-            'COALESCE("vendor_key", "key")',
-          ]
-        : [for (final c in pk) '"${c.replaceAll('"', '""')}"'];
-    String keyOf(Map<String, Object?> r) => [
-          for (var i = 0; i < width; i++) _storedKeyPart(idPart(r, i)),
-        ].join('\u0000');
-    var changed = 0;
-    const chunk = 100;
-    for (var i = 0; i < rows.length; i += chunk) {
-      final part =
-          rows.sublist(i, i + chunk > rows.length ? rows.length : i + chunk);
-      final keyed = [
-        for (final r in part)
-          if (List.generate(width, (i) => i).every((i) => idPart(r, i) != null))
-            r,
-      ];
-      changed += part.length - keyed.length;
-      final here = <String, Map<String, Object?>>{};
-      if (keyed.isNotEmpty) {
-        final clause = '(${idSql.map((c) => '$c = ?').join(' AND ')})';
-        for (final r in await x.rawQuery(
-          'SELECT * FROM "${table.replaceAll('"', '""')}" WHERE '
-          '${List.filled(keyed.length, clause).join(' OR ')}',
-          [
-            for (final r in keyed)
-              for (var i = 0; i < width; i++) idPart(r, i),
-          ],
-        )) {
-          here[keyOf(r)] = r;
-        }
-      }
-      for (final r in keyed) {
-        final k = keyOf(r);
-        final old = here[k] ?? before[k];
-        if (old == null) {
-          changed++;
-        } else if (!ignore(r) &&
-            r.entries.any((e) => !_sameStoredValue(e.value, old[e.key]))) {
-          changed++;
-        }
-      }
-    }
-    return changed;
-  }
-
-  static Future<List<String>> _primaryKeyColumns(
-      DatabaseExecutor x, String table) async {
-    final info = await x.rawQuery(
-        'PRAGMA main.table_info("${table.replaceAll('"', '""')}")');
-    final pk = [
-      for (final c in info)
-        if (((c['pk'] as num?) ?? 0) > 0) c,
-    ]..sort((a, b) => (a['pk'] as num).compareTo(b['pk'] as num));
-    return [for (final c in pk) c['name'] as String];
-  }
 
   /// Merge every table the restore list names from the database file at [path] into
   /// this one.
@@ -11554,7 +11388,7 @@ class LocalDb {
       'decoded_onehz',
       'decoded_rr',
       'samples',
-      // Not raw_archive: it has its own merge (_mergeRawArchive), which keeps
+      // Not raw_archive: it has its own merge (_ldbMergeRawArchive), which keeps
       // the row already on this device instead of replacing it.
       'events',
       'band_events',
@@ -11587,7 +11421,7 @@ class LocalDb {
       counts[kRestoreChangedRowsKey] = (counts[kRestoreChangedRowsKey] ?? 0) + n;
     }
     // Rows a wholesale replace removed ahead of re-writing them (a hyrox
-    // race's segments), keyed as [_countChangingRows] keys them, so writing
+    // race's segments), keyed as [_ldbCountChangingRows] keys them, so writing
     // the same segments back does not count as a change.
     final removedBeforeWrite = <String, Map<String, Map<String, Object?>>>{};
     // DISTINCT DAYS ACTUALLY WRITTEN — the number the caller reports as
@@ -11748,395 +11582,25 @@ class LocalDb {
     }
     var archiveSkipped = 0;
     int? archiveEdgeSec;
-    // `imp` is the file being restored, ATTACHed to this connection for the
-    // bulk INSERT ... SELECT copies. It is attached ONLY while one of those
-    // runs (see [mergeBulkTable]), never while `src` reads the same file: a
-    // transaction on this connection also locks every attached database, and
-    // with the backup in rollback-journal mode a BEGIN EXCLUSIVE here (a
-    // derive's `updateBaseline`, a `bumpUsageCounter`) locks `src` out of it.
-    // On a phone that failed `src`'s reads with SQLITE_BUSY mid-restore.
-    // `bulkAvailable` says the file can be attached at all.
     var bulkAvailable = false;
-    var impAttached = false;
     var failed = true;
-    Future<void> attachImp() async {
-      await db.execute('ATTACH DATABASE ? AS imp', [path]);
-      impAttached = true;
-    }
-
-    Future<void> detachImp() async {
-      if (!impAttached) return;
-      await debugBeforeDetach?.call();
-      await db.execute('DETACH DATABASE imp');
-      impAttached = false;
-    }
-
-    // Attempt every cleanup operation. Preserve the original restore error,
-    // but surface a cleanup failure when the copy otherwise succeeded.
-    Future<void> cleanupRestore({
-      List<String> tempTables = const [],
-      bool closeSource = false,
-      required bool preserveError,
-    }) async {
-      Object? firstError;
-      StackTrace? firstStack;
-      Future<void> attempt(Future<void> Function() action) async {
-        try {
-          await action();
-        } catch (error, stack) {
-          firstError ??= error;
-          firstStack ??= stack;
-        }
-      }
-
-      for (final name in tempTables) {
-        await attempt(() => db.execute('DROP TABLE IF EXISTS temp.$name'));
-      }
-      if (closeSource) {
-        if (impAttached) {
-          await attempt(() => db.execute('DETACH DATABASE imp'));
-        }
-        await attempt(src.close);
-      }
-      final error = firstError;
-      if (!preserveError && error != null) {
-        Error.throwWithStackTrace(error, firstStack!);
-      }
-    }
-
-    String quoteSql(String name) => '"${name.replaceAll('"', '""')}"';
-    String sourceColumn(String name) => 's.${quoteSql(name)}';
-    String numericSql(String value) =>
-        "typeof($value) IN ('integer', 'real')";
-
-    Future<bool> mergeBulkTableAttached(String t) async {
-      final exists = await db.rawQuery(
-        "SELECT 1 FROM imp.sqlite_master WHERE type = 'table' AND name = ?",
-        [t],
-      );
-      if (exists.isEmpty) return true;
-
-      if (t == 'day_result') importedDays = <String>{};
-      final destInfo = await db.rawQuery('PRAGMA main.table_info(${quoteSql(t)})');
-      if (destInfo.isEmpty) return false;
-      final sourceInfo = await db.rawQuery('PRAGMA imp.table_info(${quoteSql(t)})');
-      final destColumns = [
-        for (final column in destInfo) column['name'] as String,
-      ];
-      final sourceColumns = {
-        for (final column in sourceInfo) column['name'] as String,
-      };
-      final maxRowid = Sqflite.firstIntValue(
-        await db.rawQuery('SELECT MAX(rowid) FROM imp.${quoteSql(t)}'),
-      );
-      if (maxRowid == null) {
-        counts[t] = 0;
-        return true;
-      }
-
-      if (!sourceColumns.any(destColumns.contains)) return false;
-
-      const deviceKeyed = {'samples', 'decoded_onehz', 'decoded_rr'};
-      final isDeviceKeyed = deviceKeyed.contains(t);
-      final sourceTsMs = sourceColumns.contains('ts_ms')
-          ? sourceColumn('ts_ms')
-          : 'NULL';
-      final sourceDeviceId = sourceColumns.contains('device_id')
-          ? sourceColumn('device_id')
-          : 'NULL';
-      final sourceRecTs = sourceColumns.contains('rec_ts')
-          ? sourceColumn('rec_ts')
-          : 'NULL';
-      final sourceRrTsMs = sourceColumns.contains('rr_ts_ms')
-          ? sourceColumn('rr_ts_ms')
-          : 'NULL';
-      final recoveredRecTs = t == 'decoded_rr'
-          ? 'CASE WHEN $sourceRecTs IS NULL THEN '
-              'CASE WHEN ${numericSql(sourceRrTsMs)} '
-              'THEN CAST($sourceRrTsMs AS INTEGER) / 1000 ELSE NULL END '
-              'ELSE $sourceRecTs END'
-          : sourceRecTs;
-      final keyTime = t == 'samples'
-          ? (sourceColumns.contains('ts') ? sourceColumn('ts') : 'NULL')
-          : t == 'decoded_rr'
-              ? recoveredRecTs
-              : sourceRecTs;
-      final derivedTsMs =
-          'CASE WHEN $sourceTsMs IS NULL THEN CAST($keyTime AS INTEGER) * 1000 '
-          'ELSE $sourceTsMs END';
-      final derivedDeviceId =
-          'CASE WHEN $sourceTsMs IS NULL THEN COALESCE($sourceDeviceId, '
-          "'$kPrimaryDeviceId') ELSE $sourceDeviceId END";
-
-      final expressions = <String, String>{};
-      for (final column in destColumns) {
-        if (sourceColumns.contains(column)) {
-          expressions[column] = sourceColumn(column);
-        }
-      }
-      // Remap the source expression once. Identity checks, change counts
-      // and the insert must all see the same version, even on replay.
-      if (mapsVersion(t) && expressions.containsKey('algo_version')) {
-        final version = expressions['algo_version']!;
-        final cases = mapping.entries.map((e) => 'WHEN ${e.key} THEN ${e.value}').join(' ');
-        expressions['algo_version'] = 'CASE $version $cases ELSE $version END';
-      }
-      if (t == 'decoded_onehz') {
-        if (destColumns.contains('on_wrist')) expressions['on_wrist'] = 'NULL';
-        if (destColumns.contains('hr_valid')) expressions['hr_valid'] = 'NULL';
-        if (destColumns.contains('skin_temp_c') &&
-            sourceColumns.contains('skin_temp_c')) {
-          final skinTemp = sourceColumn('skin_temp_c');
-          expressions['skin_temp_c'] =
-              'CASE WHEN ${numericSql(skinTemp)} AND $skinTemp <= -49.995 '
-              'THEN NULL ELSE $skinTemp END';
-        }
-      }
-      if (t == 'decoded_rr' && destColumns.contains('rec_ts')) {
-        expressions['rec_ts'] = recoveredRecTs;
-      }
-      if (isDeviceKeyed && destColumns.contains('device_id')) {
-        expressions['device_id'] = derivedDeviceId;
-      }
-      if (isDeviceKeyed && destColumns.contains('ts_ms')) {
-        expressions['ts_ms'] = derivedTsMs;
-      }
-      final columns = [
-        for (final column in destColumns)
-          if (expressions.containsKey(column)) column,
-      ];
-      if (columns.isEmpty) return false;
-
-      final filters = <String>[];
-      if (t == 'decoded_rr') {
-        // The oracle drops a beat with no rec_ts and no usable rr_ts_ms even
-        // when ts_ms is present; letting it through fails NOT NULL for the
-        // whole chunk.
-        filters.add('NOT ($sourceRecTs IS NULL AND NOT (${numericSql(sourceRrTsMs)}))');
-      }
-      if (isDeviceKeyed) {
-        filters.add('NOT ($sourceTsMs IS NULL AND NOT (${numericSql(keyTime)}))');
-      }
-      if (t == 'day_result') {
-        // The oracle compares interpolated strings, before destination
-        // affinity can coerce a foreign TEXT version such as '0100' to 100.
-        final newer = !tolerant && expressions.containsKey('computed_at')
-            ? ' OR p.computed_at > ${sourceColumn('computed_at')}'
-            : '';
-        filters.add('NOT EXISTS (SELECT 1 FROM temp._restore_protected_day_results p '
-            'WHERE p.day_id = CAST(${sourceColumn('day_id')} AS TEXT) AND '
-            'p.algo_version = CAST(${expressions['algo_version']} AS TEXT) '
-            'AND (p.finalized = 1$newer))');
-      }
-      if (t == 'metric_series' ||
-          t == 'metric_series_version' ||
-          t == 'metric_method') {
-        filters.add('NOT EXISTS (SELECT 1 FROM temp._restore_kept_days p '
-            'WHERE CAST(p.day_id AS TEXT) = CAST(${sourceColumn('date')} AS TEXT))');
-      }
-      final unbounded = filters.isEmpty ? '1' : filters.join(' AND ');
-      final where = ['s.rowid > ?', 's.rowid <= ?', ...filters].join(' AND ');
-      final selectSql = 'SELECT ${[
-        for (final column in columns)
-          '${expressions[column]} AS ${quoteSql(column)}',
-      ].join(', ')} FROM imp.${quoteSql(t)} s WHERE $where';
-      // Rowid order: when derived keys collide, the later source row wins, as
-      // on the per-row path.
-      final insertSql = 'INSERT OR REPLACE INTO main.${quoteSql(t)} '
-          '(${columns.map(quoteSql).join(', ')}) $selectSql ORDER BY s.rowid';
-      // Source rows whose write changes something: a key that is new here,
-      // or one held with a different value in a column the copy writes.
-      // changes() after the REPLACE counts an identical row too, so a second
-      // restore of the same file would report every row as added.
-      final pk = [
-        for (final c in destInfo.where((c) => ((c['pk'] as num?) ?? 0) > 0)
-            .toList()
-          ..sort((a, b) => (a['pk'] as num).compareTo(b['pk'] as num)))
-          c['name'] as String,
-      ];
-      // `observation` declares no key: what a REPLACE collides on is its
-      // UNIQUE expression index, so that is the identity a row is matched by.
-      final byIdentity = pk.isEmpty &&
-          t == 'observation' &&
-          const ['device_id', 'ts_ms', 'source_kind', 'vendor_key', 'key']
-              .every(expressions.containsKey);
-      final changedSql = (pk.isEmpty && !byIdentity) ||
-              !pk.every(expressions.containsKey)
-          ? null
-          : 'SELECT COUNT(*) FROM imp.${quoteSql(t)} s WHERE $where AND '
-              'NOT EXISTS (SELECT 1 FROM main.${quoteSql(t)} m WHERE ${[
-              if (byIdentity) ...[
-                'm.device_id = ${expressions['device_id']}',
-                'm.ts_ms = ${expressions['ts_ms']}',
-                'm.source_kind = ${expressions['source_kind']}',
-                'COALESCE(m.vendor_key, m.key) = '
-                    'COALESCE(${expressions['vendor_key']}, ${expressions['key']})',
-              ] else
-                for (final c in pk) 'm.${quoteSql(c)} = ${expressions[c]}',
-              for (final c in columns)
-                if (!pk.contains(c)) 'm.${quoteSql(c)} IS ${expressions[c]}',
-            ].join(' AND ')})';
-
-      // Small enough that a band-sync commit (which must land before the ACK)
-      // never waits long behind one, and a salvage loses little to one
-      // unreadable chunk.
-      const chunkRows = 25000;
-      var failed = true;
-      var copied = 0;
-      try {
-        // Chunk ends by row count, not fixed rowid ranges: a legacy
-        // `rec_ts INTEGER PRIMARY KEY` table has rowids near 1.8e9, which
-        // fixed 25k ranges walked as ~70k mostly empty transactions.
-        final ends = <int>[];
-        for (var lo = _kBeforeEveryRowid;;) {
-          final hi = Sqflite.firstIntValue(await db.rawQuery(
-            'SELECT MAX(r) FROM (SELECT rowid AS r FROM imp.${quoteSql(t)} '
-            'WHERE rowid > ? ORDER BY rowid LIMIT $chunkRows)',
-            [lo],
-          ));
-          if (hi == null) break;
-          ends.add(hi);
-          lo = hi;
-        }
-        if (t == 'decoded_rr') {
-          // The highest beat per second over the WHOLE source, not one chunk:
-          // REPLACE renumbers rowids, so one second's beats can straddle
-          // chunks out of order, and a per-chunk max would clear beats an
-          // earlier chunk just restored.
-          // Unlike the oracle's per-2k-page sweep, this also retains an earlier
-          // high beat when a later oracle page carries only lower indices.
-          await db.execute('DROP TABLE IF EXISTS temp._restore_rr_src_max');
-          await db.execute('''CREATE TEMP TABLE _restore_rr_src_max
-            (d TEXT, k INTEGER, m INTEGER, PRIMARY KEY (d, k))''');
-          // Paged like the copy below, so a band-sync commit can land between
-          // pages instead of waiting out a scan of the whole source.
-          for (var i = 0; i < ends.length; i++) {
-            // REPLACE with a LEFT JOIN rather than an UPSERT: Android 8-10
-            // ship a system SQLite older than ON CONFLICT DO UPDATE.
-            // GROUP BY ordinals, not d/k: a source column of the same name
-            // would win over the alias.
-            await db.execute('''INSERT OR REPLACE INTO temp._restore_rr_src_max
-                (d, k, m)
-              SELECT c.d, c.k, MAX(c.m, COALESCE(x.m, c.m))
-              FROM (SELECT $derivedDeviceId AS d, $derivedTsMs AS k,
-                      MAX(CAST(${sourceColumn('beat_index')} AS INTEGER)) AS m
-                    FROM imp.${quoteSql(t)} s
-                    WHERE s.rowid > ? AND s.rowid <= ? AND $unbounded
-                      AND ${numericSql(sourceColumn('beat_index'))}
-                    GROUP BY 1, 2) c
-              LEFT JOIN temp._restore_rr_src_max x ON x.d = c.d AND x.k = c.k''',
-                [i == 0 ? _kBeforeEveryRowid : ends[i - 1], ends[i]]);
-          }
-        }
-        var lower = _kBeforeEveryRowid;
-        for (final upper in ends) {
-          final first = lower == _kBeforeEveryRowid;
-          var pageChanged = 0;
-          await db.scopedTransaction((txn) async {
-            await beforePageCommit(txn);
-            if (t == 'day_result' && first) {
-              // Inside the first chunk's transaction, so a day the engine
-              // finalizes while the restore runs is still protected.
-              await txn.execute(
-                  'DROP TABLE IF EXISTS temp._restore_protected_day_results');
-              await txn.execute(
-                  'CREATE TEMP TABLE _restore_protected_day_results AS '
-                  'SELECT CAST(day_id AS TEXT) AS day_id, '
-                  'CAST(algo_version AS TEXT) AS algo_version, finalized, computed_at '
-                  'FROM main.day_result WHERE finalized = 1 OR skipped = 0');
-              await txn.execute('CREATE INDEX temp._restore_day_key '
-                  'ON _restore_protected_day_results(day_id, algo_version)');
-            }
-            if (t == 'day_result') {
-              final days = await txn.rawQuery(
-                'SELECT DISTINCT ${sourceColumn('day_id')} AS day_id '
-                'FROM imp.${quoteSql(t)} s WHERE $where',
-                [lower, upper],
-              );
-              importedDays?.addAll(
-                days.map((row) => '${row['day_id']}'),
-              );
-            }
-            final changing = changedSql == null
-                ? null
-                : Sqflite.firstIntValue(
-                    await txn.rawQuery(changedSql, [lower, upper]));
-            await txn.execute(insertSql, [lower, upper]);
-            final wrote = Sqflite.firstIntValue(
-                  await txn.rawQuery('SELECT changes()'),
-                ) ??
-                0;
-            copied += wrote;
-            pageChanged = changing ?? wrote;
-            if (t == 'decoded_rr') {
-              // Materialised and driven from the chunk's seconds, so the
-              // delete walks decoded_rr's (device_id, ts_ms, beat_index) key
-              // once per carried second. A correlated EXISTS over the CTE
-              // scanned every local beat against every carried second.
-              await txn.execute('DROP TABLE IF EXISTS temp._restore_rr_carried');
-              await txn.execute('''CREATE TEMP TABLE _restore_rr_carried AS
-                SELECT DISTINCT x.d AS d, x.k AS k, x.m AS m
-                FROM (SELECT $derivedDeviceId AS d, $derivedTsMs AS k
-                      FROM imp.${quoteSql(t)} s WHERE $where
-                        AND ${numericSql(sourceColumn('beat_index'))}) c
-                JOIN temp._restore_rr_src_max x ON x.d = c.d AND x.k = c.k''',
-                  [lower, upper]);
-              await txn.execute('''DELETE FROM main.decoded_rr WHERE rowid IN (
-                SELECT r.rowid FROM temp._restore_rr_carried c
-                JOIN main.decoded_rr r
-                  ON r.device_id = c.d AND r.ts_ms = c.k AND r.beat_index > c.m)''');
-              // A stale local beat removed here is a change to what is stored,
-              // even when every beat the backup carries matches.
-              pageChanged += Sqflite.firstIntValue(
-                    await txn.rawQuery('SELECT changes()'),
-                  ) ??
-                  0;
-              await txn.execute('DROP TABLE temp._restore_rr_carried');
-            }
-          });
-          onPageCommitted();
-          addChanged(t, pageChanged);
-          lower = upper;
-        }
-        failed = false;
-      } finally {
-        await cleanupRestore(
-          tempTables: [
-            if (t == 'day_result') '_restore_protected_day_results',
-            if (t == 'decoded_rr') ...[
-              '_restore_rr_carried', '_restore_rr_src_max',
-            ],
-          ],
-          preserveError: failed,
-        );
-      }
-      counts[t] = copied;
-      return true;
-    }
-
-    Future<bool> mergeBulkTable(String t) async {
-      if (!bulkAvailable || !bulkTables.contains(t)) return false;
-      await attachImp();
-      try {
-        return await mergeBulkTableAttached(t);
-      } finally {
-        // Never let a failed detach replace the table's result: after a good
-        // copy its pages are committed and its count stands; after a failed
-        // copy the copy's own error is the one worth reporting. `imp` stays
-        // flagged attached, and the next table retries the detach before it
-        // reads anything (see the loop), so no `src` read runs attached.
-        try {
-          await detachImp();
-        } catch (e) {
-          debugPrint('restore: detach after $t failed: $e');
-        }
-      }
-    }
+    final bulk = _ldbRestoreAttachment(db, src, path,
+      tolerant: tolerant,
+      mapping: mapping,
+      mapsVersion: mapsVersion,
+      counts: counts,
+      beginDays: () => importedDays = <String>{},
+      addChanged: addChanged,
+      beforePageCommit: beforePageCommit,
+      onPageCommitted: onPageCommitted,
+      beforeDetach: () => debugBeforeDetach?.call(),
+      insert: (txn, insertSql, lower, upper) => txn.execute(insertSql, [lower, upper]),
+    );
 
     try {
       if (!debugRowByRowMerge) {
         try {
-          await attachImp();
+          await bulk.attach();
           bulkAvailable = true;
         } on DatabaseException {
           // A damaged-file salvage can still try the per-row reader. A public
@@ -12161,7 +11625,7 @@ class LocalDb {
         }
       });
       // The attach above only proved the file attaches; `src` reads next.
-      await detachImp();
+      await bulk.detach();
       await debugBeforeSourceReads?.call(src);
       if ((only ?? tables).contains(SubstrateArchive.table)) {
         try {
@@ -12195,8 +11659,8 @@ class LocalDb {
         }
         if (t == 'raw_archive') {
           try {
-            await detachImp(); // a detach a bulk table left failed
-            counts[t] = await _mergeRawArchive(src, db,
+            await bulk.detach(); // a detach a bulk table left failed
+            counts[t] = await _ldbMergeRawArchive(src, db,
                 beforePageCommit: beforePageCommit,
                 onPageCommitted: onPageCommitted,
                 onRowsAdded: (n) => addChanged(t, n));
@@ -12210,7 +11674,7 @@ class LocalDb {
           // A bulk table whose detach failed left `imp` attached: retry it
           // first, so a still-stuck attach fails THIS table's turn instead of
           // its `src` reads running exposed to the lock.
-          await detachImp();
+          await bulk.detach();
           if (t == 'metric_series' && !tolerant && importedDays != null) {
             staleSeries = await _ldbKeepLocalSeries(db, src, mapping);
             if (bulkAvailable && staleSeries.isNotEmpty) {
@@ -12221,61 +11685,13 @@ class LocalDb {
               await batch.commit(noResult: true);
             }
           }
-          if (await mergeBulkTable(t)) continue;
+          if (bulkAvailable && bulkTables.contains(t) && await bulk.merge(t)) continue;
           // The bulk copy can decline after it attached, and its own detach
           // may have failed: retry before the per-row reader touches `src`.
-          await detachImp();
-          // PAGED SOURCE READ — never `SELECT *` a whole table.
-          //
-          // This used to be a single `src.query(t)`. sqflite serialises an entire
-          // result set into Java objects on the platform side BEFORE any of it
-          // crosses the channel, so importing another device's `decoded_onehz`
-          // (86,400 rows per day of history) materialised the whole table on the
-          // 256 MB Dalvik heap at once — and then held it live for the duration
-          // of the insert loop below. That is the production
-          // `java.lang.OutOfMemoryError` seen on 0.9.19 from ImportScreen
-          // ("target footprint 268435456, growth limit 268435456"); the OOM
-          // surfaced on whichever thread happened to allocate next, which is why
-          // it was blamed on a BLE binder callback.
-          //
-          // Keyset pagination on `rowid` (none of these tables is WITHOUT ROWID),
-          // NOT LIMIT/OFFSET — OFFSET re-scans the skipped prefix on every page,
-          // which is quadratic over a full history.
-          // `_rowid` is aliased into the projection so the cursor can advance;
-          // it is filtered straight back out when the row is rebuilt below,
-          // because the `cols.contains(e.key)` guard only admits real
-          // destination columns and no table has a column by that name.
-          // A substrate_archive row is a whole compressed day, so it is paged
-          // small, and its blob is NEVER in the page: one oversized row is
-          // more than an Android cursor window holds. [restoreRows] reads each
-          // blob in chunks instead (see [SubstrateArchive.readBlob]).
-          final isArchive = t == SubstrateArchive.table;
-          final pageSize = isArchive ? 8 : 2000;
-          const rowidKey = '_rowid';
-          var lastRowid = _kBeforeEveryRowid;
-          final projection = isArchive
-              ? SubstrateArchive.metaColumns.join(', ')
-              : '*';
-          Future<List<Map<String, Object?>>> nextPage() => src.rawQuery(
-            'SELECT rowid AS $rowidKey, $projection FROM $t '
-            'WHERE rowid > ? ORDER BY rowid ASC LIMIT ?',
-            [lastRowid, pageSize],
-          );
-
-          List<Map<String, Object?>> firstPage;
-          try {
-            firstPage = await nextPage();
-          } on DatabaseException catch (e) {
-            // ONLY "this export doesn't carry that table" is skippable. A blanket
-            // catch here made every read failure — corruption, a truncated or
-            // malformed source file, an I/O error — look identical to an absent
-            // table: the table was skipped, `counts[t]` was never set, and the
-            // summed total then reported a PARTIAL import as a success. Silent
-            // partial success on someone's health history is the worst available
-            // outcome, so anything that is not a missing table now propagates.
-            if (e.isNoSuchTableError()) continue;
-            rethrow;
-          }
+          await bulk.detach();
+          final pages = await _ldbRestorePages(src, t);
+          if (pages == null) continue;
+          final firstPage = pages.first;
           if (t == 'day_result') importedDays = <String>{};
           if (firstPage.isEmpty) {
             counts[t] = 0;
@@ -12410,7 +11826,7 @@ class LocalDb {
           // local set is cleared once, on the first row, never per page.
           final replacedSets = <String>{};
           var copied = 0;
-          final pk = await _primaryKeyColumns(db, t);
+          final pk = await _ldbPrimaryKeyColumns(db, t);
           var page = firstPage;
           // ONE TRANSACTION PER PAGE, not per table. The whole-table transaction
           // this replaces could only ever commit if the entire table fit in
@@ -12441,11 +11857,23 @@ class LocalDb {
                 }
               }
             }
-            var pageChanged = 0;
-            await db.scopedTransaction((txn) async {
-              // Rotate atomically with the first committed page. A killed
-              // process must not leave old scratch valid after partial restore.
-              await beforePageCommit(txn);
+            // A device with its own finalized history keeps its own
+            // baselines (the frozen movement floor among them).
+            bool keepsLocal(Map<String, Object?> row) =>
+                t == 'baselines' &&
+                (row['key'] == 'sleep_user_profile'
+                    ? SleepProfilePolicy.foldedDays(
+                                row['payload_json'] as String?)
+                            .length <=
+                        localProfileNights
+                    : finalizedDays.isNotEmpty);
+            final written = await _ldbCommitRestorePage(db, t,
+              pk: pk,
+              keepsLocal: keepsLocal,
+              before: () => removedBeforeWrite[t] ?? const {},
+              beforePageCommit: beforePageCommit,
+              onPageCommitted: onPageCommitted,
+              addChanged: addChanged, prepare: (txn, queue) async {
               if (t == SubstrateArchive.table) {
                 final r = await SubstrateArchive.restoreRows(
                   txn,
@@ -12462,21 +11890,8 @@ class LocalDb {
                 );
                 copied += r.copied;
                 archiveSkipped += r.skipped;
-                return;
+                return null;
               }
-              // CHUNKED, for the same reason commitSyncBatch chunks: sqflite
-              // serialises a whole batch's args into ONE platform message, and
-              // the orphan guard below adds an op per decoded_onehz row on top.
-              const chunkOps = 4000;
-              var batch = txn.batch();
-              var ops = 0;
-              Future<void> flush() async {
-                if (ops == 0) return;
-                await batch.commit(noResult: true);
-                batch = txn.batch();
-                ops = 0;
-              }
-
               final rows = <Map<String, Object?>>[];
               for (final r in page) {
                 final row = <String, Object?>{
@@ -12572,8 +11987,8 @@ class LocalDb {
                     // patching it row by row would keep a field the backup's
                     // version had already removed.
                     if (t == 'journal_metric' && replacedSets.add(key)) {
-                      batch.delete(t, where: 'date = ?', whereArgs: [row['date']]);
-                      if (++ops >= chunkOps) await flush();
+                      await queue((batch) => batch.delete(t,
+                          where: 'date = ?', whereArgs: [row['date']]));
                     }
                   }
                 }
@@ -12648,9 +12063,8 @@ class LocalDb {
                     if (local.isEmpty) {
                       restoredWornOn = ['', '${w.toInt()}', '${ts.toInt()}'];
                     } else {
-                      batch.rawUpdate(_adoptWearingSql,
-                          [w.toInt(), ts.toInt(), kPrimaryDeviceId]);
-                      if (++ops >= chunkOps) await flush();
+                      await queue((batch) => batch.rawUpdate(_adoptWearingSql,
+                          [w.toInt(), ts.toInt(), kPrimaryDeviceId]));
                     }
                   }
                   continue;
@@ -12748,12 +12162,12 @@ class LocalDb {
                   // MUST run on the transaction (txn), not db — calling db.*
                   // inside db.transaction deadlocks.
                   // Kept aside first: the same segments written back are not
-                  // a change (see [_countChangingRows]).
-                  final segPk = await _primaryKeyColumns(txn, 'hyrox_segment');
+                  // a change (see [_ldbCountChangingRows]).
+                  final segPk = await _ldbPrimaryKeyColumns(txn, 'hyrox_segment');
                   final gone = removedBeforeWrite['hyrox_segment'] ??= {};
                   for (final r in await txn.query('hyrox_segment',
                       where: 'session_id = ?', whereArgs: ['${row['id']}'])) {
-                    gone[[for (final c in segPk) _storedKeyPart(r[c])]
+                    gone[[for (final c in segPk) _ldbStoredKeyPart(r[c])]
                         .join('\u0000')] = r;
                   }
                   await txn.delete(
@@ -12848,86 +12262,10 @@ class LocalDb {
                 }
                 rows.add(row);
               }
-              // REPLACE the beat set for a colliding second, don't patch it.
-              // decoded_rr is keyed by (device_id, ts_ms, beat_index), so a
-              // row-by-row replace-insert only overwrites the indices the
-              // foreign export actually reaches: importing [500] over a local [700, 710, 720]
-              // leaves beats 1 and 2 behind and hands that second a spliced
-              // foreign/local RR series — silently wrong RMSSD, out of a restore.
-              // [_queueDecodedOneHz] guards the identical hazard on the write
-              // path with a DELETE ahead of its inserts.
-              //
-              // Here the delete has to TRAIL the inserts and be bounded by the
-              // highest index this page carried, because a second's beats can
-              // straddle a page boundary: a leading `DELETE WHERE rec_ts = ?` on
-              // page 2 would wipe the beats page 1 just imported. Trailing +
-              // bounded is idempotent across the split — page 1 inserts 0,1 and
-              // clears >1; page 2 inserts 2,3 and clears >3 — and beat_index is
-              // dense by construction, so "everything past the last one" is
-              // exactly the stale local tail.
-              // v47: keyed on (device_id, ts_ms), the beat's real key — so the
-              // tail sweep can only ever clear the WRITING device's stale
-              // beats, never the other band's for the same second.
-              final highestBeat = <(Object?, Object?), int>{};
-              // A device with its own finalized history keeps its own
-              // baselines (the frozen movement floor among them).
-              bool keepsLocal(Map<String, Object?> row) =>
-                  t == 'baselines' &&
-                  (row['key'] == 'sleep_user_profile'
-                      ? SleepProfilePolicy.foldedDays(
-                                  row['payload_json'] as String?)
-                              .length <=
-                          localProfileNights
-                      : finalizedDays.isNotEmpty);
-              pageChanged = await _countChangingRows(
-                  txn, t, pk, rows, keepsLocal,
-                  before: removedBeforeWrite[t] ?? const {});
-              for (final row in rows) {
-                batch.insert(
-                  t,
-                  row,
-                  conflictAlgorithm: keepsLocal(row)
-                      ? ConflictAlgorithm.ignore
-                      : ConflictAlgorithm.replace,
-                );
-                copied++;
-                if (t == 'decoded_rr') {
-                  final idx = row['beat_index'];
-                  final key = (row['device_id'], row['ts_ms']);
-                  if (key.$2 != null && idx is num) {
-                    final n = idx.toInt();
-                    final prev = highestBeat[key];
-                    if (prev == null || n > prev) highestBeat[key] = n;
-                  }
-                }
-                if (++ops >= chunkOps) await flush();
-              }
-              for (final e in highestBeat.entries) {
-                // The sweep removes stale local beats: count them, they change
-                // what is stored even when the beats carried here are identical.
-                pageChanged += Sqflite.firstIntValue(await txn.rawQuery(
-                      'SELECT COUNT(*) FROM decoded_rr WHERE device_id = ? '
-                      'AND ts_ms = ? AND beat_index > ?',
-                      [e.key.$1, e.key.$2, e.value],
-                    )) ??
-                    0;
-                batch.delete(
-                  'decoded_rr',
-                  where: 'device_id = ? AND ts_ms = ? AND beat_index > ?',
-                  whereArgs: [e.key.$1, e.key.$2, e.value],
-                );
-                if (++ops >= chunkOps) await flush();
-              }
-              await flush();
+              return rows;
             });
-            onPageCommitted();
-            addChanged(t, pageChanged);
-            // Advance past the last row this page actually delivered. Read the
-            // cursor BEFORE dropping the page, and stop on a short page rather
-            // than issuing one more query to discover the end.
-            lastRowid = (page.last[rowidKey] as num).toInt();
-            if (page.length < pageSize) break;
-            page = await nextPage();
+            copied += written;
+            page = await pages.next(page);
           }
           counts[t] = copied;
         } catch (_) {
@@ -12941,7 +12279,7 @@ class LocalDb {
       }
       failed = false;
     } finally {
-      await cleanupRestore(
+      await bulk.cleanup(
         tempTables: bulkAvailable ? [
           '_restore_rr_carried', '_restore_rr_src_max',
           '_restore_protected_day_results', '_restore_kept_days',
@@ -15089,7 +14427,7 @@ class LocalDb {
         [row['started_at']]);
     if (here.isNotEmpty) {
       final h = here.single;
-      return row.entries.every((e) => _sameStoredValue(e.value, h[e.key]))
+      return row.entries.every((e) => _ldbSameStoredValue(e.value, h[e.key]))
           ? ImportRowFate.alreadyHere
           : ImportRowFate.differs;
     }
