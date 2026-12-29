@@ -86,6 +86,10 @@ jobs:
       # local-dev only — so CI tests exactly the pins a release would ship.
       - name: Install dependencies
         run: flutter pub get
+      - name: Install storage diagnostics
+        run: dart pub get --directory tool/storage_rules
+      - name: Check SQL ownership plugin with valid and invalid callers
+        run: dart test/guards/sql_ownership_probe.dart
       - name: Check module borders and import inventory
         run: dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
       - name: Check folded main numbers

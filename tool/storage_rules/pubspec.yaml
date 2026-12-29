@@ -1,0 +1,7 @@
+name: edge_storage_rules
+publish_to: none
+environment:
+  sdk: ^3.11.4
+dependencies:
+  analysis_server_plugin: 0.3.7
+  analyzer: 10.0.1

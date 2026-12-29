@@ -31,3 +31,7 @@ linter:
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options
+
+plugins:
+  edge_storage_rules:
+    path: tool/storage_rules
