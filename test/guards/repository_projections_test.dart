@@ -122,8 +122,10 @@ void main() {
         expect(_forbidden(root, (p) => files[p]!), {'$bridge -> $target'});
       }
     }
-    for (final name in _owners.keys) {
-      final path = '$_core$name.dart';
+    for (final path in [
+      for (final name in _owners.keys) '$_core$name.dart',
+      'lib/band/core/wearable_mask.dart',
+    ]) {
       expect(File(path).existsSync(), isTrue, reason: path);
       expect(
         _forbidden(path, (p) => File(p).readAsStringSync()),
@@ -156,7 +158,14 @@ void main() {
             )['edges']
             as Map;
     for (final (from, to) in [
-      for (final name in ['onehz_pipeline', 'staging_provenance', 'profile'])
+      for (final name in [
+        'onehz_pipeline',
+        'staging_provenance',
+        'profile',
+        'derivation_engine',
+        'hr_max',
+        'inputs/canonical',
+      ])
         (_repo, 'lib/compute/$name.dart'),
       ('lib/compute/profile.dart', 'lib/compute/hr_max.dart'),
       ('lib/compute/hr_max.dart', 'lib/compute/profile.dart'),
@@ -180,6 +189,7 @@ void main() {
           '$_core$name.dart',
       ]),
     );
+    expect(_imports(_repo), contains('lib/band/core/wearable_mask.dart'));
     expect(
       _names(_unit('lib/compute/hr_max.dart')),
       containsAll(['trainingZones', '_manualZones']),

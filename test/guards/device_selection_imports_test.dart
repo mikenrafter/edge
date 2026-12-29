@@ -74,13 +74,6 @@ Set<String> _violations(Map<String, String> files) {
     for (final d in unit.directives.whereType<NamespaceDirective>()) {
       for (final uri in [d.uri, ...d.configurations.map((c) => c.uri)]) {
         final target = resolveTarget(path, uri.stringValue!);
-        if (path == _repo &&
-            target == _canonical &&
-            d is ImportDirective &&
-            d.combinators.singleOrNull?.toSource() ==
-                'show withoutWearableEstimates') {
-          continue;
-        }
         if (d is ExportDirective ||
             forward.found ||
             path.startsWith('lib/ble/') ||
@@ -169,16 +162,7 @@ void main() {
     }
     final repo = parseString(content: sources[_repo]!).unit;
     expect(_compact(repo), contains('LocalDb.deviceFlagOn(n.deviceId)'));
-    expect(
-      repo.directives
-          .whereType<ImportDirective>()
-          .where((d) => resolveTarget(_repo, d.uri.stringValue!) == _canonical)
-          .single
-          .combinators
-          .single
-          .toSource(),
-      'show withoutWearableEstimates',
-    );
+    expect(edges[_repo], isNot(contains(_canonical)));
     expect(File('lib/data/device_selection.dart').existsSync(), isFalse);
   });
 
