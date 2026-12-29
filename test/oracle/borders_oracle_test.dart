@@ -201,6 +201,13 @@ List<_Case> _cases() {
   return cases;
 }
 
+// Keep the one seeded order. Each test gets the normal timeout even on a
+// worker where starting all 208 analyzer processes takes more than two minutes.
+List<List<_Case>> _partition(List<_Case> cases) => [
+  for (var start = 0; start < cases.length; start += 52)
+    cases.sublist(start, min(start + 52, cases.length)),
+];
+
 String _dartExecutable() {
   var dir = File(Platform.resolvedExecutable).parent;
   while (true) {
@@ -297,23 +304,33 @@ void main() {
   });
   tearDownAll(() async => _binaryDir.delete(recursive: true));
 
-  test('seeded independent module-border oracle', () async {
-    final cases = _cases();
-    final timer = Stopwatch()..start();
-    var checked = 0;
-    stdout.writeln('seed=$_seed generated cases=${cases.length}');
-    try {
-      for (final c in cases) {
-        await _check(c);
-        checked++;
+  final cases = _cases();
+  final groups = _partition(cases);
+  test('seeded oracle covers each generated case exactly once', () {
+    final ordered = groups.expand((group) => group).toList();
+    expect(cases, hasLength(208));
+    expect(ordered, orderedEquals(cases));
+    expect(ordered.map((c) => c.name).toSet(), hasLength(cases.length));
+    expect(groups, hasLength(4));
+    expect(groups, everyElement(hasLength(52)));
+  });
+
+  for (final (index, group) in groups.indexed) {
+    test('seeded independent module-border oracle group ${index + 1}', () async {
+      final timer = Stopwatch()..start();
+      var checked = 0;
+      try {
+        for (final c in group) {
+          await _check(c);
+          checked++;
+        }
+      } finally {
+        timer.stop();
+        stdout.writeln('seed=$_seed group=${index + 1} checked=$checked/${group.length} '
+            'elapsed_ms=${timer.elapsedMilliseconds}');
       }
-    } finally {
-      timer.stop();
-      stdout.writeln('seed=$_seed checked=$checked/${cases.length} '
-          'elapsed_ms=${timer.elapsedMilliseconds}');
-    }
-  // 198 cases took 2.473 s on a remote sandbox (~12.5 ms/case); allow ample headroom.
-  }, timeout: const Timeout(Duration(minutes: 2)));
+    }, timeout: const Timeout(Duration(minutes: 2)));
+  }
 
   // The single-instance BandBoard rule is not assigned to the border CLI;
   // only its field list is assigned to the import test in plan.md §1.
