@@ -32,20 +32,25 @@ void main() {
 
   const t0 = 1751000000;
   Future<List<Object?>> hr() async => [
-        for (final r in await (await LocalDb.instance)
-            .query('decoded_onehz', columns: ['hr'], orderBy: 'rec_ts'))
-          r['hr']
-      ];
+    for (final r in await (await LocalDb.instance).query(
+      'decoded_onehz',
+      columns: ['hr'],
+      orderBy: 'rec_ts',
+    ))
+      r['hr'],
+  ];
 
   Future<void> seed() async {
     for (var i = 0; i < 3; i++) {
-      await LocalDb.archiveRawRecord(ArchiveRecord(
-        counter: 900000 + i,
-        hex: v12(900000 + i, t0 + i, 60 + i),
-        packetType: 0x2F,
-        capturedAt: 1751000100000,
-        reason: 'undecodable_rec_v12',
-      ));
+      await LocalDb.archiveRawRecord(
+        ArchiveRecord(
+          counter: 900000 + i,
+          hex: v12(900000 + i, t0 + i, 60 + i),
+          packetType: 0x2F,
+          capturedAt: 1751000100000,
+          reason: 'undecodable_rec_v12',
+        ),
+      );
     }
     expect(await LocalDb.redriveArchiveOnce(), 3);
     expect(await LocalDb.redriveArchiveOnce(), 0); // one-shot is done

@@ -10691,7 +10691,9 @@ class LocalDb {
         whereArgs: [dayId],
       );
 
-  /// Clear every described kind and legacy table except the raw archive.
+  /// Explicit reset clears every described kind and legacy table. The archive
+  /// must go in the same transaction as its replay markers or the next heavy
+  /// derive can bring deleted measurements back.
   /// Only the app's inventory authorizes deletion. An unknown table in
   /// sqlite_master is not a declaration of ownership.
   ///

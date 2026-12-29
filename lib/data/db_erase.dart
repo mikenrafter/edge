@@ -444,7 +444,7 @@ Future<List<Map<String, Object?>>> _ldbWipeTables(Database db) {
   final names = {
     ...kRestoreClassification.keys,
     ...LocalDb._backupTables.entries.keys,
-  }..removeAll({'raw_archive', LocalDb.rawArchiveTable, LocalDb._rawArchiveLegacy});
+  };
   // At most one row per owned table, in a single schema snapshot. Refuse
   // before deletion if the inventory ever outgrows this working set.
   if (names.length > 400) throw StateError('Reset inventory exceeds one page');
