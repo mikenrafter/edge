@@ -157,17 +157,22 @@ void main() {
     }
   });
 
-    test('putDayResult encodes on the way in', () {
-    // The single write seam. All four callers (DerivationEngine x2,
-    // cloud_import, whoop_import) go through it, which is the only reason
-    // producers can keep building plain [{t,v}] lists in memory.
+  test('putDayResult encodes on the way in', () {
+    // The public entry owns the transaction. Its single write helper owns
+    // the conversion, so producers can still pass plain [{t,v}] lists.
     final code = stripCommentsAndStrings(
       File('lib/data/db.dart').readAsStringSync(),
     );
     final body = helperBody(code, 'putDayResult');
     expect(body, isNotNull);
+    expect(RegExp(r'\b_ldbPutDayResult\s*\(').allMatches(body!), hasLength(1));
+    final part = stripCommentsAndStrings(
+      File('lib/data/db_day_results.dart').readAsStringSync(),
+    );
+    final writer = helperBody(part, '_ldbPutDayResult');
+    expect(writer, isNotNull);
     expect(
-      body,
+      writer,
       contains('SeriesCodec.encodePayloadJson'),
       reason: 'putDayResult stopped encoding — new days would be written in '
           'the legacy shape and the saving would quietly stop',
