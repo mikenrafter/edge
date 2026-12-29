@@ -249,11 +249,9 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       for (final row in await src.query('backup_prefs')) {
-        final key = row['key'];
-        if (key is! String || key.isEmpty) {
-          receipt.unreadableRows++;
-          continue;
-        }
+        // A non-text key means an incompatible settings table. Preserve
+        // the failure so a retry still gets the fresh-install verdict.
+        final key = row['key'] as String;
         if (!_backedUp(key) || (!freshInstall && prefs.containsKey(key))) {
           continue;
         }
@@ -264,15 +262,15 @@ Future<ImportSummary> restoreBackupPrefs(String path, Map<String, int> counts, {
         // block every setting after it. Storage refusing a write is a real
         // failure and must not be reported as a successful restore.
         final want = expectedPrefType(key);
-        if ((want != null && row['type'] != want) ||
-            row['value'] is! String || row['type'] is! String) {
+        if (want != null && row['type'] != want) {
           refused.add(key);
           continue;
         }
         final bool ok;
         try {
           final declared = declaredSettings[key];
-          if (declared != null && declared.field.decode(row['value'] as String) == null) {
+          if (declared != null && (row['value'] is! String ||
+              declared.field.decode(row['value'] as String) == null)) {
             refused.add(key);
             continue;
           }

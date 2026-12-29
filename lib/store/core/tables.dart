@@ -58,8 +58,8 @@ final class FeatureStore {
   final List<StoredTable> tables;
 }
 
-// The marker travels with a copy so its numbers can be interpreted. It never
-// merges into the destination's own marker.
+// Own-line copies get a fresh marker so their numbers can be interpreted.
+// Its contents never merge into the destination's own marker.
 const buildLineTable = StoredTable(
   'build_line', StoredKind.record,
   create: 'CREATE TABLE IF NOT EXISTS build_line ('
@@ -101,14 +101,14 @@ const _localState = {
   'feature_claim', 'sleep_streak_point',
 };
 
-const backupOnlyTables = {'backup_prefs', 'backup_secrets', 'backup_snapshot'};
+const _backupOnlyTables = {'backup_prefs', 'backup_secrets', 'backup_snapshot'};
 
 Set<String> excludedFromCopy({
   required bool backup,
   Iterable<StoredTable>? descriptions,
 }) => {
   ..._localState,
-  ...backupOnlyTables,
+  ..._backupOnlyTables,
   for (final t in descriptions ?? storedTables)
     if (!t.kind.travels || (!backup && t.privateWords)) t.name,
 };

@@ -5449,18 +5449,21 @@ class LocalDb {
   static const String kDecodedPrunedBeforeCursor = 'decoded_pruned_before';
   // Only these exact names and prefixes are local. In particular the
   // decoded prune edge and the steps purge/retry group must stay together.
-  static const _localCursorNames = {
-    ..._kHealthStoreCursors, alarmSnapshot, alarmPendingMirror,
-    _kAlarmDeletedWeekdaysCursor, _kSettingsImported, _kSettingsPending,
-    _kVo2maxPaceGuardCursor,
+  static const _setupCursors = {
+    _kSettingsImported, _kSettingsPending, _kVo2maxPaceGuardCursor,
   };
-  static const _localCursorPrefixes = [_kAlarmDeletedPrefix, 'garmin_range_reconciled:'];
+  static const _cleanupPrefix = 'garmin_range_reconciled:';
+  static const _alarmCursors = {
+    alarmSnapshot, alarmPendingMirror, _kAlarmDeletedWeekdaysCursor,
+  };
 
-  // All literals come from this library. GLOB treats underscores literally,
+  // The literals are all local constants. GLOB treats underscores literally,
   // matching the case-sensitive prefix test used on incoming rows.
   static final localCursorSql = [
-    "name IN ('${_localCursorNames.join("', '")}')",
-    for (final prefix in _localCursorPrefixes) "name GLOB '$prefix*'",
+    for (final names in [_setupCursors, _alarmCursors, _kHealthStoreCursors])
+      "name IN ('${names.join("', '")}')",
+    for (final prefix in [_cleanupPrefix, _kAlarmDeletedPrefix])
+      "name GLOB '$prefix*'",
   ].join(' OR ');
 
   static const Set<String> _kHealthStoreCursors = {
@@ -11684,21 +11687,23 @@ class LocalDb {
                 }
                 if (t == 'sync_cursor') {
                   final name = '${row['name']}';
-                  if (dropHealthCursors) {
-                    if (_localCursorNames.contains(name) ||
-                        _localCursorPrefixes.any(name.startsWith)) continue;
-                  } else {
-                    // Recovery of the same installation keeps local health
-                    // and alarm state. Never import a completed settings pass.
-                    if (name == _kSettingsImported || name == _kSettingsPending ||
-                        name == _kVo2maxPaceGuardCursor ||
-                        name.startsWith('garmin_range_reconciled:')) continue;
-                    if (!tolerant && (name.startsWith(_kAlarmDeletedPrefix) ||
-                        name == _kAlarmDeletedWeekdaysCursor ||
-                        name == alarmSnapshot || name == alarmPendingMirror)) continue;
+                  // Same-install salvage keeps health and alarm state.
+                  // Setup and cleanup markers always belong to the target.
+                  if (_setupCursors.contains(name) || name.startsWith(_cleanupPrefix)) {
+                    continue;
+                  }
+                  if (!tolerant && (_alarmCursors.contains(name) ||
+                      name.startsWith(_kAlarmDeletedPrefix))) {
+                    continue;
+                  }
+                  if (dropHealthCursors && _kHealthStoreCursors.contains(name)) {
+                    continue;
                   }
                   if (name == kDecodedPrunedBeforeCursor &&
-                      (int.tryParse('${row['value']}') ?? -1) < 0) continue;
+                      (int.tryParse('${row['value']}') ?? -1) < 0) {
+                    unreadable++;
+                    continue;
+                  }
                   if (localCursors.containsKey(name)) {
                     if (name != kDecodedPrunedBeforeCursor) continue;
                     final mine = int.tryParse('${localCursors[name]}');
