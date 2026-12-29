@@ -20,8 +20,10 @@ dependencies:
   sqflite_common: 2.5.8
 ''');
     final config = File('analysis_options.yaml').readAsStringSync();
-    final plugin = RegExp(r'^plugins:\s*\n  edge_storage_rules:\s*\n    path: ([^\n]+)',
-        multiLine: true).firstMatch(config);
+    final plugin = RegExp(
+      r'^plugins:\s*\n  edge_storage_rules:\s*\n    path: ([^\n]+)',
+      multiLine: true,
+    ).firstMatch(config);
     if (plugin == null) throw StateError('SQL ownership plugin is not enabled');
     final path = Directory(plugin[1]!).absolute.path;
     write('analysis_options.yaml', '''
@@ -123,12 +125,16 @@ const sql = 'SELECT * FROM decoded_onehz';
       ];
       write(file.key, lines.join('\n'));
       for (var i = 0; i < lines.length; i++) {
-        if (lines[i].endsWith('// reject')) expected.add('${file.key}:${i + 1}');
+        if (lines[i].endsWith('// reject'))
+          expected.add('${file.key}:${i + 1}');
       }
     }
 
     Future<ProcessResult> run(List<String> args) => Process.run(
-        Platform.resolvedExecutable, args, workingDirectory: scratch.path);
+      Platform.resolvedExecutable,
+      args,
+      workingDirectory: scratch.path,
+    );
     final get = await run(['pub', 'get', '--offline']);
     if (get.exitCode != 0) throw StateError('${get.stdout}${get.stderr}');
     final result = await run(['analyze', '--format=machine']);
@@ -145,11 +151,16 @@ const sql = 'SELECT * FROM decoded_onehz';
       }
     }
     if (seen.difference(expected).isNotEmpty ||
-        expected.difference(seen).isNotEmpty || other.isNotEmpty) {
-      throw StateError('Missing ${expected.difference(seen)}, '
-          'unexpected ${seen.difference(expected)}\n${result.stdout}\n${result.stderr}');
+        expected.difference(seen).isNotEmpty ||
+        other.isNotEmpty) {
+      throw StateError(
+        'Missing ${expected.difference(seen)}, '
+        'unexpected ${seen.difference(expected)}\n${result.stdout}\n${result.stderr}',
+      );
     }
-    stdout.writeln('SQL ownership plugin caught exactly ${seen.length} violations.');
+    stdout.writeln(
+      'SQL ownership plugin caught exactly ${seen.length} violations.',
+    );
   } finally {
     await scratch.delete(recursive: true);
   }
