@@ -652,9 +652,9 @@ Future<
     next,
   })?
 >
-_ldbRestorePages(Database src, String t) async {
+_ldbRestorePages(Database src, String t, {int limit = 2000}) async {
   final isArchive = t == SubstrateArchive.table;
-  final pageSize = isArchive ? 8 : 2000;
+  final pageSize = isArchive ? 8 : limit;
   const rowidKey = '_rowid';
   var lastRowid = _kBeforeEveryRowid;
   final projection = isArchive ? SubstrateArchive.metaColumns.join(', ') : '*';
@@ -688,6 +688,57 @@ _ldbRestorePages(Database src, String t) async {
     if (e.isNoSuchTableError()) return null;
     rethrow;
   }
+}
+
+// A declared merge key need not be the primary key. Read it on the page's
+// transaction, including changes made by earlier rows of this same page.
+// Never REPLACE a different row that happens to share another unique index.
+Future<(int, int)> _ldbMergeDescribedPage(
+  Transaction txn,
+  StoredTable table,
+  List<Map<String, Object?>> page,
+  Set<String> columns,
+) async {
+  final where = table.mergeKey.map((key) => '"$key" = ?').join(' AND ');
+  final stamp = table.editStamp;
+  var changed = 0, unreadable = 0;
+  for (final raw in page) {
+    final row = <String, Object?>{
+      for (final key in columns)
+        if (raw.containsKey(key)) key: raw[key],
+    };
+    if (table.name == 'occurrence' && row['state'] != 'ended') continue;
+    final key = [for (final part in table.mergeKey) row[part]];
+    final edited = row[stamp];
+    if (key.any((v) => v is! int && (v is! String || v.isEmpty)) ||
+        (stamp != null && (edited is! int || edited < 0))) {
+      unreadable++;
+      continue;
+    }
+    final local = await txn.query(table.name, where: where, whereArgs: key,
+        columns: stamp == null ? table.mergeKey : [stamp], limit: 2);
+    if (local.isNotEmpty) {
+      if (stamp == null || local.length != 1) continue;
+      final current = local.single[stamp];
+      if (current is! int || current < 0 || current >= (edited as int)) continue;
+    }
+    try {
+      if (local.isEmpty) {
+        await txn.insert(table.name, row, conflictAlgorithm: ConflictAlgorithm.abort);
+        changed++;
+      } else {
+        changed += await txn.update(table.name, row,
+            where: where, whereArgs: key, conflictAlgorithm: ConflictAlgorithm.abort);
+      }
+    } on DatabaseException catch (error) {
+      // Only a rejected row can be skipped. I/O, locks and transaction
+      // failures must propagate so a partial import is reported as such.
+      final code = (error.getResultCode() ?? 0) & 0xff;
+      if (code != 19 && code != 20) rethrow;
+      unreadable++;
+    }
+  }
+  return (changed, unreadable);
 }
 
 // Row policy and page writes share one transaction and one batch. Policy

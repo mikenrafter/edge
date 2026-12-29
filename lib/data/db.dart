@@ -3,7 +3,7 @@ import 'open_schema.dart';
 import 'store_open.dart';
 import '../store/core/numbers.dart';
 import '../store/core/open_file.dart';
-import '../store/core/tables.dart' show BackupTables, FeatureStore,
+import '../store/core/tables.dart' show BackupTables, FeatureStore, StoredTable,
     kFeatureStores, buildLineTable;
 import 'main_upgrade.dart';
 import '../store/core/restore_copy.dart';
@@ -11014,6 +11014,7 @@ class LocalDb {
             await _importLegacyScheduleIntoAlarms(db, legacyBackupRows);
         if (converted > 0) {
           prog.committed = true;
+          prog.recordRestored('main', converted);
           counts['alarms'] = (counts['alarms'] ?? 0) + converted;
         }
       }
@@ -11236,7 +11237,8 @@ class LocalDb {
     // rows, and the pass that recomposes naps must run again over them.
     await deleteComputeFreshness(kNapReviewQueueKey);
     final src = await openDatabase(path, readOnly: true);
-    final tables = _ldbRestoreTables();
+    final descriptions = _backupTables;
+    final tables = [..._ldbRestoreTables(), ...descriptions.mergeNames];
     final mapping = {for (final pair in algorithms) pair.main: pair.ours};
     bool mapsVersion(String t) =>
         mapping.isNotEmpty && (t == 'day_result' || t == 'metric_series_version');
@@ -11274,6 +11276,7 @@ class LocalDb {
       // activity_review_meta is folded on every restore (its revision always
       // moves), so it is bookkeeping, not something the backup brought.
       if (t == SubstrateArchive.table || t == 'activity_review_meta') return;
+      progress?.recordRestored(descriptions.entries[t]?.feature ?? 'main', n);
       counts[kRestoreChangedRowsKey] = (counts[kRestoreChangedRowsKey] ?? 0) + n;
     }
     // Rows a wholesale replace removed ahead of re-writing them (a hyrox
@@ -11414,7 +11417,11 @@ class LocalDb {
           // The bulk copy can decline after it attached, and its own detach
           // may have failed: retry before the per-row reader touches `src`.
           await bulk.detach();
-          final pages = await _ldbRestorePages(src, t);
+          final description = descriptions.entries[t]?.table;
+          if (description != null && await _objectType(src, t) != 'table') continue;
+          final pages = description == null
+              ? await _ldbRestorePages(src, t)
+              : await _ldbRestorePages(src, t, limit: 400);
           if (pages == null) continue;
           final firstPage = pages.first;
           if (t == 'day_result') importedDays = <String>{};
@@ -11512,6 +11519,7 @@ class LocalDb {
           while (page.isNotEmpty) {
             final activityOwners = await _ldbRestoreOwners(
                 src, t, page, sourceHasActivityDecisions);
+            var accepted = 0, unreadable = 0;
             final written = await _ldbCommitRestorePage(db, t,
               pk: pk,
               keepsLocal: policy.keepsLocal,
@@ -11519,6 +11527,11 @@ class LocalDb {
               beforePageCommit: beforePageCommit,
               onPageCommitted: onPageCommitted,
               addChanged: addChanged, prepare: (txn, queue) async {
+              if (description != null) {
+                (accepted, unreadable) = await _ldbMergeDescribedPage(
+                    txn, description, page, cols);
+                return null;
+              }
               if (t == SubstrateArchive.table) {
                 final r = await SubstrateArchive.restoreRows(
                   txn,
@@ -11533,7 +11546,8 @@ class LocalDb {
                   tolerant: tolerant,
                   dataEdgeSec: archiveEdgeSec,
                 );
-                copied += r.copied;
+                accepted = r.copied;
+                unreadable = r.skipped;
                 archiveSkipped += r.skipped;
                 return null;
               }
@@ -11670,29 +11684,21 @@ class LocalDb {
                 }
                 if (t == 'sync_cursor') {
                   final name = '${row['name']}';
-                  // Only a successful restore on THIS install establishes it.
-                  if (name == _kSettingsImported || name == _kSettingsPending) continue;
-                  // Whether THIS phone's estimates were cleaned is local fact.
-                  if (name == _kVo2maxPaceGuardCursor) continue;
-                  // describes the backup's rows, not this install's.
-                  if (name.startsWith('garmin_range_reconciled:')) continue;
-                  // Local alarm deletion tombstones belong to this install on
-                  // external restore; same-install salvage keeps them.
-                  if (!tolerant &&
-                      (name.startsWith(_kAlarmDeletedPrefix) ||
-                          name == _kAlarmDeletedWeekdaysCursor ||
-                          name == alarmSnapshot ||
-                          name == alarmPendingMirror)) {
-                    continue;
+                  if (dropHealthCursors) {
+                    if (_localCursorNames.contains(name) ||
+                        _localCursorPrefixes.any(name.startsWith)) continue;
+                  } else {
+                    // Recovery of the same installation keeps local health
+                    // and alarm state. Never import a completed settings pass.
+                    if (name == _kSettingsImported || name == _kSettingsPending ||
+                        name == _kVo2maxPaceGuardCursor ||
+                        name.startsWith('garmin_range_reconciled:')) continue;
+                    if (!tolerant && (name.startsWith(_kAlarmDeletedPrefix) ||
+                        name == _kAlarmDeletedWeekdaysCursor ||
+                        name == alarmSnapshot || name == alarmPendingMirror)) continue;
                   }
-                  // What was written into ONE phone's health store is not
-                  // portable: carrying it makes exportAll skip every day up to
-                  // the old phone's cursor, so this phone never gets them.
-                  // Only on an external restore: a rebuild salvages this
-                  // phone's own cursors and must keep them.
-                  if (dropHealthCursors && _kHealthStoreCursors.contains(name)) {
-                    continue;
-                  }
+                  if (name == kDecodedPrunedBeforeCursor &&
+                      (int.tryParse('${row['value']}') ?? -1) < 0) continue;
                   if (localCursors.containsKey(name)) {
                     if (name != kDecodedPrunedBeforeCursor) continue;
                     final mine = int.tryParse('${localCursors[name]}');
@@ -11775,7 +11781,15 @@ class LocalDb {
               }
               return rows;
             });
-            copied += written;
+            // Publish only after the transaction has committed. A later page
+            // can fail before the legacy finished-table count is available.
+            if (progress != null) progress.unreadableRows += unreadable;
+            if (t == SubstrateArchive.table) {
+              progress?.recordRestored('main', accepted);
+            } else if (description != null) {
+              addChanged(t, accepted);
+            }
+            copied += written + accepted;
             page = await pages.next(page);
           }
           counts[t] = copied;
