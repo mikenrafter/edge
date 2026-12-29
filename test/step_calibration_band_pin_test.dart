@@ -1,7 +1,7 @@
 // Pins the cadence band the calibration fits its gait categories against to the
 // band the SESSION logic already uses.
 //
-// `lib/compute/step_calibration_fit.dart` redeclares this band rather than
+// `lib/days/core/step_calibration_fit.dart` redeclares this band rather than
 // importing it — it is deliberately dependency-free (pure, no analytics, no
 // I/O). That makes a silent drift possible, and a silent drift here is the bad
 // kind: the calibration would build category bands the session logic disagrees

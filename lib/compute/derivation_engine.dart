@@ -447,7 +447,7 @@ const String kProtocolPin = '32b5604cba7295aecb643c2d1105d50f0f89b8a6';
 
 // Fold idempotency, the minimum-nights warm-up, and legacy-payload handling
 // all live in SleepProfilePolicy (pure, unit-tested) — see
-// lib/compute/sleep_profile_policy.dart for the evidence behind each rule.
+// lib/days/core/sleep_profile_policy.dart for the evidence behind each rule.
 
 /// Raw is kept this many days behind the data edge, then pruned at a local
 /// midnight (derived stays). A day stays recomputable until 48 h past its last

@@ -4847,7 +4847,7 @@ class LocalDb {
   /// comparing a day to the days around it destroys it.
   ///
   /// `signal` is an `InputSignal.name` — an INPUT the device emits, never a
-  /// metric key. See `ble/adapters/signals.dart`: a metric key here would make
+  /// metric key. See `band/core/signals.dart`: a metric key here would make
   /// this a capability table, which is the thing that file exists to refuse.
   ///
   /// INTERVALS FROM ONE DEVICE MAY OVERLAP. The key is only `start_ts`, and
