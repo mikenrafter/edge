@@ -1,4 +1,4 @@
-// Submax VO2max backfill (`_rescoreSessionFromSubstrate` ->
+// Submax VO2max backfill (`rescoreSessionFromSubstrate` ->
 // `_submaxVo2maxFromSplits`) over a REAL LocalDb (sqflite_ffi):
 //   • a clean 1 km GPS split + steady HR backfills `vo2max_estimate`.
 //   • it is written ONCE and never recomputed on a later read.

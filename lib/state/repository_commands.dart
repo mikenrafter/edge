@@ -367,9 +367,10 @@ final class _ManualActivityCommands implements ManualActivityCommands {
   /// reaches 90%. A full pass can lower a total when its anchors changed.
   ///
   /// Detail reuses the HR rows only while the session window still matches.
-  /// `zoneMinutesRebinned` is false if the live split won against a new
-  /// trace. Its original ceiling may differ from the current zone bands.
-  /// A frozen trace retains the bands banked alongside its minutes.
+  /// `zoneMinutesRebinned` is false whenever this pass kept the live split,
+  /// even if it wrote nothing. That split's ceiling may differ from the current
+  /// zone bands. It is true if no reconcile ran, because the frozen trace then
+  /// supplies bands banked alongside the same minutes.
   @override
   Future<SessionRescore> rescoreSessionFromSubstrate(
     Map<String, dynamic> row,

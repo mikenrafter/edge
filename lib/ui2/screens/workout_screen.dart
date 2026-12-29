@@ -2241,7 +2241,7 @@ Future<ActivityResult> _detailOf(AppState app, _PastWorkout w) async {
       // The edges the bands were cut at, under the same rebinned rule.
       zoneLowerBpm: rebinned ? _lowerEdges(b['zone_bands']) : null,
       // …and the MINUTES from the same read, not from the list row. Opening a
-      // session rescores it (`_rescoreSessionFromSubstrate`), so the row loaded
+      // session rescores it (`rescoreSessionFromSubstrate`), so the row loaded
       // with the month list can be a split binned before that correction — and
       // pairing those bars with the provenance of the bands just recomputed
       // beside them is the exact mismatch this card is being fixed for.
