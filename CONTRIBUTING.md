@@ -119,8 +119,12 @@ repo rather than committed to it. If you don't have it those tests skip
 automatically — that's expected, and CI runs the same way. Everything else runs
 everywhere.
 
-CI runs `flutter analyze` and the full suite on every PR. Please make sure both
-are green locally first.
+The SQL ownership rule checks that only the module that owns a table queries
+it. This makes analysis slower. `flutter analyze lib` skips the rule, so run
+`flutter analyze` from the project root to check it.
+
+CI analyzes the whole project and runs the full suite on every PR. Please
+make sure both are green locally first.
 
 ## Pull requests
 
