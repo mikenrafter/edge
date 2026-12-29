@@ -33,6 +33,12 @@ const assembly = 'lib/app_owners.dart';
 const boardFile = 'lib/band/core/band_board.dart';
 const hookFiles = {'lib/days/core/transaction_hooks.dart'};
 
+// Owners need gen-l10n's base and per-language translations. The same
+// directory also holds presentation controllers that belong to the app.
+final _generatedTranslations = RegExp(
+  r'^lib/l10n/app_localizations(?:_[a-z]{2,3})?\.dart$',
+);
+
 /// All directives, conditional arms and inventory targets use this resolver.
 String resolveTarget(String from, String spelling) {
   final base = Uri.parse('package:openstrap_edge/${from.substring(4)}');
@@ -453,7 +459,7 @@ class BorderEngine {
           source.folder != target.folder &&
           !target.core &&
           !coreMain.contains(edge.to) &&
-          target.folder != 'l10n' &&
+          !_generatedTranslations.hasMatch(edge.to) &&
           edge.to != 'lib/sync/file_log.dart' &&
           !(ownerImports[source.folder]?.contains(target.folder) ?? false) &&
           !legacy(edge)) {

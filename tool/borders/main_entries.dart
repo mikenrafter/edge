@@ -54,8 +54,8 @@ final mainLeafImports = Map<String, Set<String>>.unmodifiable({
 });
 
 // New decisions must enumerate their main callers and the complete private
-// graph. Owner modules are not checked here: ownerImports and the l10n
-// exemption in engine.dart decide which of them may reach an entry.
+// graph. The owner rules in engine.dart separately allow generated
+// translations and the dependencies listed in ownerImports.
 const exactMainEntries = <MainEntry>[];
 
 /// Each prefix gives the walk a finite state even in an export cycle.
