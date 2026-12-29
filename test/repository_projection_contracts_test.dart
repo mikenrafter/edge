@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/hr_max.dart';
+import 'package:openstrap_edge/compute/inputs/canonical.dart'
+    show withoutWearableEstimates;
 import 'package:openstrap_edge/compute/onehz_pipeline.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/staging_provenance.dart';
@@ -236,6 +238,107 @@ void main() {
       ['karvonen', 'manual', 'tanaka', 'observed', null].map(zonesAreMeasured),
       [true, false, false, false, false],
     );
+  });
+
+  test('mask_keeps_the_original_bundle_for_other_readers', () async {
+    for (final family in [null, 'unknown', 'gen4', 'gen5']) {
+      final b = <String, dynamic>{
+        'device_family': family,
+        'scalars': {'strain': 8, 'deep_min': 12},
+      };
+      expect(withoutWearableEstimates(b), same(b));
+    }
+    for (final thin in [
+      <String, dynamic>{'device_family': 'ultrahuman'},
+      <String, dynamic>{'device_family': 'ultrahuman', 'scalars': false},
+    ]) {
+      expect(withoutWearableEstimates(thin), same(thin));
+    }
+    final full = <String, dynamic>{
+      'device_family': 'ultrahuman',
+      'sleep_source': 'auto',
+      'clinical': {
+        'readiness_composite': {'provisional': true},
+      },
+      'scalars': {
+        'readiness': 72,
+        'strain': 8,
+        'deep_min': 12,
+        'calories': 200,
+        'rhr': 54,
+      },
+      'zones': {'z1': 10, 'z2': 5, 'z3': 4, 'z4': 3, 'z5': 2},
+      'series': {
+        'hypnogram': [
+          {'t': 1000, 'v': 2},
+        ],
+        'strain_curve': [
+          {'t': 1000, 'v': 8},
+        ],
+        'zone_timeline': [
+          {'t': 1000, 'z': 3},
+        ],
+        'hr_curve': [
+          {'t': 1000, 'v': 80},
+        ],
+      },
+      'sleep': {
+        'accounting': {
+          'value': {
+            'tst_sec': 7200,
+            'deep_sec': 720,
+            'light_sec': 5280,
+            'rem_sec': 1200,
+            'nrem_sec': 6000,
+          },
+        },
+      },
+    };
+    final snapshot = jsonEncode(full);
+    for (var i = 0; i < 2; i++) {
+      final masked = withoutWearableEstimates(full);
+      expect(masked['scalars'], {'rhr': 54});
+      expect(masked['zones'], isNull);
+      expect((masked['series'] as Map).keys, ['hr_curve']);
+      expect(masked['sleep']['accounting']['value'], {'tst_sec': 7200});
+      expect(jsonEncode(full), snapshot);
+    }
+    for (final family in ['oura', 'colmi']) {
+      // Oura's unavailable strain and Colmi's estimated calories (even
+      // though its best capability is device) must both stay off native cards.
+      final device = {...full, 'device_family': family, 'clinical': null};
+      final shown = withoutWearableEstimates(device);
+      expect(shown['scalars']['strain'], isNull);
+      expect(shown['scalars']['calories'], isNull);
+      expect(shown['scalars']['readiness'], 72);
+      expect(shown['scalars']['deep_min'], 12);
+      expect(shown['series']['hypnogram'], isNotNull);
+      final fallback = withoutWearableEstimates({
+        ...device,
+        'sleep_source': 'auto_fallback',
+      });
+      expect(fallback['series']['hypnogram'], isNull);
+      expect(fallback['sleep']['accounting']['value']['deep_sec'], 720);
+    }
+
+    await _put(edDay, full);
+    final row = await LocalDb.dayResult(edDay);
+    final before = LocalRepositoryImpl.bundleDecodes;
+    await repo.sharingDayReads(() async {
+      for (var i = 0; i < 2; i++) {
+        final strain = await repo.getDayStrain(edDay);
+        expect(strain['strain'], isNull);
+        expect(strain['curve'], isEmpty);
+        expect(strain['zone_timeline'], isEmpty);
+        expect(await repo.getDayZoneMinutes(edDay), isNull);
+        final sleep = await repo.getDaySleepV2(edDay);
+        expect(sleep['deep_min'], isNull);
+        expect(sleep['duration_min'], 120);
+        expect(await LocalDb.dayResult(edDay), row);
+      }
+    });
+    expect(LocalRepositoryImpl.bundleDecodes - before, 1);
+    expect(jsonEncode(full), snapshot);
   });
 
   test('seeded day projections preserve the stored rows', () async {
