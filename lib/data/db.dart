@@ -10706,8 +10706,8 @@ class LocalDb {
   ///
   /// The SCHEMA is untouched: no DROP, no re-open, no re-migration (migrations
   /// run inside `openDatabase` on iOS's CPU watchdog — not somewhere to be on
-  /// the tail of a destructive user action). Views are `type='view'` and are
-  /// not matched; the sqlite/Android internal tables are skipped by name.
+  /// the tail of a destructive user action). The query matches only tables.
+  /// SQLite and Android internal tables are outside the reset inventory.
   ///
   /// Runs on the sync-commit gate, so it cannot interleave with a band batch
   /// that is mid-commit, and a batch queued behind it sees the reset and
