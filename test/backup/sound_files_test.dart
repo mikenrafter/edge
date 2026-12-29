@@ -121,9 +121,9 @@ void main() {
         };
         if (mode == 'encrypted') {
           final enc = '${env.root.path}/encrypted.osbk';
-          await encryptBackupFile(path, enc, 'fixture', iterations: 1000);
+          await encryptBackupFile(File(path), File(enc), 'fixture', iterations: 1000);
           path = '${env.root.path}/plain.sqlite';
-          await decryptBackupFile(enc, path, 'fixture');
+          await decryptBackupFile(File(enc), File(path), 'fixture');
         }
         await env.wipe();
         LocalDb.debugRowByRowMerge = mode == 'full';
