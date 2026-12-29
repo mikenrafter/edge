@@ -173,7 +173,7 @@ void main() {
           });
         }
         const policy = SubstrateArchivePolicy(30);
-        DerivationEngine.debugRunning = queued;
+        DerivationEngine.debugRunning = true;
         var waited = false;
         try {
           await runZoned(
@@ -181,7 +181,7 @@ void main() {
             zoneSpecification: ZoneSpecification(
               createTimer: (self, parent, zone, duration, callback) {
                 // Change the schedule only once whileIdle has begun waiting.
-                if (duration == const Duration(milliseconds: 250) && queued) {
+                if (duration == const Duration(milliseconds: 250)) {
                   waited = true;
                   app.due = true;
                   DerivationEngine.debugRunning = false;

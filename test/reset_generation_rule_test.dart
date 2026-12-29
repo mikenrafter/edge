@@ -391,9 +391,12 @@ void main() {
     expect(bg.contains('resetGeneration: resetGen,'), isTrue,
         reason: 'its host');
     final run = bg.substring(bg.indexOf('Future<bool> runHeadlessSync('));
-    final derive = run.indexOf('await DerivationEngine(');
+    final load = run.indexOf('await createHeadlessDerivationEngine(');
+    final derive = run.indexOf('await derive.run(profile)');
+    expect(load, isNonNegative);
+    expect(derive, greaterThan(load));
     final check = run.lastIndexOf('if (ResetGate.changedSince(runGen))', derive);
-    expect(check, greaterThanOrEqualTo(0),
+    expect(check, greaterThan(load),
         reason: 'no derive over a store a reset emptied mid-drain');
   });
 

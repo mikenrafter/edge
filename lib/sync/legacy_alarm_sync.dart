@@ -11,9 +11,10 @@ import '../state/alarm_schedule.dart';
 
 /// Snapshot the next deadline without migrating, disabling or re-arming any
 /// alarm. A headless derive can also run without a preceding BLE connection.
-Future<DateTime?> nextPersistedAlarm(int generation) async {
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.reload();
+Future<DateTime?> nextPersistedAlarm(
+  SharedPreferences prefs,
+  int generation,
+) {
   return LocalDb.alarmTransaction(generation, (txn) async {
     // Both helpers are strictly forward-looking. Include the current instant.
     final after = DateTime.now().subtract(const Duration(microseconds: 1));

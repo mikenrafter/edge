@@ -287,13 +287,21 @@ BleEngine createHeadlessSyncEngine({
 
 /// Post-connect work every headless connect owes the band, whichever entry
 /// point made it: pin the discovered generation, then program the HighFreq
+Future<SharedPreferences> _headlessAlarmPreferences() async {
+  // Another isolate may have saved or removed a one-time alarm.
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  return prefs;
+}
+
 /// Refresh after the drain, outside the derive latch. Each cleanup boundary
 /// then checks the remaining time synchronously, without waiting on storage.
 Future<DerivationEngine> createHeadlessDerivationEngine({
   void Function(String)? log,
 }) async {
   final generation = ResetGate.generation;
-  final deadline = await nextPersistedAlarm(generation);
+  final prefs = await _headlessAlarmPreferences();
+  final deadline = await nextPersistedAlarm(prefs, generation);
   if (ResetGate.changedSince(generation)) {
     throw StateError('alarm load cancelled by reset');
   }
@@ -378,10 +386,7 @@ Future<void> prepareHeadlessLink(BleEngine engine, PairedDevice paired) async {
   // take a while, and re-reading fresh there (as the old code did) avoids
   // arming a stale schedule if the user edits it mid-sync (see PR #403).
   final preSyncResetGen = ResetGate.generation;
-  final preSyncPrefs = await SharedPreferences.getInstance();
-  // This isolate keeps its own copy of the preferences; the app may have saved
-  // or removed a one-time alarm since it was last read.
-  await preSyncPrefs.reload();
+  final preSyncPrefs = await _headlessAlarmPreferences();
   final preSyncArmedEpoch = persistedAlarmEpoch(preSyncPrefs, paired.remoteId);
   final preSyncNow = DateTime.now();
   final preSyncAlarms = await loadPersistedAlarms(

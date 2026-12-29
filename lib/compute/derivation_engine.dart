@@ -1392,11 +1392,11 @@ class DerivationEngine {
       this.ringWindow});
 
   DerivationEngine.scheduled({
-    required StorageRingWindow Function() ringWindow,
+    required StorageRingWindow Function() this.ringWindow,
     this.log,
     this.background = false,
     this.offloadActive,
-  }) : ringWindow = ringWindow;
+  });
 
   DerivationEngine.headless({
     required DateTime? nextAlarm,
