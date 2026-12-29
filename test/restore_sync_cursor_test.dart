@@ -80,6 +80,7 @@ void main() {
       'baseline_sig': 'backup-sig',
       for (final k in [..._healthCursors, ..._purgeCursors]) k: 'x',
       'some_band_bookmark': '42',
+      'vo2max_pace_guard_v1': '1',
     });
 
     await LocalDb.importFromDbFile(path);
@@ -90,6 +91,8 @@ void main() {
     expect(await LocalDb.getCursor('baseline_sig'), 'local-sig');
     // A key this install never had still comes across.
     expect(await LocalDb.getCursor('some_band_bookmark'), '42');
+    // The backup cannot establish that local estimates have been cleaned.
+    expect(await LocalDb.getCursor('vo2max_pace_guard_v1'), isNull);
     // What one phone wrote into its health store stays behind, or the new
     // phone would skip every day up to the old cursor.
     for (final k in _healthCursors) {

@@ -373,6 +373,9 @@ void main() {
       await LocalDb.close();
       LocalDb.dbName = name;
       await seedOneOfEverything(await LocalDb.instance);
+      // This run was scored after the one-time cleanup on this install.
+      await LocalDb.clearPreGuardVo2maxEstimates();
+      await LocalDb.setSessionVo2max('s1', 48.0);
       await LocalDb.close();
 
       final raw = await databaseFactory.openDatabase(await _dbPath(name));
@@ -381,6 +384,16 @@ void main() {
       await raw.close();
       LocalDb.lastRebuild = null;
     }
+
+    test('a rebuilt run keeps its post-guard VO2max after cleanup', () async {
+      await seedThenBrickTheLadder('rebuild_vo2max.sqlite');
+      addTearDown(LocalDb.close);
+      expect((await LocalDb.session('s1'))?['vo2max_estimate'], 48.0);
+      expect(LocalDb.lastRebuild, isNotNull);
+
+      await LocalDb.clearPreGuardVo2maxEstimates();
+      expect((await LocalDb.session('s1'))?['vo2max_estimate'], 48.0);
+    });
 
     test('a ladder brick returns every table the salvage list promises',
         () async {
