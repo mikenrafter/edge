@@ -152,6 +152,33 @@ void main() {
     expect(bundle['scalars']['nap_min'], 77);
   });
 
+  test('auto_nap_waits_for_a_window_and_yields_to_the_next_night', () async {
+    await seedDay(_day, 'truncated');
+    await db.insert('sleep_nap', {
+      'day_id': _day, 'start_ts': _start, 'end_ts': _start + 1800,
+      'created_at': _start, 'source': 'confirmed',
+      'payload_json': '{"source":"confirmed","duration_min":25,"auto_logged":true}',
+    });
+    await ActivityStore.markDayChanged(db, _day);
+    final before = await snapshot(['day_result', 'metric_series', 'sleep_nap']);
+    final pending = await LocalDb.applyPendingActivityReviews();
+    expect(pending.keys, [_day]);
+    expect(await snapshot(['day_result', 'metric_series', 'sleep_nap']), before);
+
+    // The next night covers the auto-logged nap. The snapshot survives so a
+    // future window correction can uncover it without fabricating a new nap.
+    await seedDay(_next, jsonEncode({
+      'sleep': {'window': {'value': {
+        'onset_ms': _start * 1000, 'offset_ms': (_start + 1800) * 1000,
+      }}},
+    }));
+    await db.update('day_result', {'payload_json': '{"naps":{"value":[]}}'},
+        where: 'day_id = ?', whereArgs: [_day]);
+    await LocalDb.applyPendingActivityReviews();
+    expect((await db.query('metric_series', where: "key = 'nap_min'")).single['value'], 0);
+    expect(await LocalDb.napEdits(_day), before.last);
+  });
+
   test('review_failure_leaves_no_half_day', () async {
     const third = '2026-03-10';
     await seedDay(_day, '{"retained":42}');
