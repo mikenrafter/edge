@@ -1,8 +1,24 @@
 // The band alarm's pure values and calendar rules, on a zone that changes its
-// clocks. test/alarm_schedule_test.dart covers the everyday cases.
+// clocks, then arming a fake band from them. test/alarm_schedule_test.dart
+// covers the everyday calendar cases.
+import 'dart:typed_data';
+
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/alarms/core/legacy_schedule.dart';
+import 'package:openstrap_edge/ble/ble_engine.dart';
+import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/sync/background_sync.dart';
+import 'package:openstrap_edge/sync/legacy_alarm_sync.dart'
+    show LegacyAlarmMirrorException;
+import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/failing_preferences_store.dart';
 import 'support/process_tz.dart';
 
 AlarmItem _daily(int hour, int minute, {int mask = kAlarmEveryDayMask}) =>
@@ -19,7 +35,47 @@ AlarmItem _once(String date, int hour, int minute, {bool enabled = true}) =>
 
 int _sec(DateTime at) => at.millisecondsSinceEpoch ~/ 1000;
 
+/// A WHOOP 4 with no radio. It keeps every wake time it was sent, in its own
+/// clock, and answers with [echo] of that time (null: no answer).
+class _Strap {
+  _Strap({this.echo, this.onSet}) {
+    engine.debugInstallFakeLink(
+      onWrite: (frame) async {
+        final inner = proto
+            .parseFrame(frame, profile: proto.BandProfile.gen4)!
+            .inner;
+        if (inner[2] == proto.Cmd.disableAlarm) disables++;
+        if (inner[2] != proto.Cmd.setAlarmTime) return delivered;
+        final at = ByteData.sublistView(inner).getUint32(4, Endian.little);
+        sets.add(at);
+        onSet?.call();
+        final answer = echo?.call(at);
+        if (answer != null) {
+          final reply = proto.buildFrame([
+            ...[0x24, 0x94, inner[2], inner[1], 1, 1],
+            ...[for (var bit = 0; bit < 32; bit += 8) (answer >> bit) & 0xff],
+            ...[0, 0],
+          ], profile: proto.BandProfile.gen4);
+          engine.debugProcessImmediateFrame(
+            proto.parseFrame(reply, profile: proto.BandProfile.gen4)!,
+          );
+        }
+        return delivered;
+      },
+      listening: true,
+    );
+  }
+
+  final engine = BleEngine(onRecord: (_, _) async {}, onState: (_) {});
+  final int? Function(int at)? echo;
+  final void Function()? onSet;
+  final sets = <int>[];
+  var disables = 0;
+  var delivered = true;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => setProcessTz('America/Denver'));
   tearDown(() => setProcessTz(null));
 
@@ -340,6 +396,238 @@ void main() {
         siriAlarmPlanForRequest([offSeven], fallbackWeekdayZeroBased: 6),
         (alreadyEnabled: false, toEnable: seven.copyWith(weekdaysMask: 64)),
       );
+    });
+  });
+
+  group('echo_confirms_the_exact_epoch_once', () {
+    for (final (what, echo, event, confirmed, polls) in [
+      ('the reply names the wake time', 0, null, true, 0),
+      ('the reply names another wake time', 60, null, false, 30),
+      ('the event arrives before the reply', null, 0, true, 1),
+      ('an event from an earlier arm', null, -1, false, 30),
+      ('no reply and no event', null, null, false, 30),
+    ]) {
+      test(what, () {
+        final now = DateTime(2026, 3, 7, 22);
+        final ring = _sec(DateTime(2026, 3, 8, 7));
+        SharedPreferences.setMockInitialValues({'alarm_fired_for_epoch': 1});
+        fakeAsync((time) {
+          var asked = 0;
+          int? eventAt;
+          final strap = _Strap(
+            echo: echo == null ? null : (at) => at + echo,
+            onSet: () => eventAt = event == null
+                ? null
+                : DateTime.now().millisecondsSinceEpoch,
+          );
+          late SharedPreferences prefs;
+          SharedPreferences.getInstance().then((value) => prefs = value);
+          time.flushMicrotasks();
+          void arm() {
+            headlessArmAndConfirm(
+              () => armNextAlarm(
+                engine: strap.engine,
+                alarms: [_daily(7, 0)],
+                currentArmedEpoch: persistedAlarmEpoch(prefs, 'A'),
+                now: now,
+              ),
+              (since) async {
+                asked++;
+                final at = eventAt;
+                // An event from before this arm started is an earlier arm's.
+                return at != null && (event! < 0 ? since - 1 : at) >= since;
+              },
+              remoteId: 'A',
+            );
+            time.elapse(const Duration(seconds: 40));
+          }
+
+          arm();
+          expect(strap.sets, [ring]);
+          expect(asked, polls);
+          expect(persistedAlarmEpoch(prefs, 'A'), ring);
+          expect(persistedAlarmEpoch(prefs, 'B'), isNull);
+          expect(prefs.getBool('alarm_epoch_confirmed'), confirmed);
+          expect(prefs.getInt('alarm_fired_for_epoch'), isNull);
+
+          arm();
+          expect(strap.sets, [ring], reason: 'already armed: nothing to send');
+          expect(asked, polls);
+          expect(prefs.getBool('alarm_epoch_confirmed'), confirmed);
+        });
+      });
+    }
+  });
+
+  group('alarm_uses_strap_frame_once', () {
+    // Seconds the strap's clock is behind the phone's; null: never read.
+    for (final behind in [null, 90, -90]) {
+      test('strap clock behind by $behind', () async {
+        final strap = _Strap(echo: (at) => at);
+        if (behind != null) {
+          strap.engine.debugAbsorbDecoded(
+            proto.Decoded('cmd_response', {
+              'clock_epoch': _sec(DateTime.now()) - behind,
+            }),
+          );
+        }
+        final drift = strap.engine.clockRef?.driftSec;
+        expect(drift, behind == null ? isNull : closeTo(behind, 1));
+        int wire(DateTime at) => _sec(at) - (drift ?? 0);
+
+        // The clocks go forward during this night.
+        final ring = DateTime(2026, 3, 8, 7), next = DateTime(2026, 3, 9, 7);
+        Future<AlarmArmResult> arm(DateTime now, {int? armed, int? fired}) =>
+            armNextAlarm(
+              engine: strap.engine,
+              alarms: [_daily(7, 0)],
+              currentArmedEpoch: armed,
+              now: alarmRearmFrom(now, fired),
+              allowSkewGrace: fired == null,
+            );
+        const unchanged = (
+          epoch: null,
+          disabled: false,
+          failed: false,
+          echoed: false,
+        );
+        AlarmArmResult armed(DateTime at) =>
+            (epoch: _sec(at), disabled: false, failed: false, echoed: true);
+
+        final evening = DateTime(2026, 3, 7, 22);
+        expect(await arm(evening), armed(ring));
+        expect(strap.sets, [wire(ring)]);
+
+        // Armed, about to ring, and up to a minute late: leave the band alone.
+        for (final now in [
+          evening,
+          ring.subtract(const Duration(seconds: 2)),
+          ring.add(const Duration(seconds: 59)),
+        ]) {
+          expect(await arm(now, armed: _sec(ring)), unchanged, reason: '$now');
+        }
+        expect(strap.sets, hasLength(1));
+
+        // It rang two seconds early by the phone: tomorrow, not today again.
+        expect(
+          await arm(
+            ring.subtract(const Duration(seconds: 2)),
+            armed: _sec(ring),
+            fired: _sec(ring),
+          ),
+          armed(next),
+        );
+        expect(
+          await arm(ring.add(kAlarmSkewGrace), armed: _sec(ring)),
+          armed(next),
+        );
+        expect(strap.sets, [wire(ring), wire(next), wire(next)]);
+
+        // The weekly rows arm the same instant.
+        final weekly = await armNextScheduledOccurrence(
+          engine: strap.engine,
+          schedule: [
+            for (var day = 0; day < 7; day++)
+              AlarmScheduleEntry(weekday: day, hour: 7, minute: 0),
+          ],
+          currentArmedEpoch: null,
+          now: ring,
+        );
+        expect(weekly, armed(next));
+        expect(strap.sets.last, wire(next));
+      });
+    }
+  });
+
+  group('disabled_schedule_clears_only_on_delivery', () {
+    test('the saved alarm goes only when the band took the cancel', () async {
+      final ring = DateTime(2026, 3, 8, 7);
+      const keys = [
+        'alarm_epoch',
+        'alarm_epoch_confirmed',
+        'alarm_fired_for_epoch',
+      ];
+      SharedPreferences.setMockInitialValues({
+        kAlarmRemoteId: 'A',
+        'alarm_epoch': _sec(ring),
+        'alarm_epoch_confirmed': true,
+        'alarm_fired_for_epoch': 1,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final strap = _Strap()..delivered = false;
+      Future<List<Object?>> arm({required bool enabled}) async {
+        await headlessArmAndConfirm(
+          () => armNextAlarm(
+            engine: strap.engine,
+            alarms: [_daily(7, 0).copyWith(enabled: enabled)],
+            currentArmedEpoch: persistedAlarmEpoch(prefs, 'A'),
+            now: DateTime(2026, 3, 7, 22),
+          ),
+          (_) async => fail('nothing was armed'),
+          remoteId: 'A',
+        );
+        return [for (final key in keys) prefs.get(key)];
+      }
+
+      final saved = [_sec(ring), true, 1];
+      expect(await arm(enabled: true), saved, reason: 'already armed');
+      expect(strap.disables, 0);
+
+      expect(await arm(enabled: false), saved, reason: 'the cancel was lost');
+      final lost = strap.disables;
+      expect(lost, greaterThan(0));
+
+      strap.delivered = true;
+      expect(await arm(enabled: false), [null, null, null]);
+      expect(strap.disables, lost + 1, reason: 'tried again');
+
+      expect(await arm(enabled: false), [null, null, null]);
+      expect(strap.disables, lost + 1, reason: 'nothing armed to cancel');
+      expect(strap.sets, isEmpty);
+    });
+
+    test('a failed copy for older builds is finished on the next load', () async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      LocalDb.dbName = 'legacy_alarm_service_test.db';
+      final path = p.join(
+        await databaseFactory.getDatabasesPath(),
+        LocalDb.dbName,
+      );
+      await databaseFactory.deleteDatabase(path);
+      addTearDown(() async {
+        await LocalDb.close();
+        await databaseFactory.deleteDatabase(path);
+      });
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = SharedPreferencesStorePlatform.instance;
+      addTearDown(() => SharedPreferencesStorePlatform.instance = store);
+
+      final now = DateTime(2026, 3, 7, 22);
+      final once = _sec(DateTime(2026, 3, 9, 6, 15));
+      expect(await saveOnceAlarms(prefs, [once]), isTrue);
+      final first = await loadPersistedAlarms(prefs, now: now);
+      expect(first.single.onceDateTime(), DateTime(2026, 3, 9, 6, 15));
+
+      final later = _sec(DateTime(2026, 3, 9, 6, 45));
+      await LocalDb.upsertAlarm(first.single.copyWith(minute: 45).toRow());
+      SharedPreferencesStorePlatform.instance = FailingPreferencesStore(
+        store,
+        key: kOnceAlarmsKey,
+        throws: false,
+      );
+      await expectLater(
+        loadPersistedAlarms(prefs, now: now),
+        throwsA(isA<LegacyAlarmMirrorException>()),
+      );
+      expect(await LocalDb.getCursor(LocalDb.alarmPendingMirror), isNotNull);
+
+      await prefs.setString(kOnceAlarmsKey, '[$once]');
+      final loaded = await loadPersistedAlarms(prefs, now: now);
+      expect(loaded.single.minute, 45, reason: 'the old copy is not an edit');
+      expect(parseOnceAlarms(prefs.getString(kOnceAlarmsKey), now), [later]);
+      expect(await LocalDb.getCursor(LocalDb.alarmPendingMirror), isNull);
     });
   });
 }
