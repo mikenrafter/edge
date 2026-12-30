@@ -46,6 +46,7 @@ const Map<String, (SliceKeep, String?, String)> kSliceTables = {
   'erased': (SliceKeep.none, null, 'private deletion keys'),
   'dev_log': (SliceKeep.none, null, 'private diagnostics'),
   'feature_claim': (SliceKeep.none, null, 'private once-only keys'),
+  'moment': (SliceKeep.none, null, 'private labels and tap times'),
   'zone_span': (SliceKeep.none, null, 'where the phone was'),
   'unreadable_row': (SliceKeep.none, null, 'private row keys'),
   'build_line': (SliceKeep.all, null, 'schema and algorithm lineage'),

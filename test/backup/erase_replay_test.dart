@@ -54,13 +54,19 @@ final class FixtureOwner implements EraseOwner {
 }
 
 final fixtures = FeatureStore('fixtures', tables: [
-  for (final kind in EraseKind.values)
+  for (final kind in [EraseKind.alarm, EraseKind.note])
     StoredTable('fixture_${kind.name}', StoredKind.record,
       create: 'CREATE TABLE IF NOT EXISTS fixture_${kind.name} ('
           'id TEXT PRIMARY KEY, edited INTEGER, words TEXT, sound TEXT)',
       mergeKey: const ['id'], editStamp: 'edited', eraseOwner: FixtureOwner(kind),
       selectedBy: ['selected_${kind.name}'],
       growth: const BoundedRows(1000), privateWords: true),
+  // A final page after the two note pages, independent of real owner order.
+  const StoredTable('fixture_sentinel', StoredKind.record,
+      create: 'CREATE TABLE IF NOT EXISTS fixture_sentinel ('
+          'id TEXT PRIMARY KEY, edited INTEGER, words TEXT, sound TEXT)',
+      mergeKey: ['id'], editStamp: 'edited',
+      growth: BoundedRows(1), privateWords: true),
 ]);
 
 Future<void> createOwners(Database db) async {
@@ -349,8 +355,13 @@ void main() {
 
   test('marker and suppression roll back together and replay on retry', () async {
     final db = await live();
-    await db.insert('fixture_moment', item('one', 10));
-    await db.execute("CREATE TRIGGER block BEFORE DELETE ON fixture_moment "
+    await db.insert('moment', {
+      'id': 'one', 'at_ms': 10, 'day_id': '1970-01-01',
+      'updated_ms': 10, 'source': 'screen',
+    });
+    Future<Set<String>> moments() async =>
+        {for (final row in await db.query('moment')) row['id'] as String};
+    await db.execute("CREATE TRIGGER block BEFORE DELETE ON moment "
         "BEGIN SELECT RAISE(ABORT,'cannot suppress'); END");
     final path = await sourceFile(env, [marker('moment', 'one', 20)]);
     final progress = RestoreProgress();
@@ -359,10 +370,10 @@ void main() {
     expect(progress.report.erasedAgain, 0);
     expect(progress.committed, isFalse);
     expect(await db.query('erased'), isEmpty);
-    expect(await ids(db, 'moment'), {'one'});
+    expect(await moments(), {'one'});
     await db.execute('DROP TRIGGER block');
     expect((await LocalDb.importFromDbFile(path)).report.erasedAgain, 1);
-    expect(await ids(db, 'moment'), isEmpty);
+    expect(await moments(), isEmpty);
   });
 
   test('a marker never targets an ambiguous key or a different spelling', () async {
@@ -420,7 +431,7 @@ void main() {
       batch.insert('fixture_note', item('item-$i', 5));
     }
     batch.insert('fixture_note', item('last', 45));
-    batch.insert('fixture_moment', item('sentinel', 5));
+    batch.insert('fixture_sentinel', item('sentinel', 5));
     await batch.commit(noResult: true);
     await source.close();
     await setPrefs({'selected_note': 'last', 'theme_choice': 'dark'});
@@ -455,7 +466,7 @@ void main() {
       expect(retry.report.erasedAgain, 2);
       expect(retry.report.latestDeleteMs, 45);
       expect((await ids(reopened, 'note')).length, 399);
-      expect(await ids(reopened, 'moment'), {'sentinel'});
+      expect(await ids(reopened, 'sentinel'), {'sentinel'});
       expect(await reopened.query('erased'), hasLength(401));
       expect((await allPrefs())['selected_note'], isNull);
     }

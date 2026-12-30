@@ -843,8 +843,15 @@ Future<(int, int)> _ldbMergeDescribedPage(
       unreadable++;
       continue;
     }
+    final accepts = table.acceptsRestore;
     final local = await txn.query(table.name, where: where, whereArgs: key,
-        columns: stamp == null ? table.mergeKey : [stamp], limit: 2);
+        columns: accepts != null ? null : (stamp == null ? table.mergeKey : [stamp]),
+        limit: 2);
+    if (accepts != null &&
+        (local.length > 1 || !accepts(row, local.firstOrNull, nowMs))) {
+      unreadable++;
+      continue;
+    }
     if (local.isNotEmpty) {
       if (stamp == null || local.length != 1) continue;
       final current = local.single[stamp];

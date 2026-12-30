@@ -51,3 +51,14 @@ final class ZoneSpanLog implements ZoneLog {
     return true;
   }
 }
+
+/// Only a change already recorded by this instant can name its zone. Travel
+/// after the mark, or a different offset in a merged history, cannot do so.
+Future<String?> zoneAt(Transaction txn, int atMs, int? offsetMin) async {
+  if (offsetMin == null) return null;
+  final rows = await txn.rawQuery('SELECT zone_id,offset_min FROM zone_span '
+      'WHERE start_ms <= ? ORDER BY start_ms DESC LIMIT 1', [atMs]);
+  if (rows.isEmpty || rows.single['offset_min'] != offsetMin) return null;
+  final name = rows.single['zone_id'];
+  return name is String && ZoneSpanLog._zoneId.hasMatch(name) ? name : null;
+}

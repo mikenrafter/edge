@@ -2,6 +2,7 @@
 // transaction in which the live file is repaired.
 import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
+import '../../journal/core/tables.dart' show momentTable;
 import 'files.dart';
 import 'settings.dart';
 import 'small_stores.dart' show longestClaim;
@@ -34,6 +35,7 @@ final class StoredTable {
     this.additions = const {},
     this.editStamp,
     this.eraseOwner,
+    this.acceptsRestore,
     this.unreadableOwner,
     this.selectedBy = const [],
     this.privateWords = false,
@@ -49,6 +51,10 @@ final class StoredTable {
   // Opt in only when an owner can verify a single text key. A selection
   // stores that same opaque ID, never the private row or its file path.
   final EraseOwner? eraseOwner;
+  // Owners with immutable event identities can refuse a malformed incoming
+  // record or a conflicting edit before D7 writes it on the page transaction.
+  final bool Function(Map<String, Object?> row, Map<String, Object?>? local,
+      int nowMs)? acceptsRestore;
   EraseKind? get eraseKind => eraseOwner?.kind;
   // Lets rows that cannot be read be listed and erased one at a time.
   final UnreadableOwner? unreadableOwner;
@@ -274,6 +280,7 @@ final kFeatureStores = List<FeatureStore>.unmodifiable([
     buildLineTable, devLogTable, erasedTable, featureClaimTable, zoneSpanTable,
     unreadableRowTable,
   ], files: storedFolders),
+  const FeatureStore('journal', tables: [momentTable]),
   for (final entry in settingsByFeature.entries)
     FeatureStore(entry.key, settings: entry.value),
 ]);

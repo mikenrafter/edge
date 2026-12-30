@@ -1,5 +1,5 @@
 // Deleting one item with its mark, and listing and erasing rows that cannot be
-// read. Alarm, note and moment owners are the D7b fixtures; damaged rows have a
+// read. Alarm and note owners are the D7b fixtures; damaged rows have a
 // synthetic owner here, because no shipped table has one yet.
 import 'dart:convert';
 

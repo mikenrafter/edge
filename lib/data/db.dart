@@ -608,6 +608,7 @@ class LocalDb {
     'external_hr',
     // Where the phone's clock was set. Nothing can tell it afterwards.
     'zone_span',
+    'moment',
     'imported_measurement',
     // User-initiated ECG readings and the band's raw ECG records recovered
     // through history — the band trims its flash on ACK, so these too are
@@ -10727,6 +10728,7 @@ class LocalDb {
       // The attach above only proved the file attaches; `src` reads next.
       await bulk.detach();
       await debugBeforeSourceReads?.call(src);
+      var completeMarkers = true;
       owners = await _ldbEraseOwners(db, descriptions);
       await replay(initial: true);
       try {
@@ -10734,9 +10736,10 @@ class LocalDb {
             beforePageCommit: beforePageCommit, onPageCommitted: onPageCommitted,
             counts: counts, addChanged: addChanged, tolerant: tolerant);
       } catch (_) {
-        // A damaged file may still yield the legacy salvage list. It has
-        // no erasable owners and never restores private selections.
+        // Salvage can keep ordinary rows, but an unread deletion page
+        // could still suppress any erasable record.
         if (!tolerant) rethrow;
+        completeMarkers = false;
         counts[erasedTable.name] ??= 0;
       }
       if ((only ?? tables).contains(SubstrateArchive.table)) {
@@ -10765,7 +10768,8 @@ class LocalDb {
       }
       for (final t in (only ?? tables)) {
         progress?.phase = t;
-        if (skip.contains(t)) {
+        if (skip.contains(t) ||
+            (!completeMarkers && descriptions.entries[t]?.table.eraseKind != null)) {
           counts[t] = 0;
           continue;
         }
