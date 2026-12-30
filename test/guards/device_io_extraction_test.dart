@@ -125,7 +125,7 @@ void main() {
   });
 
   test('vendor_io_keeps_generation_and_transaction', () {
-    const parent = '63a3ca3c5483a911636a5eb129706f9f99b99f3a';
+    const parent = 'f4dd155c54d57bac092e171db4d3eacc14668499';
     final old = Process.runSync('git', ['show', '$parent:lib/data/db.dart']);
     expect(old.exitCode, 0, reason: '${old.stderr}');
     final before = _methods(old.stdout as String);
@@ -232,7 +232,7 @@ void main() {
   });
 
   test('coverage_io_preserves_commit_gate_and_handle_dispatch', () {
-    const parent = 'bfbcac40c9dc56df5c2dc7ded14af34e0c3cc481';
+    const parent = '2ddd325ea44d2239499df009eb23114c456f4633';
     final old = Process.runSync('git', ['show', '$parent:lib/data/db.dart']);
     expect(old.exitCode, 0, reason: '${old.stderr}');
     final before = _methods(old.stdout as String);
