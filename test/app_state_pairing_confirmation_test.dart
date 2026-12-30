@@ -6,7 +6,8 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';
-import 'package:openstrap_edge/sync/background_sync.dart' show rearmHeadlessAlarm;
+import 'package:openstrap_edge/sync/background_sync.dart'
+    show kAlarmRemoteId, persistedAlarmEpoch, rearmHeadlessAlarm;
 import 'package:openstrap_edge/data/models.dart' show DeviceState;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +15,6 @@ import 'package:openstrap_edge/ble/ios_ble_restore.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/notify/notification_service.dart';
 import 'package:openstrap_edge/state/app_state.dart' show SameBandSelectedException;
-import 'package:openstrap_edge/state/alarm_schedule.dart' show kAlarmRemoteId, persistedAlarmEpoch;
 import 'package:openstrap_edge/platform/prefs.dart' show Prefs;
 import 'package:openstrap_edge/sync/band_ownership.dart';
 import 'package:openstrap_edge/sync/paired_device.dart';

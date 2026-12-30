@@ -1,7 +1,7 @@
 // The band alarm screen's one piece of real logic left in the screen itself:
 // the mapping that decides what it is allowed to claim about confirmation.
 // (The single next-occurrence picker — and its `nextAt` arithmetic — is gone;
-// the weekly schedule in state/alarm_schedule.dart is now the only thing that
+// the weekly schedule in alarms/core/legacy_schedule.dart is now the only thing that
 // arms the band, and its occurrence math is tested there, with no widget tree
 // needed.)
 //

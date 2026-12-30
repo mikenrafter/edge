@@ -25,7 +25,7 @@ import 'package:openstrap_edge/health/health_export.dart';
 import 'package:openstrap_edge/notify/notification_center.dart';
 import 'package:openstrap_edge/notify/notification_event.dart';
 import 'package:openstrap_edge/notify/notification_service.dart';
-import 'package:openstrap_edge/state/alarm_schedule.dart';
+import 'package:openstrap_edge/alarms/core/legacy_schedule.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';

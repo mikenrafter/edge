@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../alarms/core/legacy_schedule.dart';
 import '../data/db.dart';
-import '../state/alarm_schedule.dart';
 
 /// Snapshot the next deadline without migrating, disabling or re-arming any
 /// alarm. A headless derive can also run without a preceding BLE connection.
@@ -51,6 +50,10 @@ Future<DateTime?> nextPersistedAlarm(
     );
   });
 }
+
+/// Persist the one-time alarms. Returns false when the write did not land.
+Future<bool> writeOnceAlarms(SharedPreferences prefs, List<int> once) =>
+    prefs.setString(kOnceAlarmsKey, jsonEncode(once));
 
 /// Thrown when the legacy one-time alarm mirror write fails.
 class LegacyAlarmMirrorException extends StateError {
@@ -128,7 +131,7 @@ Future<void> _flushPendingMirror(
   ];
   // SharedPreferences caches failed setString writes, so always retry while
   // the pending receipt exists and only clear it when this exact value remains.
-  if (!await saveOnceAlarms(prefs, epochs)) {
+  if (!await writeOnceAlarms(prefs, epochs)) {
     throw LegacyAlarmMirrorException(
       'Could not update the legacy one-time alarms',
     );
@@ -343,7 +346,7 @@ Future<List<AlarmItem>> reconcileLegacyAlarms(
     );
   });
   if (result.needsPrefs) {
-    if (!await saveOnceAlarms(prefs, result.epochs)) {
+    if (!await writeOnceAlarms(prefs, result.epochs)) {
       throw LegacyAlarmMirrorException(
         'Could not update the legacy one-time alarms',
       );

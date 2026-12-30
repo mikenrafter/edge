@@ -22,7 +22,7 @@ import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/activity/live.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
-import 'package:openstrap_edge/state/alarm_schedule.dart';
+import 'package:openstrap_edge/sync/background_sync.dart' show armNextScheduledOccurrence;
 import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
 
 import 'backup_support.dart';

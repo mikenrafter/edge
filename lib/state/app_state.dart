@@ -111,7 +111,6 @@ import '../stress/breath_phases.dart';
 import '../data/auto_backup.dart' as backup
     show runBackupIfDue, selectedBackupFolder, saveBackupFolder,
         deleteAutomaticBackups, withBackupsQuiescedForReset;
-import 'alarm_schedule.dart';
 import 'derive_coordinator.dart';
 import 'gesture_controller.dart';
 import 'live_stream_controller.dart';
@@ -171,7 +170,15 @@ import '../notify/tap_router.dart';
 import '../notify/focus_timer.dart';
 import '../notify/water_buzzer.dart';
 import '../sync/background_sync.dart'
-    show checkSyncStaleness, loadPersistedAlarms;
+    show
+        alarmLatchFailed,
+        armNextAlarm,
+        bindAlarmEpochToBand,
+        checkSyncStaleness,
+        loadPersistedAlarms,
+        persistedAlarmEpoch,
+        saveArmedAlarmEpoch,
+        saveOnceAlarms;
 import '../sync/band_ownership.dart';
 import '../sync/high_freq_wake_window.dart';
 import '../sync/ios_bg_task.dart';

@@ -12,7 +12,6 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/data/substrate_archive.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
-import 'package:openstrap_edge/state/alarm_schedule.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/sync/background_sync.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';

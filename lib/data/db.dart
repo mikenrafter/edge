@@ -2643,7 +2643,7 @@ class LocalDb {
   /// themselves. A weekday absent from this list has never been configured;
   /// it is NOT the same as a row with `enabled = 0`, and callers must not
   /// collapse the two (see `AlarmScheduleEntry` / `fillDefaultAlarmSchedule`
-  /// in state/alarm_schedule.dart, which is where that distinction is made).
+  /// in alarms/core/legacy_schedule.dart, which is where that distinction is made).
   static Future<List<Map<String, Object?>>> alarmScheduleRows() async {
     final db = await instance;
     return db.query('alarm_schedule');

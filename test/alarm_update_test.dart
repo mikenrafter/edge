@@ -8,7 +8,6 @@ import 'package:openstrap_edge/alarms/core/legacy_schedule.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/integrations/hue.dart';
-import 'package:openstrap_edge/state/alarm_schedule.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/sync/background_sync.dart';
 import 'package:path/path.dart' as p;

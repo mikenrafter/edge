@@ -1,11 +1,13 @@
 // The band alarm's values and calendar rules: the old weekly rows, the alarms
 // that replaced them, and what each is due to do. Pure: every caller passes the
-// time in. lib/state/alarm_schedule.dart arms the band from these.
+// time in. lib/sync/legacy_alarm_service.dart arms the band from these.
 //
 // [AlarmScheduleEntry.weekday] is 0=Mon..6=Sun — the same 0-indexed convention
 // `workout_screen.dart` already uses for weekday array positions. This is a
 // storage/UI indexing choice, not a replacement for `DateTime.weekday`
 // (1=Mon..7=Sun), which every conversion below still goes through explicitly.
+
+import 'dart:convert';
 
 import '../../data/day_label.dart' show dayLabelOf;
 
@@ -740,4 +742,231 @@ DateTime siriTomorrowDateForAlarms(
       enabled: true,
     ),
   );
+}
+
+/// SharedPreferences key for the one-time alarms: a JSON list of unix-second
+/// epochs, each one wake time on one calendar day that fires once and is then
+/// gone. They sit beside the weekly schedule rather than inside it: a weekday
+/// slot is one time that repeats, so a one-off on a weekday that already has an
+/// alarm would have to replace that alarm (and a fired one would have to
+/// switch the weekly one off with it). The strap holds a single armed alarm
+/// either way, so [nextAlarmOccurrence] simply takes the earliest of both, and
+/// once a one-time alarm has fired the next re-arm picks up the weekly one.
+const kOnceAlarmsKey = 'alarm_once';
+
+/// The one-time alarms still ahead of [now], ascending, read from their stored
+/// JSON. Anything malformed or already past is dropped: a stored value can
+/// only ever shorten the list, never make the alarm screen or the arm throw.
+List<int> parseOnceAlarms(String? raw, DateTime now) {
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+    return [
+      for (final v in decoded)
+        if (v is int && v > nowSec) v,
+    ]..sort();
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// [once] with [epoch] added (kept ascending, no duplicates).
+List<int> withOnceAlarm(List<int> once, int epoch) =>
+    {...once, epoch}.toList()..sort();
+
+/// Exactly 7 entries, one per weekday, in weekday order (index == weekday). A
+/// weekday absent from [stored] gets [defaultAlarmHour]:[defaultAlarmMinute],
+/// disabled. This is the ONE place "unconfigured" and "configured but off"
+/// are made to look the same to every caller (the UI always renders 7 rows;
+/// [nextAlarmOccurrence] only ever sees a fully-populated list).
+List<AlarmScheduleEntry> fillDefaultAlarmSchedule(
+  List<AlarmScheduleEntry> stored,
+) {
+  final byWeekday = {for (final e in stored) e.weekday: e};
+  return [
+    for (var w = 0; w < 7; w++)
+      byWeekday[w] ??
+          AlarmScheduleEntry(
+            weekday: w,
+            hour: defaultAlarmHour,
+            minute: defaultAlarmMinute,
+            enabled: false,
+          ),
+  ];
+}
+
+/// Every weekday's row with [hour]:[minute] as its wake time, leaving each
+/// day's enabled state and smart-wake window exactly as they were (so a
+/// weekdays-only schedule stays weekdays-only). Backs the "copy this time to
+/// every day" shortcut (AppState.setWakeTimeAllDays): most people wake at one
+/// time, and the weekly UI otherwise makes them set it a day at a time.
+/// Order and length (always 7) are preserved.
+List<AlarmScheduleEntry> applyWakeTimeToAllDays(
+  List<AlarmScheduleEntry> schedule,
+  int hour,
+  int minute,
+) =>
+    [for (final e in schedule) e.copyWith(hour: hour, minute: minute)];
+
+/// The next enabled occurrence strictly after [now], or null when every
+/// weekday is disabled (or [schedule] is empty). Wraps to next week when this
+/// week's occurrence for a weekday has already passed.
+///
+/// CALENDAR arithmetic throughout (`DateTime(y, m, d + n, h, min)`), not
+/// `Duration` multiples of a day — the same reasoning as
+/// `AlarmScreenView.nextAt`: a `Duration(days: 7)` add is 168 ELAPSED hours,
+/// which is a different wall-clock time across a DST change.
+DateTime? nextAlarmOccurrence(
+  List<AlarmScheduleEntry> schedule,
+  DateTime now, {
+  List<int> once = const [],
+}) {
+  DateTime? best;
+  for (final epoch in once) {
+    final at = DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
+    if (at.isAfter(now) && (best == null || at.isBefore(best))) best = at;
+  }
+  for (final e in schedule) {
+    if (!e.enabled) continue;
+    final entryDow = e.weekday + 1; // DateTime.monday(1)..sunday(7)
+    var daysAhead = (entryDow - now.weekday) % 7;
+    if (daysAhead < 0) daysAhead += 7; // Dart's % can return negative
+    var candidate =
+        DateTime(now.year, now.month, now.day + daysAhead, e.hour, e.minute);
+    // Strictly after `now` — the same instant is treated as past, so an
+    // alarm never arms for "right now" (mirrors AlarmScreenView.nextAt).
+    if (!candidate.isAfter(now)) {
+      candidate =
+          DateTime(now.year, now.month, now.day + daysAhead + 7, e.hour, e.minute);
+    }
+    if (best == null || candidate.isBefore(best)) best = candidate;
+  }
+  return best;
+}
+
+/// The schedule column (0=Mon..6=Sun) a Siri "enable tomorrow's alarm"
+/// request made at [requestedAt] (local time) means.
+///
+/// Normally the next calendar day's. The exception is a request made before
+/// local noon while today's slot is still ahead: asked at 00:40 on a Tuesday
+/// with a 07:00 Tuesday slot, the user is going to bed and the morning they
+/// mean is Tuesday's. Once today's slot time has passed (09:00, already up),
+/// "tomorrow" is the next calendar day again. A fixed hour cut-off gets one of
+/// those two windows wrong; the slot time itself is the boundary. Noon still
+/// bounds it so an evening slot ahead (asked at 15:00 about a 22:00 one) never
+/// reads as "tomorrow". A weekday with no row uses the same default time
+/// [setScheduleDay] would give it.
+int siriTomorrowAlarmWeekday(
+    List<AlarmScheduleEntry> schedule, DateTime requestedAt) {
+  final todayCol = requestedAt.weekday - 1;
+  if (requestedAt.hour < 12) {
+    final today = schedule.firstWhere(
+      (e) => e.weekday == todayCol,
+      orElse: () => AlarmScheduleEntry(
+          weekday: todayCol,
+          hour: defaultAlarmHour,
+          minute: defaultAlarmMinute,
+          enabled: false),
+    );
+    final slot = DateTime(requestedAt.year, requestedAt.month,
+        requestedAt.day, today.hour, today.minute);
+    if (slot.isAfter(requestedAt)) return todayCol;
+  }
+  return DateTime(requestedAt.year, requestedAt.month, requestedAt.day + 1)
+          .weekday -
+      1;
+}
+
+/// The instant to compute the re-arm from right after the alarm armed for
+/// [firedEpoch] (unix sec) fired. The strap fires on its own RTC, which can
+/// run a second or more ahead of the phone (whole-second drift, sub-tolerance
+/// skew, crystal drift over a link that stays up all day), so the fire event
+/// can land just BEFORE the slot on the phone's clock. Computing from plain
+/// `now` then re-picks the slot that just fired and leaves the next day
+/// unarmed. A fire within 30 s of the armed slot is that slot, so floor past
+/// it. A fire well before the slot isn't that slot, so `now` stands. (A
+/// RUN_ALARM buzz is event 58, which never reaches here: it doesn't consume
+/// the armed slot.)
+DateTime alarmRearmFrom(DateTime now, int? firedEpoch) {
+  if (firedEpoch == null) return now;
+  final slot = DateTime.fromMillisecondsSinceEpoch(firedEpoch * 1000);
+  if (slot.difference(now) > const Duration(seconds: 30)) return now;
+  final after = slot.add(const Duration(seconds: 1));
+  return after.isAfter(now) ? after : now;
+}
+
+/// The weekday/hour/minute a legacy single-alarm epoch maps onto, for the
+/// one-time 49→50 seed (see AppState._seedAlarmScheduleFromLegacyEpoch).
+/// [epoch] is unix seconds, LOCAL wall-clock time is what the user saw when
+/// they set it, so this reads `DateTime.fromMillisecondsSinceEpoch` in local
+/// time (not UTC) and maps `DateTime.weekday` (1=Mon..7=Sun) to the 0-indexed
+/// column via `- 1`.
+AlarmScheduleEntry seedEntryFromLegacyEpoch(int epoch) {
+  final at = DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
+  return AlarmScheduleEntry(
+    weekday: at.weekday - 1,
+    hour: at.hour,
+    minute: at.minute,
+    enabled: true,
+  );
+}
+
+/// Whether the user's own weekly schedule has a wake alarm due tonight — an
+/// enabled slot whose next occurrence lands in the same "tonight" window
+/// [alarmArmsTonight] uses. False for someone who never set an alarm (every
+/// slot defaults to off) and for a night deliberately left off, e.g. Friday
+/// for a weekdays-only schedule. The 7pm "no alarm set for tonight" check is
+/// only meaningful when this is true: without it, it went off every evening
+/// for everyone who does not use the band alarm at all.
+///
+/// Searched from noon when [now] is earlier, so a still-ahead alarm THIS
+/// morning cannot shadow tomorrow morning's slot.
+bool scheduleExpectsAlarmTonight(
+  List<AlarmScheduleEntry> schedule,
+  DateTime now, {
+  List<int> once = const [],
+}) {
+  final noon = DateTime(now.year, now.month, now.day, 12);
+  final from = now.isBefore(noon) ? noon : now;
+  final next = nextAlarmOccurrence(schedule, from, once: once);
+  if (next == null) return false;
+  return alarmArmsTonight(next.millisecondsSinceEpoch ~/ 1000, now);
+}
+
+/// When the grace timer fires after a SET. With the auto-retry still to come it
+/// fires just BEFORE the window closes, so the retry reopens "waiting" without
+/// the row flashing "not confirmed" in between; the last window fires just
+/// after it closes, so the UI rebuild lands on the warning.
+Duration alarmGraceTimerDelay(int graceMs, {required bool retryLeft}) =>
+    Duration(milliseconds: retryLeft ? graceMs - 250 : graceMs + 250);
+
+/// How long after the last grace window before the critical "alarm not
+/// confirmed" alert goes out. Still connected = the strap may just be slow
+/// (event 56 can lag by minutes, and a late one still confirms), so hold the
+/// alert back; disconnected = nothing more can arrive, alert now.
+Duration alarmLatchAlertDelay({required bool connected}) =>
+    connected ? const Duration(minutes: 5) : Duration.zero;
+
+/// When the critical "alarm not confirmed" alert is due for an arm made at
+/// [armedAtMs]: both grace windows (first try + the one retry) plus the
+/// connected hold. Persisted at arm time so a relaunch can still send it.
+int alarmLatchAlertAtMs(int armedAtMs, int graceMs) =>
+    armedAtMs +
+    2 * graceMs +
+    alarmLatchAlertDelay(connected: true).inMilliseconds;
+
+/// After a relaunch, how long until the alert the dead process was holding
+/// for [savedEpoch] goes out. [stored] is the persisted `[epoch, alertAtMs]`.
+/// Null when there is nothing to resume: no stored hold, a different alarm,
+/// already confirmed, or the alarm time itself has passed.
+Duration? alarmLatchAlertResumeDelay(List<String>? stored,
+    {required int? savedEpoch, required bool confirmed, required int nowMs}) {
+  if (stored == null || stored.length != 2 || savedEpoch == null) return null;
+  if (confirmed || int.tryParse(stored[0]) != savedEpoch) return null;
+  if (savedEpoch * 1000 <= nowMs) return null;
+  final alertAtMs = int.tryParse(stored[1]);
+  if (alertAtMs == null) return null;
+  return Duration(milliseconds: alertAtMs > nowMs ? alertAtMs - nowMs : 0);
 }

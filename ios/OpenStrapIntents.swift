@@ -338,7 +338,7 @@ struct EnableTomorrowAlarmIntent: AppIntent {
     // 07:00 Tuesday alarm, it is that morning's; asked at 09:00 after that
     // alarm has passed, it is Wednesday's. Only the Dart side has the
     // schedule, so it resolves the weekday (siriTomorrowAlarmWeekday in
-    // lib/state/alarm_schedule.dart) against this instant — not against
+    // lib/alarms/core/legacy_schedule.dart) against this instant — not against
     // whenever the app happens to launch/resume, which may be after midnight.
     let requestedAt = Int(Date().timeIntervalSince1970)
     OpenStrapShared.defaults()?.set(requestedAt, forKey: "enable_tomorrow_alarm_requested_at")

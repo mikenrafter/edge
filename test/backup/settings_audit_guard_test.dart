@@ -152,6 +152,7 @@ const _indirectKeys = <String, List<String>>{
   'lib/state/app_state.dart:_kHealthSync': ['health_sync'],
   'lib/state/app_state.dart:kSleepHmmStagesPref': ['sleep_hmm_stages'],
   'lib/state/app_state.dart:kHabitRemindersKey': ['habit_reminders'],
+  'lib/sync/legacy_alarm_sync.dart:kOnceAlarmsKey': ['alarm_once'],
   'lib/sync/paired_device.dart:_kWornOn': ['paired_worn_on'],
   'lib/sync/paired_device.dart:key': [
     'paired_remote_id', 'paired_serial', 'paired_generation'],

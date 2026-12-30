@@ -44,13 +44,14 @@ import '../ecg/ecg_recovery.dart';
 import '../ecg/ecg_transport.dart';
 import '../notify/notification_center.dart';
 import '../notify/notification_event.dart';
-import '../state/alarm_schedule.dart';
 import 'band_ownership.dart';
 import 'high_freq_wake_window.dart';
 import 'legacy_alarm_sync.dart';
 import '../store/core/reset_gate.dart';
 import 'paired_device.dart';
 import '../band/core/link_policy.dart';
+
+part 'legacy_alarm_service.dart';
 
 /// Headless mirror of the foreground `AlarmConfirmation` self-heal: an
 /// ALARM_SET event (56) means the strap has this arm latched, independent of

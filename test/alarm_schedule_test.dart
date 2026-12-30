@@ -8,7 +8,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:openstrap_edge/alarms/core/legacy_schedule.dart';
-import 'package:openstrap_edge/state/alarm_schedule.dart';
+import 'package:openstrap_edge/sync/background_sync.dart' show awaitAlarmLatch;
 
 void main() {
   group('fillDefaultAlarmSchedule', () {

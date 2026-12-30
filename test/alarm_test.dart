@@ -14,20 +14,20 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/alarms/core/legacy_schedule.dart' show AlarmScheduleEntry;
-import 'package:openstrap_edge/ble/ble_engine.dart';
-import 'package:openstrap_edge/ble/ble_state.dart';
-import 'package:openstrap_edge/state/app_state.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:openstrap_edge/state/alarm_schedule.dart'
+import 'package:openstrap_edge/alarms/core/legacy_schedule.dart'
     show
         alarmGraceTimerDelay,
         alarmLatchAlertAtMs,
         alarmLatchAlertDelay,
         alarmLatchAlertResumeDelay,
-        alarmLatchFailed,
-        armNextScheduledOccurrence,
+        AlarmScheduleEntry,
         nextAlarmOccurrence;
+import 'package:openstrap_edge/ble/ble_engine.dart';
+import 'package:openstrap_edge/ble/ble_state.dart';
+import 'package:openstrap_edge/state/app_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:openstrap_edge/sync/background_sync.dart'
+    show alarmLatchFailed, armNextScheduledOccurrence;
 import 'package:openstrap_edge/sync/sync_policy.dart' show ClockRef;
 import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
 
