@@ -20,6 +20,23 @@ void main() {
   test('fourth fresh unlisted gestures type use fails', () async {
     await checkResolvedFixture(tree(true), true);
   });
+  test('a private import behind a cycle exposes its owner to a part', () async {
+    await checkResolvedFixture(
+      {
+        'gestures/gestures.dart': 'class Value { int answer()=>42; }',
+        'main.dart':
+            "import 'bridge.dart'; import 'gestures/gestures.dart'; "
+            'final value=Value();',
+        'bridge.dart': "import 'main.dart'; final exposed=value;",
+        'fresh.dart': "import 'bridge.dart'; part 'part.dart';",
+        'part.dart': "part of 'fresh.dart'; int read()=>exposed.answer();",
+      },
+      true,
+      from: 'lib/part.dart',
+      to: 'lib/gestures/gestures.dart',
+      reason: 'library uses owner module gestures',
+    );
+  });
   test('active immutable type credit authorizes existing use', () async {
     await checkResolvedFixture(tree(true), false, baseline: pin, pinned: pin);
   });
