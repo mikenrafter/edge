@@ -52,7 +52,7 @@ final class StoredTable {
   // stores that same opaque ID, never the private row or its file path.
   final EraseOwner? eraseOwner;
   // Owners with immutable event identities can refuse a malformed incoming
-  // record or a conflicting edit before D7 writes it on the page transaction.
+  // record or a conflicting edit before a restore writes it on the page transaction.
   final bool Function(Map<String, Object?> row, Map<String, Object?>? local,
       int nowMs)? acceptsRestore;
   EraseKind? get eraseKind => eraseOwner?.kind;
