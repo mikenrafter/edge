@@ -2659,9 +2659,9 @@ class _FlowScreen extends StatelessWidget {
     // to see the end of a session without leaving.
     final stages = <(String, IconData, String, Widget)>[
       ('Pick', LucideIcons.listChecks, 'The catalogue, as the app opens it',
-          const ActivityPicker()),
+          const ActivityPicker(favorites: null)),
       ('Set up', LucideIcons.sliders, 'Goal, target and privacy',
-          ActivitySetup(a)),
+          ActivitySetup(a, favorites: null)),
       ('Live', LucideIcons.circleDot, 'Runs for real, with no band behind it',
           liveFor(a)),
       ('Summary', LucideIcons.flag, 'What this session becomes',

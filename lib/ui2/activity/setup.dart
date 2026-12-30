@@ -48,7 +48,7 @@ class ActivitySetup extends StatefulWidget {
     super.key,
     this.weightKg,
     this.host = ActivityHost.none,
-    this.favorites,
+    required this.favorites,
   });
 
   @override

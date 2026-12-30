@@ -755,7 +755,7 @@ void main() {
       addTearDown(LiveDraft.clear);
 
       await tester.pumpWidget(_frame(
-          ActivitySetup(activityByName('rucking')!, weightKg: 82),
+          ActivitySetup(activityByName('rucking')!, favorites: null, weightKg: 82),
           Brightness.light,
           1.0));
       await tester.pumpAndSettle();
@@ -775,7 +775,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(_frame(
-          ActivitySetup(activityByName('hiking')!, weightKg: 82),
+          ActivitySetup(activityByName('hiking')!, favorites: null, weightKg: 82),
           Brightness.light,
           1.0));
       await tester.pumpAndSettle();
@@ -910,6 +910,7 @@ void main() {
 
       await tester.pumpWidget(_frame(
           ActivitySetup(activityByName('rucking')!,
+              favorites: null,
               weightKg: 82, host: ActivityHost(onStart: (_) async => true)),
           Brightness.light,
           1.0));
@@ -2267,7 +2268,7 @@ void main() {
 
       final a = activityByName('crossfit')!;
       await tester.pumpWidget(
-          _frame(ActivitySetup(a, weightKg: 72.4), Brightness.light, 1.0));
+          _frame(ActivitySetup(a, favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
 
       expect(find.text('45s'), findsOneWidget);
@@ -2291,7 +2292,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(_frame(
-          ActivitySetup(activityByName('running')!, weightKg: 72.4),
+          ActivitySetup(activityByName('running')!, favorites: null, weightKg: 72.4),
           Brightness.light,
           1.0));
       await tester.pumpAndSettle();
@@ -2315,7 +2316,7 @@ void main() {
       // that silently fell back to 45/30/8.
       final a = activityByName('crossfit')!;
       await tester.pumpWidget(
-          _frame(ActivitySetup(a, weightKg: 72.4), Brightness.light, 1.0));
+          _frame(ActivitySetup(a, favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byIcon(LucideIcons.plus).first); // work + 5
@@ -2333,7 +2334,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-          _frame(const ActivityPicker(weightKg: 72.4), Brightness.light, 1.0));
+          _frame(const ActivityPicker(favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
 
       // AnimatedCrossFade builds both of its children whatever it is showing,
@@ -2360,7 +2361,7 @@ void main() {
         activityByName('weight_training')!,
       ];
       await tester.pumpWidget(_frame(
-          ActivityPicker(weightKg: 72.4, mostUsed: mostUsed),
+          ActivityPicker(favorites: null, weightKg: 72.4, mostUsed: mostUsed),
           Brightness.light,
           1.0));
       await tester.pumpAndSettle();
@@ -2381,7 +2382,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-          _frame(const ActivityPicker(weightKg: 72.4), Brightness.light, 1.0));
+          _frame(const ActivityPicker(favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
 
       expect(find.text('QUICK START'), findsOneWidget);
@@ -3207,7 +3208,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-          _frame(const ActivityPicker(weightKg: 72.4), Brightness.light, 1.0));
+          _frame(const ActivityPicker(favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
 
       expect(find.text('Search ${allActivities.length} activities'),
@@ -3229,7 +3230,7 @@ void main() {
       // thing it did was make the calorie line quote '45 min', a duration the
       // user had not chosen and could not see anywhere else on the screen.
       await tester.pumpWidget(_frame(
-          ActivitySetup(activityByName('running')!, weightKg: 72.4),
+          ActivitySetup(activityByName('running')!, favorites: null, weightKg: 72.4),
           Brightness.light,
           1.0));
       await tester.pumpAndSettle();
@@ -3254,7 +3255,7 @@ void main() {
       // MET when there is no body weight. This one has neither to end in, and
       // the point is that it ends in nothing rather than in a placeholder.
       await tester.pumpWidget(
-          _frame(const ActivityPicker(weightKg: 72.4), Brightness.light, 1.0));
+          _frame(const ActivityPicker(favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'general');
       await tester.pumpAndSettle();
@@ -3266,7 +3267,7 @@ void main() {
       // THE SETUP SCREEN. A weight IS set here, so "Calories need your
       // weight" would be a lie about which input is missing.
       await tester.pumpWidget(
-          _frame(ActivitySetup(general, weightKg: 72.4), Brightness.light, 1.0));
+          _frame(ActivitySetup(general, favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
       expect(find.textContaining('per 30 min'), findsNothing);
       expect(find.textContaining('Calories need your weight'), findsNothing);
@@ -3332,7 +3333,7 @@ void main() {
       final padel = activityByName('padel')!;
       final base = _result(Arch.match);
       await tester.pumpWidget(
-          _frame(ActivitySetup(padel, weightKg: 72.4), Brightness.light, 1.0));
+          _frame(ActivitySetup(padel, favorites: null, weightKg: 72.4), Brightness.light, 1.0));
       await tester.pumpAndSettle();
       expect(find.textContaining('No estimate up front'), findsOneWidget);
       expect(find.textContaining('names no activity'), findsNothing);
@@ -3497,6 +3498,7 @@ void main() {
     Future<void> show(bool paired) async {
       await tester.pumpWidget(_frame(
           ActivitySetup(activityByName('running')!,
+              favorites: null,
               key: ValueKey(paired),
               weightKg: 72.4,
               host: ActivityHost(bandPaired: paired)),

@@ -140,7 +140,7 @@ void main() {
       t.view.devicePixelRatio = 3;
       addTearDown(t.view.reset);
       addTearDown(LiveDraft.clear);
-      await t.pumpWidget(_frame(ActivitySetup(hiit, key: UniqueKey())));
+      await t.pumpWidget(_frame(ActivitySetup(hiit, favorites: null, key: UniqueKey())));
       await t.pump();
     }
 

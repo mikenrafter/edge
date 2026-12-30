@@ -117,5 +117,5 @@ void main() { setUpAll(() => r2OpenDb('guide_r6.db')); tearDownAll(LocalDb.close
         for (final unit in oldHovers) { if (unit.attached) expect(unit.hover, isNull, reason: 'F4: the next real step clears previous hovers'); } } finally { await disposeR2(t, m); } });
     testWidgets('R6-pk: leaving the screen and coming back replays the opening', (t) async { final m = await pumpR2Scene(t, scene); try {
         await t.pump(); final overlay = _overlay(t); await until(t, () => overlay.expandCount == 1 && !overlay.isExpanding, frames: 400);
-        m.app.navigator.pop(); await settleLiveGuide(t, frames: 6); m.app.navigator.push(MaterialPageRoute<void>(builder: (_) => const ActivityPicker(weightKg: 70)));
+        m.app.navigator.pop(); await settleLiveGuide(t, frames: 6); m.app.navigator.push(MaterialPageRoute<void>(builder: (_) => const ActivityPicker(favorites: null, weightKg: 70)));
         await settleLiveGuide(t, frames: 4); await until(t, () => overlay.expandCount == 2, frames: 400); } finally { await disposeR2(t, m); } }); }); }

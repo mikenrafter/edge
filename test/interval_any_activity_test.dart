@@ -21,7 +21,7 @@ Future<void> _pump(WidgetTester t, Activity a) async {
     theme: buildTheme(Brightness.light),
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    home: ActivitySetup(a),
+    home: ActivitySetup(a, favorites: null),
   ));
   await t.pump();
   await t.pump(const Duration(milliseconds: 350));

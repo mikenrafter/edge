@@ -556,7 +556,7 @@ void main() {
 
       final walking = activityByName('walking')!;
       // Start ineligible (gallery host), then flip to eligible (live host).
-      await t.pumpWidget(_frame(ActivitySetup(walking)));
+      await t.pumpWidget(_frame(ActivitySetup(walking, favorites: null)));
       await t.pumpAndSettle();
       expect(find.byType(FavoriteStarButton), findsNothing);
 
@@ -569,12 +569,12 @@ void main() {
       expect(find.bySemanticsLabel('Remove Walking from favorites'), findsOneWidget);
 
       // Flip back to ineligible and unmount cleanly.
-      await t.pumpWidget(_frame(ActivitySetup(walking)));
+      await t.pumpWidget(_frame(ActivitySetup(walking, favorites: null)));
       await t.pumpAndSettle();
       expect(find.byType(FavoriteStarButton), findsNothing);
 
       // Same transition on ActivityPicker.
-      await t.pumpWidget(_frame(const ActivityPicker()));
+      await t.pumpWidget(_frame(const ActivityPicker(favorites: null)));
       await t.pumpAndSettle();
       await t.pumpWidget(_frame(ActivityPicker(host: _liveHost, favorites: FavoriteActivities.instance)));
       await t.pumpAndSettle();
@@ -591,11 +591,11 @@ void main() {
       addTearDown(t.view.reset);
 
       final walking = activityByName('walking')!;
-      await t.pumpWidget(_frame(ActivitySetup(walking)));
+      await t.pumpWidget(_frame(ActivitySetup(walking, favorites: null)));
       await t.pumpAndSettle();
       expect(find.byType(FavoriteStarButton), findsNothing);
 
-      await t.pumpWidget(_frame(const ActivityPicker()));
+      await t.pumpWidget(_frame(const ActivityPicker(favorites: null)));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), 'Walking');
       await t.pumpAndSettle();

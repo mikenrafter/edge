@@ -39,7 +39,7 @@ class ActivityPicker extends StatefulWidget {
     super.key,
     this.weightKg,
     this.host = ActivityHost.none,
-    this.favorites,
+    required this.favorites,
     this.mostUsed = const [],
     this.onPick,
   });
