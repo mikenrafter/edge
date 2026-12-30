@@ -25,7 +25,8 @@ class ActivityFacts {
   final Track track;
 
   /// Metabolic equivalent of task — the honest basis for a calorie estimate.
-  /// Compendium of Physical Activities, Ainsworth et al.
+  /// Ainsworth et al., Compendium of Physical Activities, 2011 update,
+  /// Med Sci Sports Exerc 43(8):1575-81.
   ///
   /// NULL for a row the compendium cannot price. 'General workout' means the
   /// user did not say what they did, and the compendium prices named
