@@ -119,6 +119,12 @@ void main() {
     final merged = stored.applyDraft(loaded, draft);
     expect(merged.tags, ['new', 'added']);
     expect(merged.note, 'text A B');
+    expect(merged.applyDraft(loaded, draft).note, 'text A B');
+    // The common prefix cannot count towards an already committed suffix.
+    final initial = JournalDay(_date, [], '10');
+    final first = JournalDay(_date, [], '100');
+    final other = JournalDay(_date, [], '1000');
+    expect(first.applyDraft(initial, other).note, '1000');
     expect(stored.applyDraft(loaded, loaded).note, 'text A');
     expect(stored.applyDraft(loaded, stored).note, 'text A');
     expect(loaded.applyDraft(loaded, JournalDay(_date, [], '')).note, '');

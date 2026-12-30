@@ -52,7 +52,7 @@ final class JournalDay {
       throw const JournalConflict();
     }
     final suffix = draft.substring(loaded.length);
-    if (note.endsWith(suffix)) return note;
+    if (note.substring(loaded.length).endsWith(suffix)) return note;
     return note + suffix;
   }
 }
