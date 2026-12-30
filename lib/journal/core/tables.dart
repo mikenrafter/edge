@@ -28,6 +28,25 @@ bool _accept(Map<String, Object?> row, Map<String, Object?>? here, int nowMs) {
   return true;
 }
 
+/// Delete by frozen log day, which can differ from the phone's current day.
+/// The caller chunks day parameters and owns the day deletion transaction.
+Future<int> eraseMomentsForDays(Transaction txn, List<String> days, int nowMs) async {
+  final slots = List.filled(days.length, '?').join(',');
+  var deleted = 0;
+  // Removing every selected row advances the page without an OFFSET.
+  while (true) {
+    final page = await txn.query('moment', columns: ['id'],
+        where: 'day_id IN ($slots)', whereArgs: days, limit: 400);
+    for (final row in page) {
+      if (!await EraseMarker.deleteIn(txn, momentTable, row['id'] as String, nowMs)) {
+        throw StateError('Selected moment was not deleted');
+      }
+      deleted++;
+    }
+    if (page.length < 400) return deleted;
+  }
+}
+
 final class _MomentErase implements EraseOwner {
   const _MomentErase();
 

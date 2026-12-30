@@ -1,4 +1,5 @@
 import '../journal/core/journal_days.dart';
+import '../journal/core/tables.dart' show eraseMomentsForDays;
 import 'transaction_hooks.dart';
 import 'open_schema.dart';
 import 'restore_classification.dart' show kRestoreClassification;
