@@ -16,7 +16,7 @@ import '../screens/home_screen.dart' show unitsOf;
 import '../screens/metric_detail.dart' show detailScaffold;
 import '../screens/slot_scrub.dart';
 import '../ui2.dart';
-import 'catalogue.dart' show exerciseByKey;
+import 'catalogue.dart' show ExercisePresentation, exerciseByKey;
 import 'exercise_drawing.dart';
 import 'exercise_icon.dart';
 import 'summary.dart';
