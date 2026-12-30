@@ -32,6 +32,8 @@
 // rate ran high" card in `sleep_detail._unusual` rather than stacking on it.
 // Two cards about one night are two observations as far as the reader can tell.
 
+import '../../journal/core/journal_days.dart';
+import '../../store/core/small_stores.dart' show Done, StepFailed;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -421,55 +423,44 @@ class _RoughNightCardState extends State<RoughNightCard> {
     widget.onDismiss?.call();
   }
 
-  /// Agreeing writes the tags the user picked onto that night, MERGED into
-  /// whatever was already logged.
-  ///
-  /// Each tag lands on the day [roughNightTagDays] picks for it — behaviour
-  /// tags on the evening before, so they pair with this night and not the next.
-  /// `postJournal` replaces the row's whole tag set, so each stored day is read
-  /// first — the same read-merge the compose screen does. Nothing numeric is
-  /// written: the card asked whether, not how much, and a quantity nobody gave
-  /// is a fabricated one. "Add how much" leads to the editor that does ask.
+  // The two dates commit independently. A retry must not undo a removal
+  // made elsewhere on a day that already succeeded.
+  final _saved = <String>{};
+  JournalEdit? _edit;
+
   Future<void> _save() async {
     if (_saving || _picked.isEmpty) return;
     setState(() {
       _saving = true;
       _failed = false;
-      _partial = false;
     });
-    var wrote = false;
+    final app = context.read<AppState>();
+    var changed = false;
     try {
-      final repo = context.read<AppState>().repo;
-      if (repo == null) {
-        setState(() => _failed = true);
-        return;
-      }
-      final byDay = roughNightTagDays(widget.night.day, _picked);
-      final rows = <String, Map<String, dynamic>>{};
-      for (final e in await repo.getJournal(range: '30d')) {
-        final d = e['date'];
-        if (d is String && byDay.containsKey(d)) rows[d] = e;
-      }
+      final repo = app.repo;
+      if (repo == null) throw StateError('Journal unavailable');
+      final edit = _edit ??= repo.journalDays.capture();
+      final byDay = roughNightTagDays(widget.night.day, _picked.difference(_saved));
       for (final MapEntry(key: day, value: picked) in byDay.entries) {
-        final row = rows[day];
-        final tags = <String>{
-          ...?(row?['tags'] as List?)?.map((t) => t.toString()),
-          ...picked,
-        };
-        await repo.postJournal(
-          day,
-          tags.toList(),
-          (row?['note'] as String?) ?? '',
-        );
-        wrote = true;
-        BriefingStore.markJournalDone(day);
+        final result = await edit(day, (current) => JournalDay(day, [
+          ...current.tags,
+          for (final tag in picked)
+            if (!current.tags.contains(tag)) tag,
+        ], current.note));
+        if (result is StepFailed) throw result.error;
+        if (!mounted) return;
+        _saved.addAll(picked);
+        if (result is Done) {
+          changed = true;
+          BriefingStore.markJournalDone(day);
+        }
       }
-      if (mounted) unawaited(context.read<AppState>().refreshAiReminders());
-      _dismiss();
+      if (mounted) _dismiss();
     } catch (_) {
-      if (mounted) setState(() => (_failed = true, _partial = wrote));
+      if (mounted) setState(() => (_failed = true, _partial = _saved.isNotEmpty));
     } finally {
       if (mounted) setState(() => _saving = false);
+      if (changed) unawaited(app.refreshAiReminders());
     }
   }
 
@@ -479,7 +470,7 @@ class _RoughNightCardState extends State<RoughNightCard> {
     final l = AppLocalizations.of(c);
     final n = widget.night;
 
-    return Surface(
+    return AbsorbPointer(absorbing: _saving, child: Surface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -536,7 +527,7 @@ class _RoughNightCardState extends State<RoughNightCard> {
           if (_ask == 'on') ..._question(c, p, n) else ..._invite(c, p),
         ],
       ),
-    );
+    ));
   }
 
   /// The half nobody sees until they ask for it. The action names nothing that

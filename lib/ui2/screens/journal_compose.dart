@@ -9,6 +9,8 @@
 // the ceiling exists so one mis-tap cannot enter forty coffees and dominate
 // every correlation that field appears in for months.
 
+import '../../journal/core/journal_days.dart';
+import '../../store/core/small_stores.dart' show Done, StepFailed;
 import '../../l10n/date_text.dart';
 import '../../l10n/display_text.dart';
 import 'dart:async';
@@ -56,6 +58,9 @@ class _JournalEditor extends StatefulWidget {
 }
 
 typedef _Entry = ({
+  LocalRepository repo,
+  JournalEdit edit,
+  Future<void> Function(Future<void> Function()) save,
   List<JournalFieldSpec> specs,
   Map<String, JournalMetricValue> values,
   Set<String> tags,
@@ -80,6 +85,8 @@ class _JournalComposeState extends State<_JournalEditor> {
   Set<String> get _loadedTags => _model.last?.tags ?? const {};
   String get _loadedNote => _model.last?.note ?? '';
   bool _saving = false;
+  bool _metricsCommitted = false;
+  JournalDraft? _submission;
 
   @override
   void initState() {
@@ -117,6 +124,8 @@ class _JournalComposeState extends State<_JournalEditor> {
     // A draft can still use the coach without a store. A refused read,
     // however, must lead to retry before the user can edit the saved day.
     if (repo == null) return null;
+    final edit = repo.journalDays.capture();
+    final save = repo.captureJournalSave();
     final specs = await repo.getJournalFields();
     var values = await repo.getJournalMetrics(_date);
     if (_intakeDay != _date) {
@@ -128,15 +137,15 @@ class _JournalComposeState extends State<_JournalEditor> {
           if (_intakeKeys.contains(e.key)) e.key: e.value,
       };
     }
-    Map<String, dynamic>? today;
-    for (final e in await repo.getJournal(range: '30d')) {
-      if (e['date'] == _date) today = e;
-    }
+    final today = await repo.getJournalDay(_date);
     return (
+      repo: repo,
+      edit: edit,
+      save: save,
       specs: specs,
       values: {...values},
-      tags: {...?(today?['tags'] as List?)?.map((t) => t.toString())},
-      note: (today?['note'] as String?) ?? '',
+      tags: {...today.tags},
+      note: today.note,
     );
   }
 
@@ -262,19 +271,33 @@ class _JournalComposeState extends State<_JournalEditor> {
   }
 
   Future<void> _save() async {
+    if (_saving || _addingField) return;
     final app = context.read<AppState>();
-    final repo = app.repo;
-    if (repo == null) return;
+    final entry = _model.last;
+    bool changed = false;
+    FocusScope.of(context).unfocus();
     setState(() => _saving = true);
     try {
-      await _write(repo);
+      if (entry == null || app.repo != entry.repo) {
+        throw StateError('Journal unavailable');
+      }
+      final text = _note.text;
+      final draft = JournalDay(_date, _tags, text == entry.note ? text : text.trim());
+      final loaded = JournalDay(_date, entry.tags, entry.note);
+      final prior = _submission;
+      final save = _submission = prior != null && prior.draft.sameContent(draft)
+          ? prior : JournalDraft(loaded, draft, entry.edit);
+      final values = {..._values};
+      await entry.save(() async {
+        if (!mounted || app.repo != entry.repo) throw StateError('Editor closed');
+        await _writeMetrics(entry, values);
+        if (!mounted || app.repo != entry.repo) throw StateError('Editor closed');
+        final result = await save.submit();
+        if (result is StepFailed) throw result.error;
+        changed = result is Done || _metricsCommitted;
+      });
     } catch (_) {
-      // Any throw here used to escape unhandled and leave Save spinning with
-      // no message. The form keeps the user's edits so a retry writes them;
-      // the retry re-reads the day, so metrics a failed run already wrote are
-      // not doubled.
       if (!mounted) return;
-      setState(() => _saving = false);
       final l = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -282,46 +305,42 @@ class _JournalComposeState extends State<_JournalEditor> {
                 'Not saved — your entry is still here. Try again.')),
       );
       return;
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    // Today's "How was today?" is already armed; a rated day moves it to
-    // tomorrow, and only a re-arm does that. Before the mounted check: leaving
-    // the screen mid-save must not leave the stale nudge armed.
-    unawaited(app.refreshAiReminders());
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
+    if (changed) {
+      BriefingStore.markJournalDone(_date);
+      unawaited(app.refreshAiReminders());
+    }
+    if (mounted) Navigator.of(context).pop(true);
   }
 
-  Future<void> _write(LocalRepository repo) async {
-    // Both writes REPLACE the day, and the strap's double-tap (a glass of
-    // water, a moment tag) writes the same day while this screen is open.
-    // Re-read and lay only this screen's own edits over it, or Save puts the
-    // snapshot from when the screen opened back and the tap is lost.
+  Future<void> _writeMetrics(_Entry entry, Map<String, JournalMetricValue> values) async {
+    final original = entry.values;
     for (final intake in [false, true]) {
       if (intake && _intakeDay == _date) break;
-      await repo.editJournalMetrics(intake ? _intakeDay : _date, (metrics) {
-        for (final k in {..._loadedValues.keys, ..._values.keys}) {
-          if (_intakeKeys.contains(k) != intake && _intakeDay != _date) continue;
-          final v = _values[k];
-          if (v == _loadedValues[k]) continue;
-          if (v == null) {
-            metrics.remove(k);
+      final keys = {
+        for (final key in {...original.keys, ...values.keys})
+          if ((_intakeDay == _date || _intakeKeys.contains(key) == intake) &&
+              original[key] != values[key]) key,
+      };
+      if (keys.isEmpty) continue;
+      void apply(Map<String, JournalMetricValue> day) {
+        for (final key in keys) {
+          final value = values[key];
+          if (value == null) {
+            day.remove(key);
           } else {
-            metrics[k] = v;
+            day[key] = value;
           }
         }
-      });
-    }
-    final tags = <String>{};
-    for (final e in await repo.getJournal(range: '30d')) {
-      if (e['date'] == _date) {
-        tags.addAll(((e['tags'] as List?) ?? const []).map((t) => t.toString()));
       }
+      await entry.repo.editJournalMetrics(intake ? _intakeDay : _date, apply);
+      // Advance only the fields that committed. A later failed text write
+      // must not let a retry overwrite another writer's intervening glass.
+      apply(original);
+      _metricsCommitted = true;
     }
-    tags
-      ..removeAll(_loadedTags.difference(_tags))
-      ..addAll(_tags);
-    await repo.postJournal(_date, tags.toList(), _note.text.trim());
-    BriefingStore.markJournalDone(_date);
   }
 
   bool get _dirty =>
@@ -338,9 +357,9 @@ class _JournalComposeState extends State<_JournalEditor> {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
     return PopScope(
-      canPop: !_dirty || _saving,
+      canPop: !_dirty && !_saving,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
+        if (didPop || _saving) return;
         final discard = await showDialog<bool>(
           context: c,
           builder: (dc) => AlertDialog(
@@ -359,7 +378,7 @@ class _JournalComposeState extends State<_JournalEditor> {
         );
         if (discard == true && c.mounted) Navigator.of(c).pop();
       },
-      child: Scaffold(
+      child: AbsorbPointer(absorbing: _saving, child: Scaffold(
       backgroundColor: p.bg,
       body: SafeArea(
         child: Column(
@@ -567,7 +586,7 @@ class _JournalComposeState extends State<_JournalEditor> {
           ],
         ),
       ),
-    ));
+    )));
   }
 }
 

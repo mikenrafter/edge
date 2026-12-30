@@ -49,19 +49,50 @@ final class JournalDay {
   }
 
   String _mergeNote(String loaded, String draft) {
-    if (draft == loaded || draft == note) return note;
+    if (draft == loaded) return note;
     if (note == loaded) return draft;
     if (!note.startsWith(loaded) || !draft.startsWith(loaded)) {
+      if (draft == note) return note;
       throw const JournalConflict();
     }
-    final suffix = draft.substring(loaded.length);
-    if (note.substring(loaded.length).endsWith(suffix)) return note;
-    return note + suffix;
+    // Two authors can append exactly the same text. Only JournalDraft knows
+    // whether this submission has already committed.
+    return note + draft.substring(loaded.length);
   }
 }
 
 typedef JournalChange = JournalDay Function(JournalDay);
 typedef JournalEdit = Future<Step> Function(String dayId, JournalChange change);
+
+/// A save belongs to this editor draft. Keep the object through retries.
+/// A second editor gets its own identity even when every character matches.
+/// This receipt lives as long as the draft. No note text is logged or cached
+/// outside the editor, and a failed attempt can read the day again.
+final class JournalDraft {
+  JournalDraft(this.loaded, this.draft, this._edit);
+
+  final JournalDay loaded;
+  final JournalDay draft;
+  final JournalEdit _edit;
+  Future<Step>? _submission;
+
+  Future<Step> submit() async {
+    final previous = _submission;
+    if (previous != null) {
+      final result = await previous;
+      return result is StepFailed ? result : const AlreadyDone();
+    }
+    try {
+      final result = await (_submission = _edit(loaded.dayId,
+          (current) => current.applyDraft(loaded, draft)));
+      if (result is StepFailed) _submission = null;
+      return result;
+    } catch (error) {
+      _submission = null;
+      return StepFailed(error);
+    }
+  }
+}
 
 abstract interface class JournalDays {
   /// Read the current day, transform once synchronously and commit atomically.

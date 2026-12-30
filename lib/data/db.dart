@@ -12692,6 +12692,12 @@ class LocalDb {
     await _ldbPutJournal(db, date, tagsJson, note);
   }
 
+  static Future<Map<String, Object?>?> journalRow(String dayId) async {
+    final db = await instance;
+    return (await db.query('journal', columns: ['tags_json', 'note'],
+        where: 'date = ?', whereArgs: [dayId], limit: 1)).firstOrNull;
+  }
+
   /// Recent journal rows, newest first. [sinceDaysEpoch] (a YYYY-MM-DD label) is
   /// an optional inclusive lower bound on `date`.
   static Future<List<Map<String, dynamic>>> journalRows({

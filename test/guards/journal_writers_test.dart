@@ -27,7 +27,7 @@ const _limits = {
   'JournalDayStore': {'lib/main.dart': 2, _store: 1},
   'importJournalCsvFile': {_csv: 1, _welcome: 1},
   'journalDays': {
-    _api: 1, _repo: 3, _app: 7, _editor: 1, _rough: 1, _coach: 1,
+    _api: 1, _repo: 3, _app: 8, _editor: 1, _rough: 1, _coach: 1,
     _welcome: 1, 'lib/main.dart': 1,
   },
 };

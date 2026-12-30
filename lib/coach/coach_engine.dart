@@ -11,6 +11,8 @@
 // surface, implemented on-device by the future analytics re-layer. The LLM call
 // itself still uses `http` directly (BYOK, the user's own provider — not our backend).
 
+import '../journal/core/journal_days.dart';
+import '../store/core/small_stores.dart' show Done, StepFailed;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -1256,30 +1258,25 @@ class CoachEngine {
         case 'log_journal':
           final journalDate =
               CoachActions.day(args['date'], rolloverMin: Prefs.logDayRollover);
+          final edit = api.journalDays.capture();
           return await _action(confirm, ActionRequest(
             tool: name, title: 'Log journal',
             summary: 'Add journal for $journalDate: tags ${args['tags'] ?? []}, note "${args['note'] ?? ''}".',
             args: args,
           ), () async {
-            // postJournal replaces the day's whole row, so the stored day is
-            // read and merged first — otherwise "log that I had coffee" wipes
-            // every tag and note already logged for that day.
-            Map<String, dynamic>? row;
-            for (final e in await api.getJournal(range: 'all')) {
-              if (e['date'] == journalDate) row = e;
-            }
-            final merged = mergeJournalEntry(
-              existingTags: ((row?['tags'] as List?) ?? const [])
-                  .map((e) => '$e')
-                  .toList(),
-              existingNote: (row?['note'] as String?) ?? '',
-              newTags: ((args['tags'] as List?) ?? const [])
-                  .map((e) => '$e')
-                  .toList(),
-              newNote: '${args['note'] ?? ''}',
-            );
-            await api.postJournal(journalDate, merged.tags, merged.note);
-            BriefingStore.markJournalDone(journalDate);
+            final tags = ((args['tags'] as List?) ?? const [])
+                .map((e) => '$e').toList();
+            final result = await edit(journalDate, (day) {
+              final merged = mergeJournalEntry(
+                existingTags: day.tags,
+                existingNote: day.note,
+                newTags: tags,
+                newNote: '${args['note'] ?? ''}',
+              );
+              return JournalDay(journalDate, merged.tags, merged.note);
+            });
+            if (result is StepFailed) return 'Journal could not be saved.';
+            if (result is Done) BriefingStore.markJournalDone(journalDate);
             return 'Journal saved.';
           });
         case 'log_period':

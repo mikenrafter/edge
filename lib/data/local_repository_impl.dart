@@ -46,6 +46,7 @@ import 'json_fallback.dart' show crossdayInputFirstDateOf;
 import 'activity_store.dart';
 import '../models/activity_suggestion.dart';
 import 'journal_fields.dart';
+import 'storage_operation.dart' show withStorageOperation;
 import '../band/core/device_catalogue.dart' show deviceLabel;
 import 'local_repository.dart';
 import 'series_codec.dart';
@@ -3565,6 +3566,24 @@ class LocalRepositoryImpl extends LocalRepository {
           'note': (r['note'] as String?) ?? '',
         },
     ];
+  }
+
+  @override
+  Future<JournalDay> getJournalDay(String date) async {
+    final row = await LocalDb.journalRow(date);
+    return JournalDay(date, _decodeStrList(row?['tags_json']), row?['note'] as String? ?? '');
+  }
+
+  @override
+  Future<void> Function(Future<void> Function()) captureJournalSave() {
+    final generation = LocalDb.generationForWrite;
+    // Keep reset and import out between the separate metric and text commits.
+    return (save) => withStorageOperation(() async {
+      if (generation != LocalDb.generationForWrite) {
+        throw StateError('Journal changed during editing');
+      }
+      await save();
+    });
   }
 
   @override

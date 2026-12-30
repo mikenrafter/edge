@@ -129,7 +129,7 @@ void main() {
     await repo.postJournal(date, tags, rows.single['note'] as String);
     final actual = await LocalDb.journalRows();
     expect(jsonDecode(actual.single['tags_json'] as String), [tag, tag],
-      reason: 'The live moment behavior is deferred to D9b/c');
+      reason: 'Compatibility replacement preserves repeated historical tags');
   });
 
   test('only the same submitted draft is a replay', () async {
@@ -160,14 +160,14 @@ void main() {
     expect(merged.tags, [tag, 'new', tag, 'added']);
     expect(merged.applyDraft(loaded, draft).tags, merged.tags);
     expect(merged.note, 'text A B');
-    expect(merged.applyDraft(loaded, draft).note, 'text A B');
+    expect(merged.applyDraft(loaded, draft).note, 'text A B B');
     // The common prefix cannot count towards an already committed suffix.
     final initial = JournalDay(_date, [], '10');
     final first = JournalDay(_date, [], '100');
     final other = JournalDay(_date, [], '1000');
     expect(first.applyDraft(initial, other).note, '10000');
     expect(stored.applyDraft(loaded, loaded).note, 'text A');
-    expect(stored.applyDraft(loaded, stored).note, 'text A');
+    expect(stored.applyDraft(loaded, stored).note, 'text A A');
     expect(loaded.applyDraft(loaded, JournalDay(_date, [], '')).note, '');
     expect(() => stored.applyDraft(loaded, JournalDay(_second, [], '')), throwsArgumentError);
     await days.edit(_date, (_) => stored);

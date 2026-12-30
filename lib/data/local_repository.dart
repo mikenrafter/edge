@@ -328,6 +328,21 @@ abstract class LocalRepository {
   // ── journal + correlation engine ──────────────────────────────────────────────
   Future<List<Map<String, dynamic>>> getJournal({String range = '30d'}) =>
       throw UnimplementedError('re-layer: getJournal');
+  /// Production reads by primary key, including dates outside the recent list.
+  Future<JournalDay> getJournalDay(String date) async {
+    for (final row in await getJournal(range: 'all')) {
+      if (row['date'] == date) {
+        return JournalDay(date, (row['tags'] as List? ?? []).cast<String>(),
+            row['note'] as String? ?? '');
+      }
+    }
+    return JournalDay(date, [], '');
+  }
+
+  /// Bind numeric writes when opening the form, before loading the fields.
+  Future<void> Function(Future<void> Function()) captureJournalSave() =>
+      (save) => save();
+
   JournalDays get journalDays => const UnavailableJournalDays();
 
   Future<void> postJournal(String date, List<String> tags, String note) =>

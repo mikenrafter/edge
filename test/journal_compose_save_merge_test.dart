@@ -4,6 +4,8 @@
 // put back to the old value on Save.
 
 import 'package:flutter/material.dart';
+import 'package:openstrap_edge/journal/core/journal_days.dart';
+import 'support/journal_days_fixture.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -18,6 +20,10 @@ import 'package:openstrap_edge/ui2/screens/journal_compose.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 
 class _Repo extends LocalRepository {
+  @override
+  late final TestDays journalDays = TestDays(
+    (date) => JournalDay(date, tags, ''), postJournal);
+
   Map<String, JournalMetricValue> metrics = {
     'water_ml': const JournalMetricValue(500),
   };
