@@ -5,5 +5,8 @@ if (( $# < 2 )); then
   exit 2
 fi
 TIMEFORMAT="[static] $1 wall=%3Rs"
+if [[ $1 == borders ]]; then
+  TIMEFORMAT+=" cpus=$(getconf _NPROCESSORS_ONLN) worker=${BORDER_WORKER_TYPE:-unspecified}"
+fi
 shift
 time "$@"

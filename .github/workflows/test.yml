@@ -95,7 +95,11 @@ jobs:
         run: bash .github/scripts/time_check.sh sql-ownership dart test/guards/sql_ownership_probe.dart
       - name: Check physical preference openers against the shrinking inventory
         run: bash .github/scripts/time_check.sh preference-inventory dart test/guards/preference_inventory.dart
+      # Enforce the verdict. Keep timing advisory until fresh workers have
+      # enough headroom for the 120-second gate.
       - name: Check module borders and import inventory
+        env:
+          BORDER_WORKER_TYPE: ubuntu-latest
         run: bash .github/scripts/time_check.sh borders dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
       - name: Check folded main numbers
         run: bash .github/scripts/time_check.sh main-numbers dart run tool/check_main_numbers.dart --base "$BORDER_BASE"
