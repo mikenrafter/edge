@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Step;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/journal_fields.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
@@ -21,7 +21,7 @@ const old = 'moment 11:23';
 class _Repo extends LocalRepository {
   final rows = {date: JournalDay(date, [old, old, 'sick'], 'base')};
   @override
-  late final journalDays = TestDays(
+  late final TestDays journalDays = TestDays(
     (id) => rows[id] ?? JournalDay(id, [], ''),
     (id, tags, note) async => rows[id] = JournalDay(id, tags, note),
   );

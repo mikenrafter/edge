@@ -32,7 +32,7 @@ class _FakeRepo extends LocalRepository {
   final List<Map<String, dynamic>> journal = [];
 
   @override
-  late final journalDays = TestDays((day) {
+  late final TestDays journalDays = TestDays((day) {
     final row = journal.where((e) => e['date'] == day).firstOrNull;
     return JournalDay(day, (row?['tags'] as List? ?? []).cast<String>(), row?['note'] ?? '');
   }, postJournal);
