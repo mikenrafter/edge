@@ -342,7 +342,7 @@ void main() {
     expect(plan(left: hour + tick), lease(hour + tick));
     expect(plan(left: hour), renewed);
     expect(plan(left: -tick), renewed);
-    expect(plan(reason: 'smart_wake', left: hour * 2), renewed);
+    expect(plan(reason: 'smart_wake', left: hour * 5), renewed);
     expect(
       plan(left: hour * 5),
       lease(hour * 5),
