@@ -132,6 +132,22 @@ void main() {
       reason: 'The live moment behavior is deferred to D9b/c');
   });
 
+  test('only the same submitted draft is a replay', () async {
+    final loaded = JournalDay(_date, [], 'base');
+    final draft = JournalDay(_date, [], 'base B');
+    await days.edit(_date, (_) => JournalDay(_date, [], 'base A B'));
+    final save = JournalDraft(loaded, draft, days.capture());
+    final results = await Future.wait([save.submit(), save.submit()]);
+    expect(results.whereType<Done>(), hasLength(1));
+    expect(results.whereType<AlreadyDone>(), hasLength(1));
+    expect((await row())['note'], 'base A B B');
+    await days.edit(_date, (_) => JournalDay(_date, [], 'base B'));
+    expect(await save.submit(), isA<AlreadyDone>());
+    expect((await row())['note'], 'base B');
+    expect(await JournalDraft(loaded, draft, days.capture()).submit(), isA<Done>());
+    expect((await row())['note'], 'base B B');
+  });
+
   test('draft_merges_deltas_or_refuses_conflicting_notes', () async {
     final input = ['old', 'remove', 'old'];
     final loaded = JournalDay(_date, input, 'text');
