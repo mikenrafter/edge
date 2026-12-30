@@ -30,7 +30,7 @@
 // Pure and synchronous: the caller owns the clock, the persisted values and the
 // notification plugin. See device_alerts.dart for the wiring.
 
-import '../sync/sync_policy.dart' show kMinPlausibleUnix;
+import '../band/core/link_policy.dart' show kMinPlausibleUnix;
 
 /// Why a charging event did (or did not) raise an alert. Returned instead of a
 /// bare bool so the caller can log the reason — the failure this fixes was

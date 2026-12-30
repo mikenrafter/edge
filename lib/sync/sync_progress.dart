@@ -13,7 +13,7 @@
 /// until 07:30"), which is what someone waking up wants to know.
 library;
 
-import 'sync_policy.dart' show plausibleRecordInstant;
+import '../band/core/link_policy.dart' show plausibleRecordInstant;
 
 class DownloadProgress {
   const DownloadProgress({

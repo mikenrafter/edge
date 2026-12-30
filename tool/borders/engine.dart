@@ -28,6 +28,13 @@ const ownerImports = {
   'alarms': {'store', 'band', 'haptics', 'days', 'notify', 'platform'},
 };
 const coreMain = {'lib/data/day_label.dart', 'lib/sync/sync_policy.dart'};
+
+/// The one re-export a core helper may make. Its shown names are pinned by
+/// test/guards/sync_policy_export_test.dart.
+const policyExport = (
+  'lib/sync/sync_policy.dart',
+  'lib/band/core/link_policy.dart',
+);
 const mainOwnerUsers = {'lib/app_owners.dart': 'D0', 'lib/main.dart': 'D0'};
 const assembly = 'lib/app_owners.dart';
 const boardFile = 'lib/band/core/band_board.dart';
@@ -106,6 +113,12 @@ class BorderEdge {
   final bool conditionalAlternative, conditional;
   String get pair => '$from -> $to';
   String get key => '$kind:$pair';
+  bool get isPolicyExport =>
+      kind == 'export' &&
+      (from, to) == policyExport &&
+      hasShow &&
+      !conditional &&
+      !conditionalAlternative;
   bool get narrowSql =>
       hasShow &&
       hidden.isEmpty &&
@@ -414,7 +427,10 @@ class BorderEngine {
           !policy.allowsSignedDependency(origin.path, edge.kind, edge.to)) {
         fail('signed leaf reaches app');
       }
-      if (direct && coreMain.contains(origin.path) && target.local) {
+      if (direct &&
+          coreMain.contains(origin.path) &&
+          target.local &&
+          !edge.isPolicyExport) {
         fail('core helper imports app');
       }
 

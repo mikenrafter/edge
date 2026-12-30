@@ -178,7 +178,7 @@ import '../store/core/reset_gate.dart';
 import '../sync/ios_shortcut_sync.dart';
 import '../sync/shortcut_sync_task.dart';
 import '../sync/paired_device.dart';
-import '../sync/sync_policy.dart'
+import '../band/core/link_policy.dart'
     show
         BandPromptPolicy,
         BandPromptRequest,

@@ -15,7 +15,7 @@ import 'dart:math';
 import 'package:openstrap_protocol/openstrap_protocol.dart'
     show alarmRev1Payload, alarmSetEventEpoch, setAlarmReplyEchoEpoch;
 
-import '../sync/sync_policy.dart'
+import '../band/core/link_policy.dart'
     show
         isPlausibleUnix,
         kForeignHistoryQuietSeconds,

@@ -46,8 +46,26 @@ import 'package:openstrap_protocol/openstrap_protocol.dart';
 import '../data/db.dart';
 import '../data/models.dart';
 import '../platform/tasker_bridge.dart';
+import '../band/core/link_policy.dart';
 import '../band/core/paired_metadata.dart' show cleanDeviceLabel;
-import '../sync/sync_policy.dart';
+import '../sync/sync_policy.dart'
+    show
+        AutoContinueRun,
+        BackfillContinuation,
+        BackfillPolicy,
+        BackfillTrigger,
+        BatteryPolicy,
+        BondRefusalGiveUp,
+        desiredLinkPriority,
+        EmptySyncTracker,
+        FrameCorruptionDetector,
+        HistoricalSyncCommandPolicy,
+        kBatteryPollIntervalSeconds,
+        LinkPriority,
+        MarginalRadioDetector,
+        NoDurableProgressEscalation,
+        PostBondTimeoutLoopDetector,
+        StuckStrapDetector;
 import 'adapters/_registry.dart';
 import 'android_native_name.dart';
 import 'ble_state.dart';
