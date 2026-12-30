@@ -225,9 +225,10 @@ void main() {
         'refreshWidget(repository(getProfileMap:()=>profile.toMap()))',
       ]);
     }
-    expect(_calls(bg, 'run'), [
-      "run(repository,refreshWidget,syncOnly:mode=='sync')",
-    ]);
+    expect(
+      _calls(bg, 'run'),
+      contains("run(repository,refreshWidget,syncOnly:mode=='sync')"),
+    );
     expect(
       _calls(bg, '_refreshWidgetSnapshot'),
       List.filled(2, '_refreshWidgetSnapshot(profile,repository,refreshWidget)'),

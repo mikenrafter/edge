@@ -102,6 +102,7 @@ void main() {
         'reset',
         const Duration(seconds: 2),
         createLocalRepository,
+        (_) async {},
       );
       expect(result.status, 'failed');
       expect(HeadlessSyncGate.busy, isFalse);
@@ -186,6 +187,7 @@ void main() {
         'unpaired',
         const Duration(seconds: 2),
         createLocalRepository,
+        (_) async {},
       );
       expect(result.toMap(), {'status': 'notPaired', 'records': 0});
       expect(HeadlessSyncGate.busy, isFalse);
@@ -205,6 +207,7 @@ void main() {
       'setup',
       const Duration(seconds: 2),
       createLocalRepository,
+      (_) async {},
     );
     expect(result.status, 'setupRequired');
     expect(HeadlessSyncGate.busy, isFalse);
@@ -220,6 +223,7 @@ void main() {
         'overlap',
         const Duration(seconds: 2),
         createLocalRepository,
+        (_) async {},
       );
       expect(result.status, 'alreadyRunning');
       expect(HeadlessSyncGate.busy, isTrue);
@@ -228,7 +232,7 @@ void main() {
       expect(HeadlessSyncGate.busy, isFalse);
       expect(
         (await IosShortcutSync.run(
-          'next', const Duration(seconds: 2), createLocalRepository,
+          'next', const Duration(seconds: 2), createLocalRepository, (_) async {},
         )).status,
         'notPaired',
       );
@@ -255,6 +259,7 @@ void main() {
         'adapter',
         const Duration(seconds: 10),
         createLocalRepository,
+        (_) async {},
       );
       expect(result.status, 'bluetoothUnavailable');
       expect(HeadlessSyncGate.timedOutRuns, 0);
@@ -283,6 +288,7 @@ void main() {
         'deadline',
         const Duration(milliseconds: 300),
         createLocalRepository,
+        (_) async {},
       );
       expect(result.status, 'partial');
       await pumpEventQueue();
@@ -317,6 +323,7 @@ void main() {
       'committed',
       const Duration(milliseconds: 300),
       createLocalRepository,
+      (_) async {},
     );
     expect(result.status, 'partial');
     expect(result.records, 42);
@@ -343,6 +350,7 @@ void main() {
       'joined',
       const Duration(seconds: 5),
       createLocalRepository,
+      (_) async {},
     );
     expect(result.status, 'partial');
     expect(result.records, 3);

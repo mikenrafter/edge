@@ -5,7 +5,7 @@
 // WHY THIS EXISTS (production, Crashlytics 0.9.20 / iOS 27):
 // `_runDayBlocksCancellable` was reporting `day_blocks_failed` —
 // "TimeoutException: day-blocks computation timed out after 0:01:30" — from
-// inside `IosBgTask._run`, i.e. only ever in BACKGROUND. Two foreground
+// inside `IosBgTask.run`, i.e. only ever in BACKGROUND. Two foreground
 // assumptions were being applied to a context that breaks both:
 //
 //  1. CONCURRENCY. Running 3 day-lanes concurrently is a win when there are

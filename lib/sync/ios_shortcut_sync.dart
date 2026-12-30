@@ -12,7 +12,6 @@ import '../compute/derivation_engine.dart';
 import '../data/db.dart';
 import '../data/local_repository_impl.dart';
 import '../platform/prefs.dart';
-import '../widget/widget_service.dart';
 import 'background_sync.dart';
 import 'band_ownership.dart';
 import 'headless_gate.dart';
@@ -54,7 +53,10 @@ class IosShortcutSync {
     );
   }
 
-  static Future<void> init(HeadlessRepositoryFactory repository) async {
+  static Future<void> init(
+    HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget,
+  ) async {
     if (!Platform.isIOS) return;
     channel.setMethodCallHandler((call) async {
       final args = (call.arguments as Map?) ?? const {};
@@ -62,7 +64,12 @@ class IosShortcutSync {
         case 'run':
           final id = args['id'] as String;
           final milliseconds = (args['budgetMs'] as int).clamp(1, 600000);
-          return (await run(id, Duration(milliseconds: milliseconds), repository)).toMap();
+          return (await run(
+            id,
+            Duration(milliseconds: milliseconds),
+            repository,
+            refreshWidget,
+          )).toMap();
         case 'cancel':
           if (_active?.id == args['id']) _active?.stop('cancelled');
           return null;
@@ -97,6 +104,7 @@ class IosShortcutSync {
     String id,
     Duration budget,
     HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget,
   ) async {
     if (_active != null) return const ShortcutSyncResult('alreadyRunning');
     final task = ShortcutSyncTask(
@@ -116,7 +124,10 @@ class IosShortcutSync {
     _active = task;
     final work = () async {
       try {
-        return await HeadlessSyncGate.tryRun('shortcut', () => _sync(task, repository)) ??
+        return await HeadlessSyncGate.tryRun(
+              'shortcut',
+              () => _sync(task, repository, refreshWidget),
+            ) ??
             const ShortcutSyncResult('alreadyRunning');
       } catch (e, st) {
         debugPrint('[shortcut-sync] failed: $e\n$st');
@@ -141,6 +152,7 @@ class IosShortcutSync {
   static Future<ShortcutSyncResult> _sync(
     ShortcutSyncTask task,
     HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget,
   ) async {
     // Every check below is against the generation this run started under: a
     // reset that starts and finishes while the drain is running still ends
@@ -237,7 +249,7 @@ class IosShortcutSync {
             AppLifecycleState.resumed) {
           return ShortcutSyncResult('complete', records: task.records);
         }
-        return await _derive(task, resetGen, repository);
+        return await _derive(task, resetGen, repository, refreshWidget);
       } finally {
         _onForegroundCommitFailure = null;
         _onForegroundCommitted = null;
@@ -250,7 +262,13 @@ class IosShortcutSync {
     final lease = BandOwnership.tryAcquireHeadless();
     if (lease == null) return const ShortcutSyncResult('alreadyRunning');
     try {
-      return await _headless(task, paired, resetGen, repository);
+      return await _headless(
+        task,
+        paired,
+        resetGen,
+        repository,
+        refreshWidget,
+      );
     } finally {
       BandOwnership.release(lease);
     }
@@ -261,6 +279,7 @@ class IosShortcutSync {
     PairedDevice paired,
     int resetGen,
     HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget,
   ) async {
     final engine = createHeadlessSyncEngine(
       paired: paired,
@@ -314,7 +333,7 @@ class IosShortcutSync {
         if (report.complete && !backlogRemains) {
           await disconnectHeadless(engine, bound: _shutdownBankBound(task));
           task.onStop = null;
-          return await _derive(task, resetGen, repository);
+          return await _derive(task, resetGen, repository, refreshWidget);
         }
         if (!report.complete ||
             report.batches == 0 ||
@@ -348,6 +367,7 @@ class IosShortcutSync {
     ShortcutSyncTask task,
     int resetGen,
     HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget,
   ) async {
     if (task.stopped) return task.expired;
     task.update('processing');
@@ -374,9 +394,7 @@ class IosShortcutSync {
     }
     // busy or failed: nothing new was derived, don't refresh from stale rows.
     if (!clean) return ShortcutSyncResult('partial', records: task.records);
-    await WidgetService.refresh(
-      repository(getProfileMap: () => profile.toMap()),
-    );
+    await refreshWidget(repository(getProfileMap: () => profile.toMap()));
     return ShortcutSyncResult('complete', records: task.records);
   }
 

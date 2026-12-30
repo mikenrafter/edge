@@ -246,8 +246,8 @@
     "lib/sync/headless_boot.dart": ["dart:async", "dart:io", "lib/sync/android_boot_signal.dart", "lib/sync/background_sync.dart", "lib/sync/band_ownership.dart", "lib/sync/edge_tracking.dart", "lib/sync/headless_gate.dart", "lib/sync/paired_device.dart", "package:flutter/widgets.dart"],
     "lib/sync/headless_gate.dart": ["dart:async", "lib/sync/band_ownership.dart", "package:flutter/foundation.dart"],
     "lib/sync/high_freq_wake_window.dart": ["dart:convert", "lib/data/db.dart"],
-    "lib/sync/ios_bg_task.dart": ["dart:convert", "dart:io", "lib/ble/ios_ble_restore.dart", "lib/compute/derivation_engine.dart", "lib/compute/profile.dart", "lib/data/local_repository_impl.dart", "lib/sync/background_sync.dart", "lib/sync/headless_gate.dart", "lib/widget/widget_service.dart", "package:flutter/foundation.dart", "package:flutter/services.dart", "package:shared_preferences/shared_preferences.dart"],
-    "lib/sync/ios_shortcut_sync.dart": ["dart:async", "dart:io", "lib/ble/ble_engine.dart", "lib/ble/ble_state.dart", "lib/compute/derivation_engine.dart", "lib/data/db.dart", "lib/data/local_repository_impl.dart", "lib/sync/background_sync.dart", "lib/sync/band_ownership.dart", "lib/sync/headless_gate.dart", "lib/sync/paired_device.dart", "lib/sync/shortcut_sync_task.dart", "lib/widget/widget_service.dart", "package:flutter/services.dart", "package:flutter/widgets.dart", "package:flutter_blue_plus/flutter_blue_plus.dart", "package:shared_preferences/shared_preferences.dart"],
+    "lib/sync/ios_bg_task.dart": ["dart:convert", "dart:io", "lib/ble/ios_ble_restore.dart", "lib/compute/derivation_engine.dart", "lib/compute/profile.dart", "lib/data/local_repository_impl.dart", "lib/sync/background_sync.dart", "lib/sync/headless_gate.dart", "package:flutter/foundation.dart", "package:flutter/services.dart", "package:shared_preferences/shared_preferences.dart"],
+    "lib/sync/ios_shortcut_sync.dart": ["dart:async", "dart:io", "lib/ble/ble_engine.dart", "lib/ble/ble_state.dart", "lib/compute/derivation_engine.dart", "lib/data/db.dart", "lib/data/local_repository_impl.dart", "lib/sync/background_sync.dart", "lib/sync/band_ownership.dart", "lib/sync/headless_gate.dart", "lib/sync/paired_device.dart", "lib/sync/shortcut_sync_task.dart", "package:flutter/services.dart", "package:flutter/widgets.dart", "package:flutter_blue_plus/flutter_blue_plus.dart", "package:shared_preferences/shared_preferences.dart"],
     "lib/sync/legacy_alarm_sync.dart": ["dart:convert", "lib/data/db.dart", "package:flutter/foundation.dart", "package:shared_preferences/shared_preferences.dart"],
     "lib/sync/paired_device.dart": ["lib/data/db.dart", "package:shared_preferences/shared_preferences.dart"],
     "lib/sync/shortcut_sync_task.dart": ["dart:async"],
@@ -723,7 +723,9 @@
     {"from": "lib/state/alarm_schedule.dart", "to": "package:shared_preferences/shared_preferences.dart"},
     {"from": "lib/state/app_state.dart", "to": "lib/state/alarm_schedule.dart"},
     {"from": "lib/sync/background_sync.dart", "to": "lib/state/alarm_schedule.dart"},
-    {"from": "lib/sync/legacy_alarm_sync.dart", "to": "lib/state/alarm_schedule.dart"}
+    {"from": "lib/sync/legacy_alarm_sync.dart", "to": "lib/state/alarm_schedule.dart"},
+    {"from": "lib/sync/ios_bg_task.dart", "to": "lib/widget/widget_service.dart"},
+    {"from": "lib/sync/ios_shortcut_sync.dart", "to": "lib/widget/widget_service.dart"}
   ],
   "uses": [
     {"from":"lib/state/app_state.dart","to":"lib/gestures/gestures.dart","kind":"use"},

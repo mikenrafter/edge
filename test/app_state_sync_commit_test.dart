@@ -93,7 +93,7 @@ void main() {
       IosShortcutSync.foregroundEngine = () => app.engine;
       IosShortcutSync.foregroundSync = body;
       return IosShortcutSync.run(
-        'commit', const Duration(seconds: 10), createLocalRepository,
+        'commit', const Duration(seconds: 10), createLocalRepository, (_) async {},
       );
     }
 

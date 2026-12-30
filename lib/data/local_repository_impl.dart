@@ -58,6 +58,10 @@ typedef HeadlessRepositoryFactory = LocalRepositoryImpl Function({
   required Map<String, dynamic>? Function() getProfileMap,
 });
 
+/// Shows what a headless derive stored on the widget. main.dart binds it, so
+/// sync never reaches the widget's screens.
+typedef HeadlessWidgetRefresh = Future<void> Function(LocalRepositoryImpl);
+
 /// Both zone readers supply every anchor, including an explicitly absent one.
 typedef TrainingZones = ana.HeartRateZoneSet? Function({
   required num? age,

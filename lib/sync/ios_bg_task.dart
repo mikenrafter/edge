@@ -34,7 +34,6 @@ import '../compute/derivation_engine.dart';
 import '../compute/profile.dart';
 import '../ble/ios_ble_restore.dart';
 import '../data/local_repository_impl.dart';
-import '../widget/widget_service.dart';
 import 'background_sync.dart';
 import 'headless_gate.dart';
 
@@ -50,19 +49,25 @@ class IosBgTask {
 
   /// Register the method call handler. Call once at startup from main().
   /// No-op on Android.
-  static Future<void> init(HeadlessRepositoryFactory repository) async {
+  static Future<void> init(
+    HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget,
+  ) async {
     if (!Platform.isIOS) return;
     _ch.setMethodCallHandler((call) async {
       if (call.method != 'run') return null;
       // BGAppRefreshTask passes {'mode': 'sync'} → LIGHT profile (sync only).
       final args = call.arguments;
       final mode = args is Map ? args['mode']?.toString() : null;
-      return _run(repository, syncOnly: mode == 'sync');
+      return run(repository, refreshWidget, syncOnly: mode == 'sync');
     });
   }
 
-  static Future<bool> _run(
-    HeadlessRepositoryFactory repository, {
+  /// One wake: sync, derive, then show the result on the widget.
+  @visibleForTesting
+  static Future<bool> run(
+    HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget, {
     required bool syncOnly,
   }) async {
     // ONE shared gate across every headless entry point (BGProcessingTask,
@@ -99,7 +104,7 @@ class IosBgTask {
             // baseline-dependent scalars on recent finalized days if the
             // rolling baseline moved. Cheap no-op when unchanged.
             await engine.rescanRecent(profile);
-            await _refreshWidgetSnapshot(profile, repository);
+            await _refreshWidgetSnapshot(profile, repository, refreshWidget);
           } catch (e) {
             debugPrint('[ios-bgtask] heavy derive skipped: $e');
           }
@@ -112,7 +117,7 @@ class IosBgTask {
               log: (l) => debugPrint('[ios-bgrefresh-derive] $l'),
             );
             await engine.run(profile, heavy: false);
-            await _refreshWidgetSnapshot(profile, repository);
+            await _refreshWidgetSnapshot(profile, repository, refreshWidget);
           } catch (e) {
             debugPrint('[ios-bgrefresh] light derive skipped: $e');
           }
@@ -154,9 +159,8 @@ class IosBgTask {
   static Future<void> _refreshWidgetSnapshot(
     Profile profile,
     HeadlessRepositoryFactory repository,
+    HeadlessWidgetRefresh refreshWidget,
   ) async {
-    await WidgetService.refresh(
-      repository(getProfileMap: () => profile.toMap()),
-    );
+    await refreshWidget(repository(getProfileMap: () => profile.toMap()));
   }
 }
