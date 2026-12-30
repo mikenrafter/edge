@@ -38,7 +38,8 @@ class _Repo extends LocalRepository {
 }
 
 Future<AppState> show(WidgetTester t, Widget child, LocalRepository? repo) async {
-  t.view.physicalSize = const Size(1100, 2100);
+  t.view.physicalSize = const Size(1440, 7200);
+  t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
   final app = AppState.forTesting()..repo = repo;
   addTearDown(app.dispose);
