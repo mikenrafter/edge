@@ -14,7 +14,37 @@ class _SlowPaths extends PathProviderPlatform {
   }
 }
 
+/// A phone's two folders. [external] throws where the platform has none.
+class _PhonePaths extends PathProviderPlatform {
+  _PhonePaths({required this.external});
+  final String? Function() external;
+  @override
+  Future<String?> getExternalStoragePath() async => external();
+  @override
+  Future<String?> getApplicationDocumentsPath() async => '/documents';
+}
+
 void main() {
+  Future<String> folder(
+    String? Function() external, {
+    required bool onAndroid,
+  }) {
+    PathProviderPlatform.instance = _PhonePaths(external: external);
+    return FileLog.directory(onAndroid: onAndroid);
+  }
+
+  test('Android logs where adb can pull, and in documents without it', () async {
+    expect(await folder(() => '/external', onAndroid: true), '/external');
+    expect(await folder(() => null, onAndroid: true), '/documents');
+  });
+
+  test('iOS never asks for the external folder', () async {
+    expect(
+      await folder(() => throw UnsupportedError('iOS'), onAndroid: false),
+      '/documents',
+    );
+  });
+
   test('lines written while the log dir resolves are not dropped', () async {
     final dir = await Directory.systemTemp.createTemp('openstrap_filelog_');
     addTearDown(() => dir.delete(recursive: true));

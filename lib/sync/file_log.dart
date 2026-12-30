@@ -12,12 +12,13 @@ import '../store/core/log_file.dart';
 class FileLog {
   /// Binds the folder lookup without running it. `buildOwners` calls this, so
   /// code that logs through [appLog] never runs before it.
-  static LogFile bind() => bindAppLog(_directory);
+  static LogFile bind() =>
+      bindAppLog(() => directory(onAndroid: Platform.isAndroid));
 
-  static Future<String> _directory() async {
+  static Future<String> directory({required bool onAndroid}) async {
     // External storage exists only on Android; on iOS the call throws, and
     // the failed lookup would switch the log off there entirely.
-    final dir = (Platform.isAndroid ? await getExternalStorageDirectory() : null) ??
+    final dir = (onAndroid ? await getExternalStorageDirectory() : null) ??
         await getApplicationDocumentsDirectory();
     return dir.path;
   }
