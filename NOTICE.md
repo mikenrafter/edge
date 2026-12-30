@@ -10,7 +10,7 @@ in this repository.
 
 ## wger exercise data
 
-`lib/ui2/activity/wger_exercises.g.dart` contains selected fields (names,
+`lib/days/core/wger_exercises.g.dart` contains selected fields (names,
 aliases, muscles, equipment, categories) from the [wger](https://wger.de)
 exercise database, limited to the movements listed in
 `tool/wger_weightlifting_selection.dart`. Each entry is available under

@@ -1,4 +1,4 @@
-// Refresh lib/ui2/activity/wger_exercises.g.dart from wger's public API.
+// Refresh lib/days/core/wger_exercises.g.dart from wger's public API.
 //
 // Maintainer tool, not app code. Run from the repo root:
 //
@@ -14,8 +14,8 @@ import 'wger_weightlifting_selection.dart';
 const _source =
     'https://wger.de/api/v2/exerciseinfo/?limit=200&language__code=en';
 const _licenseSource = 'https://wger.de/api/v2/license/?limit=100';
-const _output = 'lib/ui2/activity/wger_exercises.g.dart';
-const _coreOutput = 'lib/days/core/wger_exercises.g.dart';
+const _oldOutput = 'lib/ui2/activity/wger_exercises.g.dart';
+const _output = 'lib/days/core/wger_exercises.g.dart';
 
 // These wger records correspond to the original Edge catalogue. They stay out
 // of the generated tail so a user's existing strength_set.exercise_key keeps
@@ -124,9 +124,9 @@ Future<void> main() async {
     // remain below an arbitrary page size.
     final raw = await _fetchAll(client, Uri.parse(_source), minimumCount: 800);
 
-    final rows = <_Exercise>[];
+    final rows = <WgerExercise>[];
     for (final map in selectWeightliftingExercises(raw)) {
-      final row = _Exercise.fromJson(map, licenses);
+      final row = WgerExercise._fromJson(map, licenses);
       if (_legacySourceIds.contains(row.uuid)) continue;
       if (row.label != wgerWeightliftingSelection[row.uuid]) {
         throw StateError(
@@ -136,81 +136,95 @@ Future<void> main() async {
       }
       rows.add(row);
     }
-    rows.sort((a, b) {
-      final byName = a.label.toLowerCase().compareTo(b.label.toLowerCase());
-      return byName != 0 ? byName : a.uuid.compareTo(b.uuid);
-    });
-
-    final duplicateKeys = <String>{};
-    final seenKeys = <String>{};
-    for (final row in rows) {
-      if (!seenKeys.add(row.key)) duplicateKeys.add(row.key);
-    }
-    if (duplicateKeys.isNotEmpty) {
-      throw StateError('Duplicate generated keys: $duplicateKeys');
-    }
-
-    checkWgerRefresh(Directory.current, {for (final row in rows) row.uuid});
-
-    final sink = StringBuffer()
-      ..writeln('// GENERATED FILE — DO NOT EDIT.')
-      ..writeln('// Refresh with: dart run tool/update_wger_exercises.dart')
-      ..writeln('// Source: $_source')
-      ..writeln('// Selection: tool/wger_weightlifting_selection.dart')
-      ..writeln('//')
-      ..writeln('// Base data and translations retain their Creative Commons')
-      ..writeln('// credits. See NOTICE.md and docs/notice.html.')
-      ..writeln()
-      ..writeln("part of 'catalogue.dart';")
-      ..writeln()
-      ..writeln('const _wgerExerciseLibrary = <ExerciseDef>[');
-    for (final row in rows) {
-      sink
-        ..writeln('  ExerciseDef(')
-        ..writeln('    ${_dart(row.key)},')
-        ..writeln('    ${_dart(row.label)},')
-        ..writeln('    ${_dart(row.primaryMuscles)},')
-        ..writeln('    secondaryMuscles: ${_dart(row.secondaryMuscles)},')
-        ..writeln('    category: ${_dart(row.category)},')
-        ..writeln('    equipment: ${_dart(row.equipment)},')
-        ..writeln('    aliases: ${_dart(row.aliases)},')
-        ..writeln('    localizedLabels: ${_dart(row.localizedLabels)},')
-        ..write(row.step == 2.5 ? '' : '    step: ${row.step},\n')
-        ..writeln('    sourceId: ${_dart(row.uuid)},')
-        ..writeln('    sourceUpdatedAt: ${_dart(row.updatedAt)},')
-        ..writeln('    sourceCredits: [');
-      for (final credit in row.credits) {
-        sink.writeln(
-          '      ExerciseCredit(${_dart(credit.licenseName)}, '
-          '${_dart(credit.licenseUrl)}, ${_dart(credit.author)}),',
-        );
-      }
-      sink
-        ..writeln('    ],')
-        ..writeln('  ),');
-    }
-    sink.writeln('];');
-    await File(_output).writeAsString(sink.toString());
-    final formatted = await Process.run(Platform.resolvedExecutable, [
-      'format',
-      _output,
-    ]);
-    if (formatted.exitCode != 0) {
-      throw StateError('dart format failed: ${formatted.stderr}');
-    }
-    stdout.writeln(
-      'Wrote ${rows.length} reviewed wger weightlifting exercises to $_output.',
-    );
+    await writeWgerSnapshot(Directory.current, rows);
   } finally {
     client.close(force: true);
   }
 }
 
+/// Both the API refresh and the offline check use this writer. Always
+/// recompute order and load steps from the normalized exercise records.
+Future<void> writeWgerSnapshot(Directory root, List<WgerExercise> rows) async {
+  rows.sort((a, b) {
+    final byName = a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    return byName != 0 ? byName : a.uuid.compareTo(b.uuid);
+  });
+
+  final duplicateKeys = <String>{};
+  final seenKeys = <String>{};
+  for (final row in rows) {
+    if (!seenKeys.add(row.key)) duplicateKeys.add(row.key);
+  }
+  if (duplicateKeys.isNotEmpty) {
+    throw StateError('Duplicate generated keys: $duplicateKeys');
+  }
+
+  checkWgerRefresh(root, {for (final row in rows) row.uuid});
+
+  final sink = StringBuffer()
+    ..writeln('// GENERATED FILE — DO NOT EDIT.')
+    ..writeln('// Refresh with: dart run tool/update_wger_exercises.dart')
+    ..writeln('// Source: $_source')
+    ..writeln('// Selection: tool/wger_weightlifting_selection.dart')
+    ..writeln('//')
+    ..writeln('// Base data and translations retain their Creative Commons')
+    ..writeln('// credits. See NOTICE.md and docs/notice.html.')
+    ..writeln()
+    ..writeln("part of 'exercises.dart';")
+    ..writeln()
+    ..writeln('const _wgerExerciseLibrary = <ExerciseDef>[');
+  for (final row in rows) {
+    sink
+      ..writeln('  ExerciseDef(')
+      ..writeln('    ${_dart(row.key)},')
+      ..writeln('    ${_dart(row.label)},')
+      ..writeln('    ${_dart(row.primaryMuscles)},')
+      ..writeln('    secondaryMuscles: ${_dart(row.secondaryMuscles)},')
+      ..writeln('    category: ${_dart(row.category)},')
+      ..writeln('    equipment: ${_dart(row.equipment)},')
+      ..writeln('    aliases: ${_dart(row.aliases)},')
+      ..writeln('    localizedLabels: ${_dart(row.localizedLabels)},')
+      ..write(row.step == 2.5 ? '' : '    step: ${row.step},\n')
+      ..writeln('    sourceId: ${_dart(row.uuid)},')
+      ..writeln('    sourceUpdatedAt: ${_dart(row.updatedAt)},')
+      ..writeln('    sourceCredits: [');
+    for (final credit in row.credits) {
+      sink.writeln(
+        '      ExerciseCredit(${_dart(credit.licenseName)}, '
+        '${_dart(credit.licenseUrl)}, ${_dart(credit.author)}),',
+      );
+    }
+    sink
+      ..writeln('    ],')
+      ..writeln('  ),');
+  }
+  sink.writeln('];');
+
+  // A formatter failure must leave the last readable snapshot intact.
+  final output = File.fromUri(root.uri.resolve(_output));
+  final stage = await output.parent.createTemp('.wger-');
+  try {
+    final file = File.fromUri(stage.uri.resolve('wger_exercises.g.dart'));
+    await file.writeAsString(sink.toString());
+    final formatted = await Process.run(Platform.resolvedExecutable, [
+      'format',
+      file.path,
+    ]);
+    if (formatted.exitCode != 0) {
+      throw StateError('dart format failed: ${formatted.stderr}');
+    }
+    await file.rename(output.path);
+  } finally {
+    await stage.delete(recursive: true);
+  }
+  stdout.writeln('Wrote ${rows.length} reviewed wger exercises to $_output.');
+}
+
 /// Read both parts before replacing any rows. A stored strength_set keeps only
 /// the key, so losing a UUID would leave old workouts without a display name.
 void checkWgerRefresh(Directory root, Set<String> currentIds) {
-  final ui = File.fromUri(root.uri.resolve(_output));
-  final core = File.fromUri(root.uri.resolve(_coreOutput));
+  final ui = File.fromUri(root.uri.resolve(_oldOutput));
+  final core = File.fromUri(root.uri.resolve(_output));
   final previousIds = <String>{};
   for (final file in [ui, core]) {
     if (!file.existsSync()) continue;
@@ -228,9 +242,9 @@ void checkWgerRefresh(Directory root, Set<String> currentIds) {
     );
   }
 
-  // The UI writer emits the entire list. Once any rows move, that would
-  // duplicate the moved keys and could recreate a retired UI part.
-  if (core.existsSync()) {
+  // The core writer owns the full list. Writing while a legacy UI part
+  // remains would give the same keys two definitions.
+  if (ui.existsSync()) {
     throw StateError('Refresh disabled during the wger catalogue split.');
   }
 }
@@ -333,8 +347,8 @@ List<String> _strings(Iterable<Object?> values) {
   return out.toList()..sort((a, b) => a.compareTo(b));
 }
 
-class _Exercise {
-  const _Exercise({
+class WgerExercise {
+  const WgerExercise({
     required this.uuid,
     required this.label,
     required this.localizedLabels,
@@ -356,12 +370,12 @@ class _Exercise {
   final String category;
   final List<String> equipment;
   final String updatedAt;
-  final List<_Credit> credits;
+  final List<WgerCredit> credits;
 
   String get key => 'wger:$uuid';
   num get step => wgerLoadStep(equipment);
 
-  factory _Exercise.fromJson(
+  factory WgerExercise._fromJson(
     Map<String, Object?> map,
     Map<int, _License> licenses,
   ) {
@@ -372,7 +386,7 @@ class _Exercise {
     final baseLicense = _License.fromJson(
       ((map['license'] as Map?) ?? const {}).cast<String, Object?>(),
     );
-    final credits = <String, _Credit>{};
+    final credits = <String, WgerCredit>{};
 
     void addCredit(_License license, Object? authorValue) {
       final expectedUrl = _allowedLicenses[license.name];
@@ -383,7 +397,7 @@ class _Exercise {
         );
       }
       final author = _clean(authorValue);
-      final credit = _Credit(license.name, license.url, author);
+      final credit = WgerCredit(license.name, license.url, author);
       credits.putIfAbsent(
         jsonEncode([credit.licenseName, credit.licenseUrl, credit.author]),
         () => credit,
@@ -451,7 +465,7 @@ class _Exercise {
         final byAuthor = a.author.compareTo(b.author);
         return byAuthor != 0 ? byAuthor : a.licenseUrl.compareTo(b.licenseUrl);
       });
-    return _Exercise(
+    return WgerExercise(
       uuid: uuid,
       label: english,
       localizedLabels: Map.unmodifiable(sortedLabels),
@@ -488,8 +502,8 @@ class _License {
   }
 }
 
-class _Credit {
-  const _Credit(this.licenseName, this.licenseUrl, this.author);
+class WgerCredit {
+  const WgerCredit(this.licenseName, this.licenseUrl, this.author);
 
   final String licenseName;
   final String licenseUrl;

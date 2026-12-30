@@ -6,7 +6,7 @@
 // Base data and translations retain their Creative Commons
 // credits. See NOTICE.md and docs/notice.html.
 
-part of 'catalogue.dart';
+part of 'exercises.dart';
 
 const _wgerExerciseLibrary = <ExerciseDef>[
   ExerciseDef(

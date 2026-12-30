@@ -264,7 +264,7 @@
     "lib/theme/theme_controller.dart": ["lib/theme/theme.dart", "lib/theme/tokens.dart", "lib/widget/widget_service.dart", "package:flutter/material.dart", "package:flutter/services.dart", "package:shared_preferences/shared_preferences.dart"],
     "lib/theme/theme_switcher.dart": ["dart:ui", "lib/theme/theme_controller.dart", "lib/theme/tokens.dart", "package:flutter/material.dart", "package:flutter/rendering.dart", "package:provider/provider.dart"],
     "lib/theme/tokens.dart": ["package:flutter/material.dart"],
-    "lib/ui2/activity/catalogue.dart": ["lib/l10n/app_localizations.dart", "lib/ui2/activity/wger_exercises.g.dart", "lib/ui2/theme.dart", "package:flutter/widgets.dart", "package:lucide_icons_flutter/lucide_icons.dart"],
+    "lib/ui2/activity/catalogue.dart": ["lib/l10n/app_localizations.dart", "lib/ui2/theme.dart", "package:flutter/widgets.dart", "package:lucide_icons_flutter/lucide_icons.dart"],
     "lib/ui2/activity/conditions.dart": ["lib/gps/route_models.dart", "lib/integrations/weather.dart"],
     "lib/ui2/activity/day_strain.dart": ["lib/data/day_label.dart", "lib/data/local_repository.dart", "lib/l10n/app_localizations.dart", "lib/l10n/date_text.dart", "lib/l10n/decimal_text.dart", "lib/models/metric.dart", "lib/ui2/activity/catalogue.dart", "lib/ui2/activity/zones.dart", "lib/ui2/screens/detail_load.dart", "lib/ui2/screens/home_screen.dart", "lib/ui2/screens/metric_detail.dart", "lib/ui2/ui2.dart", "package:flutter/material.dart", "package:lucide_icons_flutter/lucide_icons.dart"],
     "lib/ui2/activity/exercise_drawing.dart": ["dart:async", "lib/ui2/activity/exercise_drawings.dart", "lib/ui2/activity/exercise_icon.dart", "lib/ui2/theme.dart", "package:flutter/material.dart", "package:flutter_svg/flutter_svg.dart"],
@@ -283,7 +283,6 @@
     "lib/ui2/activity/strength_progress.dart": ["lib/data/db.dart", "lib/l10n/app_localizations.dart", "lib/l10n/date_text.dart", "lib/l10n/display_text.dart", "lib/state/units_controller.dart", "lib/ui2/activity/catalogue.dart", "lib/ui2/activity/exercise_drawing.dart", "lib/ui2/activity/exercise_icon.dart", "lib/ui2/activity/summary.dart", "lib/ui2/screens/home_screen.dart", "lib/ui2/screens/metric_detail.dart", "lib/ui2/screens/slot_scrub.dart", "lib/ui2/ui2.dart", "package:flutter/material.dart", "package:lucide_icons_flutter/lucide_icons.dart"],
     "lib/ui2/activity/summary.dart": ["dart:async", "dart:convert", "dart:io", "dart:typed_data", "lib/data/day_label.dart", "lib/data/db.dart", "lib/gps/gpx_export.dart", "lib/integrations/intervals_icu.dart", "lib/integrations/tcx.dart", "lib/l10n/app_localizations.dart", "lib/l10n/date_text.dart", "lib/l10n/decimal_text.dart", "lib/l10n/display_text.dart", "lib/state/app_state.dart", "lib/state/units_controller.dart", "lib/ui2/activity/catalogue.dart", "lib/ui2/activity/conditions.dart", "lib/ui2/activity/live.dart", "lib/ui2/activity/picker.dart", "lib/ui2/activity/poster.dart", "lib/ui2/activity/routines.dart", "lib/ui2/activity/share.dart", "lib/ui2/activity/strength_progress.dart", "lib/ui2/activity/tiles.dart", "lib/ui2/charts.dart", "lib/ui2/grammar.dart", "lib/ui2/paint_activity.dart", "lib/ui2/profile/profile.dart", "lib/ui2/screens/home_screen.dart", "lib/ui2/screens/log_workout.dart", "lib/ui2/theme.dart", "package:file_picker/file_picker.dart", "package:flutter/material.dart", "package:http/http.dart", "package:intl/intl.dart", "package:lucide_icons_flutter/lucide_icons.dart", "package:provider/provider.dart", "package:url_launcher/url_launcher.dart"],
     "lib/ui2/activity/tiles.dart": ["dart:async", "dart:io", "dart:math", "dart:ui", "lib/ui2/theme.dart", "package:flutter/material.dart", "package:http/http.dart", "package:path_provider/path_provider.dart"],
-    "lib/ui2/activity/wger_exercises.g.dart": ["lib/ui2/activity/catalogue.dart"],
     "lib/ui2/activity/zones.dart": ["dart:math", "lib/compute/hr_max.dart", "lib/data/local_repository.dart", "lib/l10n/app_localizations.dart", "lib/l10n/date_text.dart", "lib/l10n/display_text.dart", "lib/models/metric.dart", "lib/state/app_state.dart", "lib/ui2/activity/catalogue.dart", "lib/ui2/screens/detail_load.dart", "lib/ui2/screens/journal_compose.dart", "lib/ui2/screens/metric_detail.dart", "lib/ui2/ui2.dart", "package:flutter/material.dart", "package:lucide_icons_flutter/lucide_icons.dart", "package:provider/provider.dart"],
     "lib/ui2/app_shell.dart": ["lib/l10n/app_localizations.dart", "lib/ui2/grammar.dart", "lib/ui2/theme.dart", "package:flutter/material.dart", "package:lucide_icons_flutter/lucide_icons.dart"],
     "lib/ui2/baseline_gauge.dart": ["dart:math", "lib/ui2/skeleton/guide_plot.dart", "lib/ui2/trend.dart", "package:flutter/widgets.dart"],
@@ -664,7 +663,9 @@
     {"from": "lib/data/hyrox_store.dart", "to": "lib/state/hyrox_reconciler.dart"},
     {"from": "lib/state/hyrox_reconciler.dart", "to": "package:openstrap_protocol/openstrap_protocol.dart"},
     {"from": "lib/state/app_state.dart", "to": "lib/ui2/activity/favorites.dart"},
-    {"from": "lib/ui2/activity/favorites.dart", "to": "dart:convert"}
+    {"from": "lib/ui2/activity/favorites.dart", "to": "dart:convert"},
+    {"from": "lib/ui2/activity/catalogue.dart", "to": "lib/ui2/activity/wger_exercises.g.dart"},
+    {"from": "lib/ui2/activity/wger_exercises.g.dart", "to": "lib/ui2/activity/catalogue.dart"}
   ],
   "uses": [
     {"from":"lib/state/app_state.dart","to":"lib/gestures/gestures.dart","kind":"use"},

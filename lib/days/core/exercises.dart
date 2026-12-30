@@ -1,5 +1,9 @@
 // Strength exercise values and the original strength_set keys.
 
+part 'wger_exercises.g.dart';
+
+const wgerExerciseLibrary = _wgerExerciseLibrary;
+
 class ExerciseCredit {
   final String licenseName;
   final String licenseUrl;

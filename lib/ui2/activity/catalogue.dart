@@ -12,8 +12,6 @@ export '../../days/core/activity_catalogue.dart'
     show Track, loadCarried, distanceEntered;
 export '../../days/core/exercises.dart' show ExerciseCredit, ExerciseDef;
 
-part 'wger_exercises.g.dart';
-
 class Activity extends facts.ActivityFacts {
   final IconData icon;
   final Color color;
@@ -306,11 +304,11 @@ final _arbExerciseLocalizations = {
 
 const exerciseLibrary = <ExerciseDef>[
   ...edgeExerciseLibrary,
-  ..._wgerExerciseLibrary,
+  ...wgerExerciseLibrary,
 ];
 
 final coreExerciseCount = edgeExerciseLibrary.length;
-final wgerExerciseCount = _wgerExerciseLibrary.length;
+final wgerExerciseCount = wgerExerciseLibrary.length;
 
 final Map<String, ExerciseDef> _exercisesByKey = {
   for (final e in exerciseLibrary) e.key: e,
