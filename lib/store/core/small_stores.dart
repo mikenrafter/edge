@@ -77,6 +77,10 @@ abstract interface class EraseLog {
   /// item. It throws on failure, so the caller's write rolls back too.
   Future<bool> deleteIn(Transaction txn, EraseKind kind, String id);
 
+  /// An immutable event must never be recorded again, even if a clock
+  /// rollback makes the deletion time unusable for comparing edits.
+  Future<bool> hasMark(Transaction txn, EraseKind kind, String id);
+
   /// When this id was last deleted, or null. An item made again under the same
   /// id needs a later edit stamp, or the next restore removes it.
   Future<int?> erasedAt(Transaction txn, EraseKind kind, String id);

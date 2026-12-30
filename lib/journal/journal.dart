@@ -47,7 +47,7 @@ final class MomentStore implements Moments {
   Future<Step> record(Moment moment) => _gate.step((tx) async {
     final now = _nowMs();
     if (!moment.validAt(now)) throw ArgumentError('Invalid moment');
-    if (await _erased.erasedAt(tx, EraseKind.moment, moment.id) != null) {
+    if (await _erased.hasMark(tx, EraseKind.moment, moment.id)) {
       return false;
     }
     final key = moment.sourceKey;

@@ -37,6 +37,10 @@ final class ItemEraseLog implements EraseLog {
   }
 
   @override
+  Future<bool> hasMark(Transaction txn, EraseKind kind, String id) =>
+      EraseMarker.hasMark(txn, kind, id);
+
+  @override
   Future<int?> erasedAt(Transaction txn, EraseKind kind, String id) async =>
       (await EraseMarker.lookup(txn, kind, id, _nowMs()))?.atMs;
 }

@@ -145,6 +145,15 @@ final class EraseMarker {
 
   static Future<EraseMarker?> lookup(Transaction txn, EraseKind kind,
       String id, int nowMs) async {
+    final row = await _row(txn, kind, id);
+    return row == null ? null : decode(row, nowMs);
+  }
+
+  static Future<bool> hasMark(Transaction txn, EraseKind kind, String id) async =>
+      await _row(txn, kind, id) != null;
+
+  static Future<Map<String, Object?>?> _row(
+      Transaction txn, EraseKind kind, String id) async {
     final rows = await txn.rawQuery(
         'SELECT kind,id,at_ms FROM erased WHERE kind = ? AND id = ? LIMIT 2',
         [kind.name, id]);
@@ -153,7 +162,7 @@ final class EraseMarker {
         rows.single['kind'] != kind.name) {
       throw StateError('Ambiguous deletion key');
     }
-    return decode(rows.single, nowMs);
+    return rows.single;
   }
 
   /// Do not REPLACE. A second unique index may protect an unrelated row.
