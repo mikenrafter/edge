@@ -284,11 +284,13 @@ class _JournalComposeState extends State<_JournalEditor> {
       final prior = _submission;
       final save = _submission = prior != null && prior.draft.sameContent(draft)
           ? prior : JournalDraft(loaded, draft, entry.binding.edit);
+      // Back can dispose the form while storage is reserved. Finish the
+      // submitted values against their original repository and binding.
       final values = {..._values};
       await entry.repo.saveJournal(entry.binding, () async {
-        if (!mounted || app.repo != entry.repo) throw StateError('Editor closed');
+        if (app.repo != entry.repo) throw StateError('Journal unavailable');
         await _writeMetrics(entry, values);
-        if (!mounted || app.repo != entry.repo) throw StateError('Editor closed');
+        if (app.repo != entry.repo) throw StateError('Journal unavailable');
         final result = await save.submit();
         if (result is StepFailed) throw result.error;
         changed = result is Done || _metricsCommitted;
@@ -309,7 +311,10 @@ class _JournalComposeState extends State<_JournalEditor> {
       BriefingStore.markJournalDone(_date);
       unawaited(app.refreshAiReminders());
     }
-    if (mounted) Navigator.of(context).pop(true);
+    // Back can already be animating this route out when the save finishes.
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   Future<void> _writeMetrics(_Entry entry, Map<String, JournalMetricValue> values) async {
@@ -332,7 +337,6 @@ class _JournalComposeState extends State<_JournalEditor> {
           }
         }
       }
-      if (!mounted) throw StateError('Editor closed');
       await entry.repo.editJournalMetrics(intake ? _intakeDay : _date, apply);
       // Advance only the fields that committed. A later failed text write
       // must not let a retry overwrite another writer's intervening glass.
@@ -355,7 +359,7 @@ class _JournalComposeState extends State<_JournalEditor> {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
     return PopScope(
-      canPop: !_dirty && !_saving,
+      canPop: !_dirty || _saving,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop || _saving) return;
         final discard = await showDialog<bool>(
@@ -376,7 +380,7 @@ class _JournalComposeState extends State<_JournalEditor> {
         );
         if (discard == true && c.mounted) Navigator.of(c).pop();
       },
-      child: AbsorbPointer(absorbing: _saving, child: Scaffold(
+      child: Scaffold(
       backgroundColor: p.bg,
       body: SafeArea(
         child: Column(
@@ -384,7 +388,9 @@ class _JournalComposeState extends State<_JournalEditor> {
             NavBar(l?.journalComposeTitle ?? 'Journal',
                 sub: displayDay(_date, l), onBack: () => Navigator.of(c).maybePop()),
             Expanded(
-              child: Shown.failed(c, _model.key)
+              child: AbsorbPointer(
+                absorbing: _saving,
+                child: Shown.failed(c, _model.key)
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(S.x6),
@@ -580,11 +586,12 @@ class _JournalComposeState extends State<_JournalEditor> {
                       ],
                     ),
                   ),
+              ),
             ),
           ],
         ),
       ),
-    )));
+    ));
   }
 }
 

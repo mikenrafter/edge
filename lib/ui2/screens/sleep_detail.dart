@@ -2543,7 +2543,12 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
     if (rough != null) {
       items.add(RoughNightCard(
         night: rough,
-        onDismiss: _model.dismissObservation,
+        onDismiss: () {
+          // The card can finish after scrolling away or leaving this night.
+          if (mounted && (_model.dates.day ?? _model.day) == rough.day) {
+            _model.dismissObservation();
+          }
+        },
       ),
       );
     }

@@ -5119,7 +5119,8 @@ class LocalDb {
   }));
 
   // The recovery note may only refer to a complete, rechecked main file.
-  // Leave clean stages read-only so installing one preserves its exact bytes.
+  // A stage with nothing to remove stays read-only and keeps its exact bytes.
+  // A current full copy carries store_identity, so it is always rewritten.
   static Future<StoreState?> _prepareRestoreStage(String staged) async {
     final tables = _backupTables;
     // Even a copy of this phone's own store is a replacement. Strip only

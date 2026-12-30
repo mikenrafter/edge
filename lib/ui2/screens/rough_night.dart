@@ -402,6 +402,11 @@ class RoughNightCard extends StatefulWidget {
   /// other component here takes its state as a fixture.
   final String? ask;
 
+  void _dismiss() {
+    Prefs.setString(kRoughNightDismissed, night.day);
+    onDismiss?.call();
+  }
+
   @override
   State<RoughNightCard> createState() => _RoughNightCardState();
 }
@@ -418,14 +423,9 @@ class _RoughNightCardState extends State<RoughNightCard> {
     setState(() => _ask = v);
   }
 
-  void _dismiss() {
-    Prefs.setString(kRoughNightDismissed, widget.night.day);
-    widget.onDismiss?.call();
-  }
-
   // The two dates commit independently. A retry must not undo a removal
   // made elsewhere on a day that already succeeded.
-  final _saved = <String>{};
+  var _saved = <String>{};
   JournalEdit? _edit;
 
   @override
@@ -433,7 +433,7 @@ class _RoughNightCardState extends State<RoughNightCard> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.night.day != widget.night.day) {
       _picked.clear();
-      _saved.clear();
+      _saved = <String>{};
       _edit = null;
       _failed = _partial = false;
     }
@@ -446,29 +446,37 @@ class _RoughNightCardState extends State<RoughNightCard> {
       _failed = false;
     });
     final app = context.read<AppState>();
+    // A scroll can dispose this card or reuse its state for another night.
+    // Keep the submitted days, dismissal and retry receipts together.
+    final card = widget;
+    final saved = _saved;
     var changed = false;
     try {
       final repo = app.repo;
       if (repo == null) throw StateError('Journal unavailable');
       final edit = _edit ??= repo.journalDays.capture();
-      final byDay = roughNightTagDays(widget.night.day, _picked.difference(_saved));
+      final byDay = roughNightTagDays(card.night.day, _picked.difference(saved));
       for (final MapEntry(key: day, value: picked) in byDay.entries) {
         final result = await edit(day, (current) => JournalDay(day, [
           ...current.tags,
           for (final tag in picked)
             if (!current.tags.contains(tag)) tag,
         ], current.note));
-        if (!mounted || _edit != edit) return;
         if (result is StepFailed) throw result.error;
-        _saved.addAll(picked);
+        saved.addAll(picked);
         if (result is Done) {
           changed = true;
           BriefingStore.markJournalDone(day);
         }
       }
-      if (mounted) _dismiss();
+      card._dismiss();
     } catch (_) {
-      if (mounted) setState(() => (_failed = true, _partial = _saved.isNotEmpty));
+      if (saved == _saved) {
+        // A failed first identity read needs a fresh capture. Partial
+        // progress must keep its original binding for the remaining day.
+        if (saved.isEmpty) _edit = null;
+        if (mounted) setState(() => (_failed = true, _partial = saved.isNotEmpty));
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
       if (changed) unawaited(app.refreshAiReminders());
@@ -503,7 +511,7 @@ class _RoughNightCardState extends State<RoughNightCard> {
               const SizedBox(width: S.x2),
               Pressable(
                 semanticLabel: l?.roughNightDismiss ?? 'Dismiss',
-                onTap: _dismiss,
+                onTap: widget._dismiss,
                 child: Icon(LucideIcons.x, size: 16, color: p.ink3),
               ),
             ],
