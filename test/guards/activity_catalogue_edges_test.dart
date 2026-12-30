@@ -96,4 +96,32 @@ void main() {
     expect(_problems({_store: store.replaceFirst('kHyroxDoubleTapEventId', '14')}),
         contains('$_store must query by the shared event'));
   });
+
+  test('favorite_owner_is_not_ui', () {
+    const app = 'lib/state/app_state.dart';
+    const ui = 'lib/ui2/activity/favorites.dart';
+    const owner = 'lib/state/favorite_activities.dart';
+    const codec = 'lib/days/core/favorite_activities.dart';
+    const prefs = 'lib/platform/prefs.dart';
+    final fromApp = _visible(app, {});
+    expect(fromApp, isNot(contains(ui)));
+    expect(fromApp, contains(owner));
+    expect(_visible(owner, {}), containsAll([prefs, codec]));
+    expect(_visible(codec, {}), unorderedEquals([_core, 'dart:convert']));
+    expect(_visible(ui, {}), isNot(contains(prefs)));
+    for (final path in [
+      ui,
+      'lib/ui2/activity/picker.dart',
+      'lib/ui2/activity/setup.dart',
+      'lib/ui2/activity/summary.dart',
+      'lib/ui2/screens/workout_screen.dart',
+    ]) {
+      expect(_visible(path, {}), isNot(contains(owner)), reason: path);
+      expect(File(path).readAsStringSync(), isNot(contains('Prefs.favoriteActivities')));
+    }
+    final source = File(ui).readAsStringSync();
+    expect(_visible(ui, {
+      ui: "export '../../state/favorite_activities.dart';\n$source",
+    }), contains(owner));
+  });
 }
