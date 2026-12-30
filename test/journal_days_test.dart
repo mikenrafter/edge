@@ -240,12 +240,12 @@ void main() {
     final results = await Future.wait([save.submit(), save.submit()]);
     expect(results.whereType<Done>(), hasLength(1));
     expect(results.whereType<AlreadyDone>(), hasLength(1));
-    expect((await row())['note'], 'base A B B');
+    expect((await row())['note'], 'base A B\nB');
     await days.edit(_date, (_) => JournalDay(_date, [], 'base B'));
     expect(await save.submit(), isA<AlreadyDone>());
     expect((await row())['note'], 'base B');
     expect(await JournalDraft(loaded, draft, days.capture()).submit(), isA<Done>());
-    expect((await row())['note'], 'base B B');
+    expect((await row())['note'], 'base B\nB');
   });
 
   test('draft_merges_deltas_or_refuses_conflicting_notes', () async {
@@ -257,17 +257,17 @@ void main() {
     final stored = JournalDay(_date, [tag, 'remove', 'new', tag], 'text A');
     final draft = JournalDay(_date, ['old', 'new', 'added', 'added'], 'text B');
     final merged = stored.applyDraft(loaded, draft);
-    expect(merged.tags, [tag, 'new', tag, 'added']);
+    expect(merged.tags, [tag, 'new', tag, 'added', 'added']);
     expect(merged.applyDraft(loaded, draft).tags, merged.tags);
-    expect(merged.note, 'text A B');
-    expect(merged.applyDraft(loaded, draft).note, 'text A B B');
+    expect(merged.note, 'text A\nB');
+    expect(merged.applyDraft(loaded, draft).note, 'text A\nB\nB');
     // The common prefix cannot count towards an already committed suffix.
     final initial = JournalDay(_date, [], '10');
     final first = JournalDay(_date, [], '100');
     final other = JournalDay(_date, [], '1000');
-    expect(first.applyDraft(initial, other).note, '10000');
+    expect(first.applyDraft(initial, other).note, '100\n00');
     expect(stored.applyDraft(loaded, loaded).note, 'text A');
-    expect(stored.applyDraft(loaded, stored).note, 'text A A');
+    expect(stored.applyDraft(loaded, stored).note, 'text A\nA');
     expect(loaded.applyDraft(loaded, JournalDay(_date, [], '')).note, '');
     expect(() => stored.applyDraft(loaded, JournalDay(_second, [], '')), throwsArgumentError);
     await days.edit(_date, (_) => stored);

@@ -5,6 +5,7 @@
 // draft submission the manual editor uses.
 
 import 'dart:convert';
+import '../journal/core/journal_days.dart' show joinJournalNotes;
 
 import '../coach/coach_config.dart';
 import '../coach/coach_engine.dart';
@@ -86,9 +87,7 @@ JournalAiTurn parseJournalAiResponse(String raw, {JournalAiTurn? previous}) {
     if (!tags.contains(t)) tags.add(t);
   }
   final a = existingNote.trim(), b = newNote.trim();
-  final note = a.isEmpty
-      ? b
-      : (b.isEmpty || a == b || a.contains(b) ? a : '$a\n$b');
+  final note = a.contains(b) ? a : joinJournalNotes(a, b);
   return (tags: tags, note: note);
 }
 

@@ -15,6 +15,16 @@ final class JournalConflict implements Exception {
   const JournalConflict();
 }
 
+/// Join independent additions on distinct lines. Duplicate detection belongs
+/// to the caller: a coach suggestion can repeat a phrase, two writers can
+/// independently add the same text.
+String joinJournalNotes(String existing, String addition) {
+  if (existing.isEmpty) return addition;
+  final next = addition.trimLeft();
+  if (next.isEmpty) return existing;
+  return existing.endsWith('\n') ? '$existing$next' : '$existing\n$next';
+}
+
 /// One day's text. Numeric fields have their own dates and write queue.
 final class JournalDay {
   // Two legacy taps in one minute have the same tag. Their order and count
@@ -39,13 +49,28 @@ final class JournalDay {
     if (loaded.dayId != dayId || draft.dayId != dayId) {
       throw ArgumentError('Journal day changed');
     }
-    final removed = loaded.tags.toSet().difference(draft.tags.toSet());
-    final added = draft.tags.toSet().difference(loaded.tags.toSet());
-    return JournalDay(dayId, [
-      ...tags.where((tag) => !removed.contains(tag)),
-      for (final tag in added)
-        if (!tags.contains(tag)) tag,
-    ], _mergeNote(loaded.note, draft.note));
+    // Match occurrences by tag and ordinal. Keep the stored order, including
+    // additions the editor never saw. Apply a concurrent identical tag
+    // change once, without collapsing repeated historical tags.
+    Map<String, int> counts(List<String> values) {
+      final result = <String, int>{};
+      for (final tag in values) {
+        result[tag] = (result[tag] ?? 0) + 1;
+      }
+      return result;
+    }
+    final before = counts(loaded.tags), after = counts(draft.tags);
+    final current = <String, int>{}, proposed = <String, int>{};
+    final merged = <String>[];
+    for (final tag in tags) {
+      final n = current[tag] = (current[tag] ?? 0) + 1;
+      if (n <= (after[tag] ?? 0) || n > (before[tag] ?? 0)) merged.add(tag);
+    }
+    for (final tag in draft.tags) {
+      final n = proposed[tag] = (proposed[tag] ?? 0) + 1;
+      if (n > (before[tag] ?? 0) && n > (current[tag] ?? 0)) merged.add(tag);
+    }
+    return JournalDay(dayId, merged, _mergeNote(loaded.note, draft.note));
   }
 
   String _mergeNote(String loaded, String draft) {
@@ -57,7 +82,7 @@ final class JournalDay {
     }
     // Two authors can append exactly the same text. Only JournalDraft knows
     // whether this submission has already committed.
-    return note + draft.substring(loaded.length);
+    return joinJournalNotes(note, draft.substring(loaded.length));
   }
 }
 

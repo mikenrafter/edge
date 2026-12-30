@@ -63,7 +63,7 @@ typedef _Entry = ({
   Future<void> Function(Future<void> Function()) save,
   List<JournalFieldSpec> specs,
   Map<String, JournalMetricValue> values,
-  Set<String> tags,
+  List<String> tags,
   String note,
 });
 
@@ -78,11 +78,11 @@ class _JournalComposeState extends State<_JournalEditor> {
 
   List<JournalFieldSpec> _specs = const [];
   Map<String, JournalMetricValue> _values = {};
-  Set<String> _tags = {};
+  List<String> _tags = [];
   // Keep the saved entry separate from the draft for the merge on Save.
   final _model = DetailLoad<_Entry?>('journal-entry');
   Map<String, JournalMetricValue> get _loadedValues => _model.last?.values ?? const {};
-  Set<String> get _loadedTags => _model.last?.tags ?? const {};
+  List<String> get _loadedTags => _model.last?.tags ?? const [];
   String get _loadedNote => _model.last?.note ?? '';
   bool _saving = false;
   bool _metricsCommitted = false;
@@ -112,7 +112,7 @@ class _JournalComposeState extends State<_JournalEditor> {
       if (entry != null) {
         _specs = entry.specs;
         _values = {...entry.values};
-        _tags = {...entry.tags};
+        _tags = [...entry.tags];
         _note.text = entry.note;
       }
       return about;
@@ -144,7 +144,7 @@ class _JournalComposeState extends State<_JournalEditor> {
       save: save,
       specs: specs,
       values: {...values},
-      tags: {...today.tags},
+      tags: today.tags,
       note: today.note,
     );
   }
@@ -259,13 +259,13 @@ class _JournalComposeState extends State<_JournalEditor> {
     );
     if (result == null || !mounted) return;
     final merged = mergeJournalEntry(
-      existingTags: _tags.toList(),
+      existingTags: _tags,
       existingNote: _note.text,
       newTags: result.tags,
       newNote: result.note,
     );
     setState(() {
-      _tags = merged.tags.toSet();
+      _tags = merged.tags;
       _note.text = merged.note;
     });
   }
@@ -348,7 +348,7 @@ class _JournalComposeState extends State<_JournalEditor> {
       _values.length != _loadedValues.length ||
       _values.entries.any((e) => _loadedValues[e.key] != e.value) ||
       _tags.length != _loadedTags.length ||
-      !_tags.containsAll(_loadedTags) ||
+      _tags.asMap().entries.any((e) => e.value != _loadedTags[e.key]) ||
       _note.text != _loadedNote;
 
   @override

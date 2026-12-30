@@ -64,7 +64,7 @@ void main() {
     repo.rows[date] = JournalDay(date, [old, 'extra', old], 'base A B');
     await t.tap(find.text('Save').first);
     await t.pumpAndSettle();
-    expect(repo.rows[date]!.note, 'base A B B');
+    expect(repo.rows[date]!.note, 'base A B\nB');
     expect(repo.rows[date]!.tags, [old, 'extra', old]);
     expect(find.text('home'), findsOneWidget);
   });
