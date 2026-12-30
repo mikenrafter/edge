@@ -245,7 +245,7 @@ void checkWgerRefresh(Directory root, Set<String> currentIds) {
   // The core writer owns the full list. Writing while a legacy UI part
   // remains would give the same keys two definitions.
   if (ui.existsSync()) {
-    throw StateError('Refresh disabled during the wger catalogue split.');
+    throw StateError('Delete $_oldOutput before refreshing the core snapshot.');
   }
 }
 

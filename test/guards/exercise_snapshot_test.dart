@@ -93,8 +93,8 @@ import '${File(_owner).absolute.uri}' show ExerciseDef, ExerciseCredit;
 import '${File('tool/update_wger_exercises.dart').absolute.uri}' as generator;
 part 'wger_exercises.g.dart';
 
-Future<void> main() async {
-  await generator.writeWgerSnapshot(Directory.current, [
+Future<void> main(List<String> args) async {
+  final rows = [
     for (final e in _wgerExerciseLibrary.reversed)
       generator.WgerExercise(
         uuid: e.sourceId!, label: e.label, localizedLabels: e.localizedLabels,
@@ -106,7 +106,20 @@ Future<void> main() async {
             generator.WgerCredit(c.licenseName, c.licenseUrl, c.author),
         ],
       ),
-  ]);
+  ];
+  if (args.isEmpty) {
+    await generator.writeWgerSnapshot(Directory.current, rows);
+    return;
+  }
+
+  final dropped = rows.removeLast();
+  try {
+    await generator.writeWgerSnapshot(Directory.current, rows);
+  } on StateError catch (error) {
+    if (!error.message.contains(dropped.uuid)) rethrow;
+    return;
+  }
+  throw StateError('Writer accepted a missing exercise UUID.');
 }
 ''');
     final output = File.fromUri(scratch.uri.resolve(_new));
@@ -117,6 +130,15 @@ Future<void> main() async {
     expect(File.fromUri(scratch.uri.resolve(_old)).existsSync(), isFalse);
     expect(_matches(source, output.readAsStringSync()), isTrue,
         reason: 'Regeneration must reproduce all row bytes and credits.');
-    expect(output.readAsBytesSync(), File(_new).readAsBytesSync());
+    final before = output.readAsBytesSync();
+    expect(before, File(_new).readAsBytesSync());
+
+    final retry = await Process.run('dart', [runner.path, '--drop-one'],
+        workingDirectory: scratch.path);
+    expect(retry.exitCode, 0, reason: retry.stderr as String);
+    expect(output.readAsBytesSync(), before);
+    expect(File.fromUri(scratch.uri.resolve(_old)).existsSync(), isFalse);
+    expect(output.parent.listSync().map((entry) => entry.path), [output.path],
+        reason: 'A refused write must leave no .wger-* staging directory.');
   });
 }

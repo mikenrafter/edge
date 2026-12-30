@@ -99,6 +99,9 @@ lib/firebase_options.dart
 # the source and stay tracked.
 lib/l10n/app_localizations*.dart
 
+# An interrupted wger refresh can leave its formatter staging directory.
+lib/days/core/.wger-*/
+
 # Rendered previews of docs/*.svg — regenerate from the svg rather than
 # committing them. The svg IS the source; these are just what gets pasted
 # into Discord/issues, and they're ~750kb a piece.

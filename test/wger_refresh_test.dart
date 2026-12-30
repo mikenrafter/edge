@@ -56,13 +56,14 @@ void main() {
   });
 
   test('refresh_cannot_orphan_a_moved_uuid', () {
+    const cleanup = 'Delete lib/ui2/activity/wger_exercises.g.dart';
     ui.writeAsStringSync(_snapshot([_b]));
     expect(() => checkWgerRefresh(root, {_a}), _refusal(_b));
-    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal('split'));
+    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal(cleanup));
     core.writeAsStringSync(_snapshot([_a]));
     expect(() => checkWgerRefresh(root, {_b}), _refusal(_a));
     expect(() => checkWgerRefresh(root, {_a}), _refusal(_b));
-    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal('split'));
+    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal(cleanup));
     expect(core.readAsStringSync(), _snapshot([_a]));
     expect(ui.readAsStringSync(), _snapshot([_b]));
     ui.deleteSync();
