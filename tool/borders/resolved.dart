@@ -308,8 +308,13 @@ class ResolutionCache {
   factory ResolutionCache.forCheck(String worker, {ResolutionCache? seed}) {
     final path = Platform.environment['BORDER_ANALYZER_CACHE'];
     if (path == null || path.isEmpty) return seed ?? ResolutionCache();
-    Directory(path).createSync(recursive: true);
-    final store = SummaryStore(FileByteStore(path, tempNameSuffix: worker));
+    // A checkout that predates SummaryStore reads raw analyzer records.
+    // Never overwrite those with the key-bound format, even on rollback.
+    final directory = Directory(p.join(path, 'bound-v1'))
+      ..createSync(recursive: true);
+    final store = SummaryStore(
+      FileByteStore(directory.path, tempNameSuffix: worker),
+    );
     if (seed != null) store.map.addAll(seed._bytes.map);
     return ResolutionCache._(store);
   }
