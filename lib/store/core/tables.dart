@@ -165,6 +165,18 @@ final class EraseMarker {
     return rows.single;
   }
 
+  /// Single-item and whole-day deletion share one transaction-level action.
+  /// A missing item leaves no mark. A failed mark rolls back the removal.
+  static Future<bool> deleteIn(Transaction txn, StoredTable target,
+      String id, int nowMs) async {
+    final mark = decode(
+        {'kind': target.eraseKind!.name, 'id': id, 'at_ms': nowMs}, nowMs);
+    if (mark == null) throw ArgumentError('A deletion needs an item id');
+    if (!await mark.suppress(txn, target, nowMs)) return false;
+    await mark.retain(txn, nowMs);
+    return true;
+  }
+
   /// Do not REPLACE. A second unique index may protect an unrelated row.
   Future<bool> retain(Transaction txn, int nowMs) async {
     final old = await lookup(txn, kind, id, nowMs);

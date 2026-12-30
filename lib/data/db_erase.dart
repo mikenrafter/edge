@@ -404,6 +404,26 @@ Future<int> _ldbDeleteDays(
   await deleteByIn(txn, 'metric_method', 'date', sorted);
   await deleteByIn(txn, 'journal', 'date', sorted);
   await deleteByIn(txn, 'journal_metric', 'date', sorted);
+  // Use the frozen log day, which can differ from the phone's current
+  // calendar day. Each removed id needs a mark against older full backups.
+  final moments = LocalDb._backupTables.owners.singleWhere(
+      (table) => table.eraseKind == EraseKind.moment);
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  for (final chunk in LocalDb._sqlVarChunks(sorted)) {
+    final slots = List.filled(chunk.length, '?').join(',');
+    // Removing every selected row advances the page without an OFFSET.
+    while (true) {
+      final page = await txn.query('moment', columns: ['id'],
+          where: 'day_id IN ($slots)', whereArgs: chunk, limit: 400);
+      for (final row in page) {
+        if (!await EraseMarker.deleteIn(txn, moments, row['id'] as String, nowMs)) {
+          throw StateError('Selected moment was not deleted');
+        }
+        deleted++;
+      }
+      if (page.length < 400) break;
+    }
+  }
   await deleteByIn(txn, 'cycle_log', 'date', sorted);
   await deleteByIn(txn, 'notifications', 'date', sorted);
   await deleteByIn(txn, 'sleep_session_candidates', 'day_id', sorted);

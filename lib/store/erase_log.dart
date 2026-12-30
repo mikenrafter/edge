@@ -23,17 +23,9 @@ final class ItemEraseLog implements EraseLog {
 
   @override
   Future<bool> deleteIn(Transaction txn, EraseKind kind, String id) async {
-    final now = _nowMs();
-    final mark = EraseMarker.decode(
-        {'kind': kind.name, 'id': id, 'at_ms': now}, now);
-    if (mark == null) throw ArgumentError('A deletion needs an item id');
     final target = _targets[kind];
     if (target == null) throw StateError('No ${kind.name} owner is registered');
-    // At the present moment a mark covers every edit stamp, so this deletes
-    // the one item with this id or finds none.
-    if (!await mark.suppress(txn, target, now)) return false;
-    await mark.retain(txn, now);
-    return true;
+    return EraseMarker.deleteIn(txn, target, id, _nowMs());
   }
 
   @override
