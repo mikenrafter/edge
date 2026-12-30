@@ -168,7 +168,7 @@ Future<void> _ldbCreateVendorSleepEpoch(Database db) async {
     ''');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_vendor_sleep_epoch_night '
         'ON vendor_sleep_epoch(night_onset_ts)');
-    // The overlap and chain lookups in [_putVendorSleepEpochs] range on
+    // The overlap and chain lookups in [_ldbPutVendorSleepEpochs] range on
     // end_ts: through the PK the newest night would walk every older row.
     await db.execute('CREATE INDEX IF NOT EXISTS idx_vendor_sleep_epoch_end '
         'ON vendor_sleep_epoch(device_id, end_ts)');
