@@ -1,6 +1,12 @@
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/band/core/signals.dart' show InputSignal;
+import 'package:openstrap_edge/ble/adapters/_registry.dart' show TimeAnchor;
+import 'package:openstrap_edge/ble/adapters/adapter.dart' show NeutralSample;
+import 'package:openstrap_edge/data/day_label.dart' show dayLabelOf;
+import 'package:openstrap_edge/data/models.dart' show RawRecord, Sample;
 import 'package:openstrap_edge/data/db.dart' show LocalDb;
 import 'package:openstrap_edge/data/step_calibration.dart';
 import 'package:openstrap_edge/days/core/step_calibration_fit.dart';
@@ -329,5 +335,170 @@ void main() {
       {'ts': 21, 'source': 'chest', 'hr': 110, 'session_id': 'other'},
     ]);
     expect((await LocalDb.externalHrForSession('session')).map((r) => r['ts']), [20, 22]);
+  });
+
+  test('coverage_uses_the_commit_transaction', () async {
+    final db = await LocalDb.instance;
+    const start = 1750000000;
+    final eligible = <String>[];
+    Future<void> commit(int counter, String token) async {
+      final ts = start + counter;
+      await LocalDb.commitSyncBatch([
+        RawRecord(counter: counter, packetType: 0x2f, hex: '2f18aabbccdd',
+            capturedAt: ts * 1000, recTs: ts),
+      ], [
+        Sample(tsEpoch: ts, counter: counter, hr: 65),
+      ], trimToken: token);
+      // The caller may ACK only after the commit future completes successfully.
+      eligible.add(token);
+    }
+
+    await commit(1, 'first');
+    // Fire only if this transaction can see the extension and decoded row.
+    await db.execute('''CREATE TRIGGER abort_trim BEFORE INSERT ON sync_cursor
+        WHEN NEW.name = 'strap_trim'
+        AND EXISTS (SELECT 1 FROM device_coverage
+                    WHERE signal = 'hr1Hz' AND start_ts = 1750000001 AND end_ts = 1750000003)
+        AND EXISTS (SELECT 1 FROM decoded_onehz WHERE rec_ts = 1750000002)
+        BEGIN SELECT RAISE(ABORT, 'after coverage'); END''');
+    await expectLater(commit(2, 'second'), throwsA(isA<DatabaseException>()));
+    expect(eligible, ['first']);
+    expect(await LocalDb.getCursor('strap_trim'), 'first');
+    expect(await LocalDb.getCursor('counter_hw'), '1');
+    expect(await LocalDb.getCursor('rec_ts_hw'), '${start + 1}');
+    expect(await db.query('decoded_onehz'), hasLength(1));
+    expect(await db.query('samples'), hasLength(1));
+    expect((await db.query('device_coverage')).single['end_ts'], start + 2);
+    await db.execute('DROP TRIGGER abort_trim');
+    await commit(2, 'second');
+    expect(eligible, ['first', 'second']);
+    expect(await LocalDb.getCursor('strap_trim'), 'second');
+    expect(await db.query('decoded_onehz'), hasLength(2));
+    expect((await db.query('device_coverage')).single['end_ts'], start + 3);
+  });
+
+  test('neutral heart rate uses sparse cadence and the caller tolerance', () async {
+    const start = 1750000000;
+    Future<void> commit(String device, {int? tolerance}) => LocalDb.commitSyncBatch(
+      const [], const [], deviceId: device, deviceFamily: 'oura',
+      coverageToleranceSec: tolerance == null ? null : {'hrSparse': tolerance},
+      neutrals: [
+        for (final offset in [1202, 0, 600])
+          NeutralSample(anchor: TimeAnchor.arrival, tsEpoch: start + offset, hr: 65),
+      ],
+    );
+    await commit('ring');
+    await commit('custom', tolerance: 599);
+    final intervals = await LocalDb.coverageIntervals(InputSignal.hrSparse, start, start + 1300);
+    final ring = intervals.where((r) => r.deviceId == 'ring').toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    expect(ring.map((r) => (r.start - start, r.end - start)), [(0, 601), (1202, 1203)]);
+    expect(intervals.where((r) => r.deviceId == 'custom'), hasLength(3));
+    expect(await LocalDb.coverageIntervals(InputSignal.hr1Hz, start, start + 1300), isEmpty);
+  });
+
+  test('owners_round_trip_across_local_midnight', () async {
+    final db = await LocalDb.instance;
+    for (final month in [3, 11]) {
+      final day = month == 3 ? 8 : 1;
+      final midnight = DateTime(2026, month, day);
+      final next = DateTime(2026, month, day + 1);
+      final start = midnight.millisecondsSinceEpoch ~/ 1000;
+      final end = next.millisecondsSinceEpoch ~/ 1000;
+      if (Platform.environment['TZ'] == 'America/Denver') {
+        expect(next.difference(midnight).inHours, month == 3 ? 23 : 25);
+      }
+      await db.transaction((txn) async {
+        for (final (id, until) in [('z', end), ('a', end + 1)]) {
+          await txn.insert('device_coverage', {
+            'device_id': id, 'signal': 'hr1Hz', 'start_ts': start - 1, 'end_ts': until,
+          });
+        }
+        final owners = await LocalDb.coverageDevicesByDay(
+            signals: const ['hr1Hz'], fromSec: start, toSec: end + 10, executor: txn);
+        expect(owners, {
+          dayLabelOf(midnight): ['a', 'z'],
+          dayLabelOf(next): ['a'],
+        });
+      });
+      final touching = await LocalDb.coverageIntervals(InputSignal.hr1Hz, end, end + 10);
+      expect(touching.single.deviceId, 'a');
+    }
+    expect(await LocalDb.coverageDevicesByDay(
+        signals: const [], fromSec: 0, toSec: 100), isEmpty);
+  });
+
+  test('priority ties, failed reorder, clear and forget preserve committed ownership', () async {
+    final db = await LocalDb.instance;
+    const signal = InputSignal.hr1Hz;
+    final events = <String>[];
+    final subscription = LocalDb.deviceRowChanged.stream.listen(events.add);
+    addTearDown(subscription.cancel);
+    for (final id in ['z', 'a']) {
+      await LocalDb.upsertDevice(id: id);
+      await db.insert('signal_priority', {'signal': signal.name, 'device_id': id, 'rank': 0});
+    }
+    expect(await LocalDb.signalPriority(signal), ['a', 'z']);
+    expect((await LocalDb.signalPriorities())[signal.name], ['a', 'z']);
+    await LocalDb.setSignalPriority(signal, ['z', 'a']);
+    expect(await LocalDb.userSetSignals(), {signal.name});
+    await db.execute('''CREATE TRIGGER abort_rank BEFORE INSERT ON signal_priority
+        WHEN NEW.rank = 1 BEGIN SELECT RAISE(ABORT, 'rank failed'); END''');
+    await expectLater(LocalDb.setSignalPriority(signal, ['a', 'z']),
+        throwsA(isA<DatabaseException>()));
+    await Future<void>.delayed(Duration.zero);
+    expect(events, ['']);
+    expect(await LocalDb.signalPriority(signal), ['z', 'a']);
+    await db.execute('DROP TRIGGER abort_rank');
+    await LocalDb.deleteDevice('z');
+    expect(await LocalDb.signalPriority(signal), ['a']);
+    await LocalDb.clearSignalPriority(signal);
+    expect(await LocalDb.userSetSignals(), isEmpty);
+    expect(await LocalDb.signalPriority(signal), isEmpty);
+    await Future<void>.delayed(Duration.zero);
+    expect(events, ['', '']);
+  });
+
+  test('day_steps_keep_phone_band_and_device_overlap', () async {
+    const day = '2026-03-08';
+    final db = await LocalDb.instance;
+    await LocalDb.addLiveCoverage(100, 160, 90, day, deviceId: 'z');
+    await LocalDb.addLiveCoverage(100, 160, 100, day, deviceId: 'a');
+    await LocalDb.addLiveCoverage(250, 240, 80, day);
+    await LocalDb.addLiveCoverage(300, 300, 40, day, source: 'legacy');
+    expect(await LocalDb.hasLiveCoverageWindow(250, 240), isFalse);
+    expect(await LocalDb.hasLiveCoverageWindow(300, 310), isTrue);
+    await LocalDb.replacePhoneCoverageForDay(day, [
+      (startTs: 100, endTs: 220, steps: 160),
+      (startTs: 200, endTs: 180, steps: 10),
+      (startTs: 400, endTs: 500, steps: -1),
+    ]);
+    expect(await LocalDb.phoneStepsForDay(day), 160);
+    final resolved = await LocalDb.resolvedStepsForDay(day);
+    expect((resolved.strap, resolved.phone, resolved.total), (140, 60, 200));
+    expect(await LocalDb.liveStepsForDay(day), resolved.total);
+    expect(resolved.spans.map((s) => (s.deviceId, s.steps, s.fromBand)),
+        unorderedEquals([('a', 100, true), ('', 40, true), ('', 60, false)]));
+
+    var reads = 0;
+    LocalDb.debugAfterCoverageRead = () async { reads++; };
+    addTearDown(() => LocalDb.debugAfterCoverageRead = null);
+    expect(await LocalDb.coverageWindowsOverlapping(160, 180), [[100, 160], [100, 160]]);
+    expect(await LocalDb.coverageWindowsOverlapping(160, 180, source: 'phone'), [[100, 220]]);
+    expect(reads, 2);
+
+    var checks = 0;
+    expect(await LocalDb.replacePhoneCoverageForDay(day, const [],
+        stillValid: () => ++checks == 1), isFalse);
+    expect(checks, 2);
+    await db.execute('''CREATE TRIGGER abort_phone BEFORE INSERT ON live_coverage
+        WHEN NEW.source = 'phone' BEGIN SELECT RAISE(ABORT, 'phone failed'); END''');
+    await expectLater(LocalDb.replacePhoneCoverageForDay(day, [
+      (startTs: 500, endTs: 600, steps: 75),
+    ]), throwsA(isA<DatabaseException>()));
+    expect(await LocalDb.phoneCoverageForDay(day), [(startTs: 100, endTs: 220, steps: 160)]);
+    await db.execute('DROP TRIGGER abort_phone');
+    expect(await LocalDb.clearPhoneCoverage(), 1);
+    expect(await LocalDb.liveStepsForDay(day), 140);
   });
 }

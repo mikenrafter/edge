@@ -230,4 +230,106 @@ void main() {
     expect(forwards('txn'), isTrue);
     expect(forwards('db'), isFalse);
   });
+
+  test('coverage_io_preserves_commit_gate_and_handle_dispatch', () {
+    const parent = 'bfbcac40c9dc56df5c2dc7ded14af34e0c3cc481';
+    final old = Process.runSync('git', ['show', '$parent:lib/data/db.dart']);
+    expect(old.exitCode, 0, reason: '${old.stderr}');
+    final before = _methods(old.stdout as String);
+    final source = File('lib/data/db.dart').readAsStringSync();
+    final after = _methods(source);
+    for (final name in ['commitSyncBatch', '_commitSyncBatchLocked', 'liveStepsForDay']) {
+      expect(after[name]!.toSource(), before[name]!.toSource(), reason: name);
+    }
+
+    const reads = {
+      'hasLiveCoverageWindow': ['db', 'startTs', 'endTs'],
+      'phoneStepsForDay': ['db', 'day'],
+      'phoneCoverageForDay': ['db', 'day'],
+      'resolvedStepsForDay': ['db', 'day'],
+      'coverageWindowsOverlapping': ['db', 'loSec', 'hiSec', 'source'],
+      'signalPriority': ['db', 'signal'],
+      'userSetSignals': ['db'],
+      'signalPriorities': ['db'],
+      'coverageIntervals': ['db', 'signal', 'from', 'to'],
+      'coverageDevicesByDay': ['db', 'signals', 'fromSec', 'toSec'],
+    };
+    const writes = {
+      '_extendCoverageVia': [
+        'txn', 'deviceId', 'samples', 'sampleSecs', 'rrOnly', 'neutrals',
+        'toleranceSec', 'deviceFamily',
+      ],
+      'addLiveCoverage': ['db', 'w', 'steps', 'day', 'source', 'deviceId'],
+      'replacePhoneCoverageForDay': ['txn', 'day', 'windows'],
+      'clearPhoneCoverage': ['db'],
+      'setSignalPriority': ['txn', 'name', 'order'],
+      'clearSignalPriority': ['db', 'signal'],
+    };
+    for (final (part, methods) in [
+      ('db_coverage_reads.dart', reads),
+      ('db_coverage_writes.dart', writes),
+    ]) {
+      expect(source.contains("part '$part';"), isTrue, reason: part);
+      final unit = parseString(content: File('lib/data/$part').readAsStringSync()).unit;
+      final functions = {
+        for (final f in unit.declarations.whereType<FunctionDeclaration>())
+          f.name.lexeme: f.functionExpression,
+      };
+      for (final entry in methods.entries) {
+        final name = entry.key;
+        final original = before[name]!;
+        final wrapper = after[name]!;
+        expect(wrapper.parameters!.toSource(), original.parameters!.toSource(), reason: name);
+        expect(wrapper.returnType!.toSource(), original.returnType!.toSource(), reason: name);
+        final stem = name.startsWith('_') ? name.substring(1) : name;
+        final helper = '_ldb${stem[0].toUpperCase()}${stem.substring(1)}';
+        final moved = functions[helper]!;
+        final calls = _Calls(helper);
+        wrapper.accept(calls);
+        final call = calls.calls.single;
+        final params = moved.parameters!.parameters;
+        expect(params.map((p) => p.name!.lexeme), entry.value, reason: name);
+        final args = [
+          for (final p in params)
+            if (p.isNamed) '${p.name!.lexeme}: ${p.name!.lexeme}' else p.name!.lexeme,
+        ];
+        expect(_forwards(call, args), isTrue, reason: name);
+
+        // Rebuild the parent around the SQL. This pins both stillValid calls,
+        // post-commit events and the read hook before the window projection.
+        final body = (moved.body as BlockFunctionBody).block;
+        final statement = call.thisOrAncestorOfType<Statement>()!;
+        var sql = body.statements.map((s) => s.toSource()).join(' ');
+        final String prefix;
+        if (name == 'coverageWindowsOverlapping') {
+          prefix = 'final rows = await';
+          sql = sql.replaceFirst('return ', 'final rows = await ');
+        } else {
+          prefix = reads.containsKey(name) || name == 'clearPhoneCoverage' ? 'return' : 'await';
+        }
+        expect(statement.toSource(), '$prefix ${call.toSource()};', reason: name);
+        final rebuilt = wrapper.body.toSource().replaceFirst(statement.toSource(), sql);
+        final prior = original.body.toSource()
+            .replaceAll('kPrimaryDeviceId', 'LocalDb.kPrimaryDeviceId')
+            .replaceAll('kStepSourcePhone', 'LocalDb.kStepSourcePhone');
+        expect(rebuilt, prior, reason: name);
+      }
+    }
+  });
+
+  test('priority writes reject a database substituted for the transaction', () {
+    bool forwards(String handle) {
+      final calls = _Calls('_ldbSetSignalPriority');
+      parseString(content: '''
+        void f(dynamic db, dynamic name, dynamic order) {
+          db.scopedTransaction((txn) async {
+            await _ldbSetSignalPriority($handle, name, order);
+          });
+        }
+      ''').unit.accept(calls);
+      return _forwards(calls.calls.single, ['txn', 'name', 'order']);
+    }
+    expect(forwards('txn'), isTrue);
+    expect(forwards('db'), isFalse);
+  });
 }
