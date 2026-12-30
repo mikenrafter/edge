@@ -23,7 +23,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' show Database, deleteDatabase, openDatabase;
 
-import '../ui2/activity/catalogue.dart' show exerciseByKey;
+import '../days/core/exercises.dart' show exerciseByKey;
 import 'backup_extras.dart' show writeBackupPrefs;
 import 'day_label.dart' show dayLabelOf;
 import 'db.dart';
@@ -289,10 +289,8 @@ const kCsvExportSets = <CsvExportSet>[
       'rest_sec',
       'note',
     ],
-    // Exercises live as a Dart constant (lib/ui2/activity/catalogue.dart), not
-    // in `exercise_def` — nothing inserts into that table — so `exercise` is
-    // the storage key and the name is filled in from the catalogue. wger lifts
-    // are keyed `wger:<uuid>`, which nobody can read back without it.
+    // The stored key survives catalogue changes. Use the base label in
+    // every locale and leave the name empty if the key no longer resolves.
     // A private session is out of v_sessions, so its sets stay out too.
     addColumns: _exerciseName,
     dayOf: _strengthDay,

@@ -1,16 +1,23 @@
-// Presentation for the activity catalogue, plus the exercise picker data.
+// Presentation and localized search for the activity and exercise catalogues.
 
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../days/core/activity_catalogue.dart' as facts;
-import '../../days/core/exercises.dart';
+import '../../days/core/exercises.dart' show ExerciseDef;
 import '../../l10n/app_localizations.dart';
 import '../theme.dart';
 
 export '../../days/core/activity_catalogue.dart'
     show Track, loadCarried, distanceEntered;
-export '../../days/core/exercises.dart' show ExerciseCredit, ExerciseDef;
+export '../../days/core/exercises.dart'
+    show
+        ExerciseCredit,
+        ExerciseDef,
+        coreExerciseCount,
+        exerciseByKey,
+        exerciseLibrary,
+        wgerExerciseCount;
 
 class Activity extends facts.ActivityFacts {
   final IconData icon;
@@ -234,9 +241,6 @@ String zonesWhy(String? source, num? maxHr, [AppLocalizations? l]) => source ==
       };
 
 // ── EXERCISES ──────────────────────────────────────────────────────────────
-// The strength catalogue. The hand-written list keeps the strength_set keys
-// already in use; the generated tail is a wger snapshot (see
-// tool/update_wger_exercises.dart).
 
 extension ExercisePresentation on ExerciseDef {
   /// Russian and Italian name every exercise in their ARB, because wger has
@@ -301,17 +305,3 @@ final _arbExerciseLocalizations = {
   'ru': lookupAppLocalizations(const Locale('ru')),
   'it': lookupAppLocalizations(const Locale('it')),
 };
-
-const exerciseLibrary = <ExerciseDef>[
-  ...edgeExerciseLibrary,
-  ...wgerExerciseLibrary,
-];
-
-final coreExerciseCount = edgeExerciseLibrary.length;
-final wgerExerciseCount = wgerExerciseLibrary.length;
-
-final Map<String, ExerciseDef> _exercisesByKey = {
-  for (final e in exerciseLibrary) e.key: e,
-};
-
-ExerciseDef? exerciseByKey(String key) => _exercisesByKey[key];

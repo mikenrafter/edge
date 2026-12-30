@@ -1,8 +1,6 @@
-// Strength exercise values and the original strength_set keys.
+// Strength exercise definitions and lookup by stored strength_set key.
 
 part 'wger_exercises.g.dart';
-
-const wgerExerciseLibrary = _wgerExerciseLibrary;
 
 class ExerciseCredit {
   final String licenseName;
@@ -357,3 +355,19 @@ const edgeExerciseLibrary = <ExerciseDef>[
     bodyweight: true,
   ),
 ];
+
+// The picker shows built-ins first. Their original keys and the generated
+// wger UUIDs also identify exercises in saved workouts and CSV exports.
+const exerciseLibrary = <ExerciseDef>[
+  ...edgeExerciseLibrary,
+  ..._wgerExerciseLibrary,
+];
+
+final coreExerciseCount = edgeExerciseLibrary.length;
+final wgerExerciseCount = _wgerExerciseLibrary.length;
+
+final Map<String, ExerciseDef> _exercisesByKey = {
+  for (final e in exerciseLibrary) e.key: e,
+};
+
+ExerciseDef? exerciseByKey(String key) => _exercisesByKey[key];
