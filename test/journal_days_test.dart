@@ -1,0 +1,199 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/journal_fields.dart';
+import 'package:openstrap_edge/data/storage_operation.dart';
+import 'package:openstrap_edge/data/transaction_hooks.dart';
+import 'package:openstrap_edge/import/journal_csv_import.dart';
+import 'package:openstrap_edge/journal/core/journal_days.dart';
+import 'package:openstrap_edge/journal/journal.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
+import 'package:openstrap_edge/store/core/small_stores.dart';
+import 'package:openstrap_edge/store/core/transaction_scope.dart';
+import 'package:openstrap_edge/store/store_gate.dart';
+import 'package:openstrap_edge/sync/reset_gate.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'backup/backup_support.dart';
+
+const _date = '2019-03-10';
+const _second = '2019-03-11';
+const _other = '2019-03-12';
+
+void main() {
+  late BackupEnv env;
+  late Database db;
+  final days = JournalDayStore();
+  setUpAll(() async => env = await BackupEnv.create('journal_days.sqlite'));
+  tearDownAll(() => env.dispose());
+  setUp(() async {
+    await env.wipe();
+    db = await LocalDb.instance;
+  });
+
+  Future<Map<String, Object?>> row([String date = _date]) async =>
+      (await db.query('journal', where: 'date = ?', whereArgs: [date])).single;
+
+  Future<File> sheet() => File('${env.root.path}/journal.csv').writeAsString(
+      'date,tags,note\n$_date,corrected; fresh,replacement\n$_second,,second\n');
+
+  test('two_repositories_edit_the_same_day_without_loss', () async {
+    final first = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+    final second = createLocalRepository(getProfileMap: () => {}, journalDays: JournalDayStore());
+    await first.postJournal(_date, ['old', 'moment 12:30'], 'base');
+    expect(await second.getJournal(), isEmpty);
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final barrier = StoreGate().write((_) async {
+      entered.complete();
+      await release.future;
+    }, generation: LocalDb.storeGeneration);
+    await entered.future;
+    final calls = <String>[];
+    JournalDay add(JournalDay day, String tag) {
+      expect(insideStoreTransaction, isTrue);
+      calls.add(day.note);
+      return JournalDay(day.dayId, [...day.tags, tag], '${day.note} $tag');
+    }
+    final a = first.journalDays.edit(_date, (day) => add(day, 'one'));
+    final b = second.journalDays.edit(_date, (day) => add(day, 'two'));
+    release.complete();
+    await barrier;
+    expect(await Future.wait([a, b]), everyElement(isA<Done>()));
+    expect(calls, ['base', 'base one']);
+    await LocalDb.close();
+    db = await LocalDb.instance;
+    final saved = await row();
+    expect(saved['note'], 'base one two');
+    expect(jsonDecode(saved['tags_json'] as String), ['old', 'moment 12:30', 'one', 'two']);
+    expect(await days.edit(_date, (day) => day), isA<AlreadyDone>());
+    expect(await row(), saved);
+  });
+
+  test('failed_transform_or_stale_generation_keeps_bytes', () async {
+    await LocalDb.putJournal(_date, ' ["old"] ', 'text');
+    final before = await row();
+    for (final error in [StateError('failed'), const MissingTransactionHook('journal')]) {
+      final result = await days.edit(_date, (_) => throw error);
+      expect(result, isA<StepFailed>().having((s) => s.error, 'cause', same(error)));
+    }
+    expect(await days.edit(_date, (_) => JournalDay(_other, [], 'oops')), isA<StepFailed>());
+    var calls = 0;
+    JournalDay change(JournalDay day) {
+      calls++;
+      return JournalDay(day.dayId, [], 'changed');
+    }
+    for (final invalid in ['2019-02-29', '2019-03-1', '', '2019-03-10T01:00']) {
+      expect(await days.edit(invalid, change), isA<StepFailed>());
+    }
+    expect(await row(), before);
+    for (final bad in ['[', '{}', '[1]', '["a",null]']) {
+      await LocalDb.putJournal(_date, bad, 'text');
+      final damaged = await row();
+      expect(await days.edit(_date, change), isA<StepFailed>());
+      expect(await row(), damaged);
+    }
+    final stale = days.capture();
+    await LocalDb.wipeAll();
+    expect(await stale(_date, change), isA<StepFailed>());
+    expect(calls, 0);
+    expect(await LocalDb.journalRows(), isEmpty);
+    expect(await days.edit(_date, change), isA<Done>());
+    expect(calls, 1);
+  });
+
+  test('draft_merges_deltas_or_refuses_conflicting_notes', () async {
+    final input = ['old', 'remove', 'old'];
+    final loaded = JournalDay(_date, input, 'text');
+    input.clear();
+    expect(loaded.tags, ['old', 'remove']);
+    expect(() => loaded.tags.add('late'), throwsUnsupportedError);
+    final stored = JournalDay(_date, ['remove', 'new'], 'text A');
+    final draft = JournalDay(_date, ['old', 'added'], 'text B');
+    final merged = stored.applyDraft(loaded, draft);
+    expect(merged.tags, ['new', 'added']);
+    expect(merged.note, 'text A B');
+    expect(stored.applyDraft(loaded, loaded).note, 'text A');
+    expect(stored.applyDraft(loaded, stored).note, 'text A');
+    expect(loaded.applyDraft(loaded, JournalDay(_date, [], '')).note, '');
+    expect(() => stored.applyDraft(loaded, JournalDay(_second, [], '')), throwsArgumentError);
+    await days.edit(_date, (_) => stored);
+    final before = await row();
+    final failure = await days.edit(_date,
+        (day) => day.applyDraft(loaded, JournalDay(_date, [], 'rewrite')));
+    expect(failure, isA<StepFailed>().having((s) => s.error, 'cause', isA<JournalConflict>()));
+    expect(await row(), before);
+  });
+
+  test('empty_save_clear_noop_and_failed_write_have_distinct_results', () async {
+    await LocalDb.close();
+    expect(await days.edit(_date, (day) => day), isA<Done>());
+    db = await LocalDb.instance;
+    expect((await row())['note'], '');
+    await db.update('journal', {'updated_at': 12, 'tags_json': ' [ ] '});
+    final empty = await row();
+    expect(await days.edit(_date, (day) => JournalDay(_date, [], '')), isA<AlreadyDone>());
+    expect(await row(), empty);
+    await db.execute('''CREATE TRIGGER reject_note BEFORE INSERT ON journal
+      BEGIN SELECT RAISE(ABORT, 'failed'); END''');
+    final failed = await days.edit(_date, (_) => JournalDay(_date, ['a'], 'first'));
+    expect(failed, isA<StepFailed>().having((s) => s.error, 'error', isA<DatabaseException>()));
+    expect(await row(), empty);
+    await db.execute('DROP TRIGGER reject_note');
+    expect(await days.edit(_date, (_) => JournalDay(_date, ['a'], 'first')), isA<Done>());
+    expect(await days.edit(_date, (_) => JournalDay(_date, [], '')), isA<Done>());
+    expect((await row())['updated_at'], greaterThan(12));
+    expect((await row())['tags_json'], '[]');
+    await db.execute('DROP TABLE journal');
+    var changed = false;
+    expect(await days.edit(_date, (day) { changed = true; return day; }), isA<StepFailed>());
+    expect(changed, isFalse);
+  });
+
+  test('journal_csv_explicit_replacement_keeps_partial_count', () async {
+    await LocalDb.putJournal(_date, '["old"]', 'before');
+    await LocalDb.putJournal(_other, '["keep"]', 'same');
+    await LocalDb.putJournalMetrics(_date, {'mood': const JournalMetricValue(3)});
+    final untouched = await row(_other);
+    final file = await sheet();
+    await db.execute('''CREATE TRIGGER reject_second BEFORE INSERT ON journal
+      WHEN NEW.date = '$_second' BEGIN SELECT RAISE(ABORT, 'stop'); END''');
+    Future<JournalImportResult> readSheet() => importJournalCsvFile(file.path, edit: days.capture());
+    await expectLater(readSheet(), throwsA(isA<ImportWriteInterrupted>()
+        .having((e) => e.imported, 'committed', 1)));
+    final corrected = await row();
+    expect(jsonDecode(corrected['tags_json'] as String), ['corrected', 'fresh']);
+    expect(corrected['note'], 'replacement');
+    expect(await LocalDb.journalRows(), hasLength(2));
+    await db.execute('DROP TRIGGER reject_second');
+    expect((await readSheet()).imported, 2);
+    expect(await row(), corrected);
+    expect(await row(_other), untouched);
+    expect((await row(_second))['note'], 'second');
+    expect(await LocalDb.journalMetricsForDay(_date), {'mood': const JournalMetricValue(3)});
+  });
+
+  test('csv_captured_before_reset_or_replacement_cannot_write', () async {
+    final file = await sheet();
+    final old = ResetGate.generation;
+    ResetGate.enter();
+    ResetGate.leave();
+    await expectLater(importJournalCsvFile(file.path, edit: days.capture(),
+        resetGeneration: old), throwsStateError);
+    final release = Completer<void>();
+    final barrier = withStorageOperation(() => release.future);
+    final pending = importJournalCsvFile(file.path, edit: days.capture());
+    try {
+      await LocalDb.wipeAll();
+    } finally {
+      release.complete();
+    }
+    await barrier;
+    await expectLater(pending, throwsA(isA<ImportWriteInterrupted>()
+        .having((e) => e.imported, 'committed', 0)));
+    expect(await LocalDb.journalRows(), isEmpty);
+  });
+}
