@@ -2,9 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide Step;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:openstrap_edge/ai/briefing.dart';
+import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/journal_fields.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
+import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/journal/core/journal_days.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/store/core/small_stores.dart';
 import 'package:openstrap_edge/ui2/screens/journal_compose.dart';
@@ -35,6 +40,24 @@ class _Repo extends LocalRepository {
   Future<List<Map<String, dynamic>>> getJournal({String range = '30d'}) async => [
     for (final d in rows.values) {'date': d.dayId, 'tags': d.tags, 'note': d.note},
   ];
+}
+
+class _ReservedRepo extends _Repo {
+  @override
+  Future<void> saveJournal(JournalBinding binding, Future<void> Function() save) =>
+      withStorageOperation(() => super.saveJournal(binding, save));
+
+  @override
+  Future<List<JournalFieldSpec>> getJournalFields() async => const [
+    JournalFieldSpec(key: 'water_ml', label: 'Water', kind: JournalFieldKind.dose,
+        unit: 'ml', max: 5000, step: 250),
+  ];
+
+  final glasses = <num>[];
+  @override
+  Future<void> postJournalMetrics(String date, Map<String, JournalMetricValue> fields) async {
+    glasses.add(fields['water_ml']!.value);
+  }
 }
 
 Future<AppState> show(WidgetTester t, Widget child, LocalRepository? repo) async {
@@ -91,8 +114,6 @@ void main() {
     await t.tap(button);
     await t.tap(button);
     await t.pump();
-    await t.binding.handlePopRoute();
-    await t.pump();
     expect(find.text('draft'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     expect(repo.journalDays.attempts, [date]);
@@ -112,6 +133,101 @@ void main() {
     expect(repo.rows[date]!.note, 'base');
     expect(find.text('draft'), findsOneWidget);
     expect(repo.journalDays.attempts, [date, date]);
+  });
+
+  for (final back in ['system', 'header']) {
+    testWidgets('editor exits via $back Back while storage is reserved', (t) async {
+      final repo = _ReservedRepo();
+      await show(t, const JournalCompose(date: date), repo);
+      final release = Completer<void>();
+      final held = withStorageOperation(() => release.future);
+      try {
+        await t.tap(find.byIcon(LucideIcons.plus).first);
+        await t.enterText(find.byType(TextField).last, 'draft');
+        await t.tap(find.text('Save').first);
+        await t.pump();
+        expect(find.text('Saving'), findsOneWidget);
+        if (back == 'system') {
+          await t.binding.handlePopRoute();
+        } else {
+          await t.tap(find.byIcon(LucideIcons.chevronLeft).first);
+        }
+        await t.pumpAndSettle();
+        expect(find.byType(JournalCompose, skipOffstage: false), findsNothing);
+        expect(find.text('home'), findsOneWidget);
+        expect(repo.glasses, isEmpty);
+        expect(repo.journalDays.attempts, isEmpty);
+      } finally {
+        release.complete();
+        await held;
+        await t.pumpAndSettle();
+      }
+      expect(repo.glasses, [250]);
+      expect(repo.rows[date]!.note, 'draft');
+      expect(repo.journalDays.attempts, [date]);
+    });
+  }
+
+  for (final exit in ['back', 'scroll']) {
+    testWidgets('rough night finishes both days after $exit', (t) async {
+      await Prefs.reload();
+      final day = logDayLabel(null, Prefs.logDayRollover);
+      final repo = _Repo();
+      final gate = Completer<Step?>();
+      repo.journalDays.before = (_) => gate.future;
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      var dismissals = 0;
+      await show(t, ListView(controller: scroll, children: [
+        RoughNightCard(
+          night: RoughNight(day: day, descriptor: 'night', signs: 2,
+              moved: const ['test'], knows: const []),
+          ask: 'on', onDismiss: () => dismissals++,
+        ),
+        const SizedBox(height: 20000),
+      ]), repo);
+      for (final label in ['alcohol', 'stress', 'Log it for that night']) {
+        await t.tap(find.text(label).first);
+        await t.pump();
+      }
+      final evening = repo.journalDays.attempts.single;
+      expect(evening, isNot(day));
+      if (exit == 'back') {
+        await t.binding.handlePopRoute();
+      } else {
+        scroll.jumpTo(15000);
+      }
+      await t.pumpAndSettle();
+      expect(find.byType(RoughNightCard, skipOffstage: false), findsNothing);
+      expect(Prefs.getString(kRoughNightDismissed, ''), isEmpty);
+      gate.complete(null);
+      await t.pumpAndSettle();
+      expect(repo.journalDays.attempts, [evening, day]);
+      expect(repo.rows[evening]!.tags, ['alcohol']);
+      expect(repo.rows[day]!.tags, ['stress']);
+      expect(BriefingStore.journalDoneToday(day), isTrue);
+      expect(Prefs.getString(kRoughNightDismissed, ''), day);
+      expect(dismissals, 1);
+    });
+  }
+
+  testWidgets('rough night retries a failed initial capture', (t) async {
+    final repo = _Repo();
+    repo.journalDays.captureError = StateError('identity read failed');
+    await show(t, const RoughNightCard(
+      night: RoughNight(day: date, descriptor: 'night', signs: 2,
+          moved: ['test'], knows: []),
+      ask: 'on',
+    ), repo);
+    await t.tap(find.text('stress').first);
+    await t.pump();
+    await t.tap(find.text('Log it for that night').first);
+    await t.pumpAndSettle();
+    expect(repo.rows[date]!.tags, [old, old, 'sick']);
+    repo.journalDays.captureError = null;
+    await t.tap(find.text('Log it for that night').first);
+    await t.pumpAndSettle();
+    expect(repo.rows[date]!.tags, [old, old, 'sick', 'stress']);
   });
 
   testWidgets('rough night retries only the unfinished day', (t) async {

@@ -9,6 +9,7 @@ final class TestDays implements JournalDays {
   final attempts = <String>[];
   Future<Step?> Function(String)? before;
   int generation = 0;
+  Object? captureError;
 
   @override
   Future<JournalBinding> openEditor() async => (edit: capture(), check: () async {});
@@ -16,8 +17,10 @@ final class TestDays implements JournalDays {
   @override
   JournalEdit capture() {
     final captured = generation;
+    final error = captureError;
     return (date, change, {bool replace = false}) async {
       attempts.add(date);
+      if (error != null) return StepFailed(error);
       final refusal = await before?.call(date);
       if (refusal != null) return refusal;
       if (captured != generation) return StepFailed(StateError('stale'));
