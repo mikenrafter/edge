@@ -144,6 +144,47 @@ void main() {
     expect((await rows()).last['source_key'], 'other');
   });
 
+  test('rolling the clock back cannot revive an erased tap', () async {
+    expect(await store.record(tap), isA<Done>());
+    expect(await store.erase(tap.id), isA<Done>());
+    final marks = await db.query('erased');
+    now -= 30000;
+    expect(now, greaterThan(tap.time.atMs));
+    expect(await owner().record(tap), isA<AlreadyDone>());
+    expect(await rows(), isEmpty);
+    expect(await db.query('erased'), marks);
+  });
+
+  test('day deletion marks only its moments and survives an old copy', () async {
+    final screen = Moment.screen('screen-A', _later, label: 'private words');
+    final other = Moment.screen('screen-B',
+        MomentTime(_first.atMs - 86400000, -360, '2025-11-01'));
+    for (final item in [tap, screen, other]) {
+      expect(await store.record(item), isA<Done>());
+    }
+    await LocalDb.putJournal(_day, '[]', 'note');
+    final old = await copy('before-day-delete');
+    final before = await rows();
+    await db.execute("""CREATE TRIGGER fail_day_mark BEFORE INSERT ON erased
+      WHEN NEW.id = 'screen-A' BEGIN SELECT RAISE(ABORT,'failed'); END""");
+    await expectLater(LocalDb.deleteDays({_day}), throwsA(isA<DatabaseException>()));
+    expect(await rows(), before);
+    expect(await db.query('erased'), isEmpty);
+    expect(await db.query('journal'), hasLength(1));
+    await db.execute('DROP TRIGGER fail_day_mark');
+
+    expect(await LocalDb.deleteDays({_day}), greaterThanOrEqualTo(3));
+    expect((await rows()).single['id'], other.id);
+    expect(await db.query('journal'), isEmpty);
+    final marks = await db.query('erased', where: "kind = 'moment'", orderBy: 'id');
+    expect(marks.map((m) => m['id']), [screen.id, tap.id]);
+    await LocalDb.deleteDays({_day});
+    expect(await db.query('erased', orderBy: 'id'), marks);
+    await LocalDb.importFromDbFile(old);
+    expect((await rows()).single['id'], other.id);
+    expect(await owner().record(tap), isA<AlreadyDone>());
+  });
+
   test('moment_and_erase_survive_copy_both_ways', () async {
     expect(await store.record(tap), isA<Done>());
     final old = await copy('before');

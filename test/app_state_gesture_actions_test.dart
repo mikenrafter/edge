@@ -217,6 +217,30 @@ void main() {
       expect(repo.calls, isEmpty);
     });
 
+    test('a tap 400 ms ahead uses receipt time and the same retry key', () async {
+      final (rig, repo) = await newRig(DeviceAction.markMoment);
+      final db = await LocalDb.instance;
+      final received = DateTime(2026, 10, 5, 23, 59, 59, 604);
+      rig.now = received;
+      // The first frame adds 4 ms to the next whole second.
+      final strap = rig.nowSec + 1;
+      rig.doubleTap(atSec: strap);
+      await until(() => haptics.calls.isNotEmpty ||
+          rig.app.logLines.any((line) => line.startsWith('[gesture] mark moment failed')));
+      final saved = await db.query('moment');
+      expect(saved, hasLength(1));
+      expect(saved.single['at_ms'], received.millisecondsSinceEpoch);
+      expect(saved.single['day_id'], dayLabelOf(received));
+      expect(saved.single['offset_min'], received.timeZoneOffset.inMinutes);
+      rig.advance(const Duration(seconds: 2));
+      rig.repeatTap(strap, sequence: 8);
+      await latchSettles();
+      expect(await db.query('moment'), saved);
+      expect(haptics.calls, hasLength(1));
+      expect(repo.calls, isEmpty);
+      expect(await db.query('journal'), isEmpty);
+    });
+
     test('a failed commit is silent, the identical tap can retry', () async {
       final (rig, _) = await newRig(DeviceAction.markMoment);
       final db = await LocalDb.instance;
