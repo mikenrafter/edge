@@ -523,18 +523,24 @@ void main() {
         );
         expect(strap.sets, [wire(ring), wire(next), wire(next)]);
 
-        // The weekly rows arm the same instant.
+        // Moved to 06:45 within that minute: the old time is not kept.
+        final moved = await armNextAlarm(
+          engine: strap.engine,
+          alarms: [_daily(6, 45)],
+          currentArmedEpoch: _sec(ring),
+          now: ring.add(const Duration(seconds: 20)),
+        );
+        expect(moved, armed(DateTime(2026, 3, 9, 6, 45)));
+
+        // One weekly row, from its own ring a week before: 167 hours on.
         final weekly = await armNextScheduledOccurrence(
           engine: strap.engine,
-          schedule: [
-            for (var day = 0; day < 7; day++)
-              AlarmScheduleEntry(weekday: day, hour: 7, minute: 0),
-          ],
+          schedule: const [AlarmScheduleEntry(weekday: 6, hour: 7, minute: 0)],
           currentArmedEpoch: null,
-          now: ring,
+          now: DateTime(2026, 3, 1, 7),
         );
-        expect(weekly, armed(next));
-        expect(strap.sets.last, wire(next));
+        expect(weekly, armed(ring));
+        expect(strap.sets.last, wire(ring));
       });
     }
   });

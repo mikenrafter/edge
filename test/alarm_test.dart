@@ -344,6 +344,8 @@ void main() {
       const epoch = 1750000000;
       const armedAt = epoch * 1000 - 8 * 3600 * 1000; // armed at bedtime
       final alertAt = alarmLatchAlertAtMs(armedAt, 30000);
+      expect(alertAt - armedAt, 6 * 60 * 1000,
+          reason: 'two 30 s windows, then five minutes');
       final stored = ['$epoch', '$alertAt'];
       // Killed 2 min after the arm: the rest of the hold still runs.
       expect(
