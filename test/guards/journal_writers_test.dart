@@ -52,6 +52,12 @@ List<String> _violations(String path, String source) {
       errors.add(entry.key);
     }
   }
+  // Only compatibility postJournal and a corrected sheet may discard
+  // the loaded value. The editor, coach and rough night always send deltas.
+  if (const {_editor, _rough, _coach, _app, _welcome, _core}.contains(path) &&
+      text.contains('replace :')) {
+    errors.add('whole-day replacement');
+  }
   if (_sql.hasMatch(text) ||
       _write.allMatches(text).length > (path == _part ? 1 : 0)) {
     errors.add('raw write');
@@ -80,6 +86,10 @@ void main() {
       'JournalEdit edit = supplied; await edit(d, (_) => replacement);',
     ]) {
       expect(_violations('lib/fifth.dart', 'f() async { $body }'), isNotEmpty, reason: body);
+    }
+    for (final path in [_editor, _rough, _coach]) {
+      expect(_violations(path, 'f(JournalEdit edit) => edit(d, change, replace: true);'),
+          contains('whole-day replacement'));
     }
     String source(String path) => parseString(content: File(path).readAsStringSync()).unit.toSource();
     for (final path in [_editor, _coach, _rough, _welcome]) {

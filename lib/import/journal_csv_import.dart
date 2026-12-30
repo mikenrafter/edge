@@ -156,25 +156,21 @@ JournalCsvParse parseJournalCsv(String text, {DateTime? today}) {
     // before splitting. Undone per tag, a later tag the user typed as `'=x`
     // lost its apostrophe, because only the cell's first character was ever
     // escaped.
-    final rawTags = unescape(r[1])
+    // Equal minute tags can describe distinct historical taps. Keep their
+    // count and order when an exported sheet comes back.
+    final tags = unescape(r[1])
         .split(';')
         .map((t) => t.trim())
         .where((t) => t.isNotEmpty)
         .toList();
-    if (rawTags.any((t) => t.length > kMaxTagChars)) {
+    if (tags.any((t) => t.length > kMaxTagChars)) {
       rejected.add(RejectedRow(line, 'a tag is longer than $kMaxTagChars characters'));
       continue;
     }
-    if (rawTags.length > kMaxTagsPerDay) {
-      rejected.add(RejectedRow(line, '${rawTags.length} tags (limit $kMaxTagsPerDay)'));
+    if (tags.length > kMaxTagsPerDay) {
+      rejected.add(RejectedRow(line, '${tags.length} tags (limit $kMaxTagsPerDay)'));
       continue;
     }
-    // Duplicate tags within one day collapse — that is the same tag, not two.
-    final tags = <String>[];
-    for (final t in rawTags) {
-      if (!tags.contains(t)) tags.add(t);
-    }
-
     if (tags.isEmpty && note.trim().isEmpty) {
       rejected.add(RejectedRow(line, 'no tags and no note — nothing to import'));
       continue;
@@ -202,12 +198,6 @@ class JournalImportResult {
 Future<String> readCsvText(String path) async =>
     utf8.decode(await File(path).readAsBytes());
 
-/// Read [path], validate it, and write the accepted rows.
-///
-/// REPLACES the journal for each date it carries — the file is the corrected
-/// copy, which is the entire point of editing it in a spreadsheet. Dates the
-/// file does not mention are untouched, so a partial file is a partial import
-/// and never a deletion.
 /// A write failed partway through a sheet. Rows before it are committed, so
 /// the count travels with the failure and the report cannot say "nothing".
 class ImportWriteInterrupted implements Exception {
@@ -218,6 +208,12 @@ class ImportWriteInterrupted implements Exception {
   String toString() => '$cause';
 }
 
+/// Read [path], validate it, and write the accepted rows.
+///
+/// REPLACES the journal for each date it carries — the file is the corrected
+/// copy, which is the entire point of editing it in a spreadsheet. Dates the
+/// file does not mention are untouched, so a partial file is a partial import
+/// and never a deletion.
 Future<JournalImportResult> importJournalCsvFile(
   String path, {
   required JournalEdit edit,
@@ -241,7 +237,7 @@ Future<JournalImportResult> importJournalCsvFile(
             throw StateError('The import was cancelled because app data was reset.');
           }
           return JournalDay(row.date, row.tags, row.note);
-        });
+        }, replace: true);
         if (result case StepFailed(:final error)) throw error;
       } catch (e) {
         throw ImportWriteInterrupted(written, e);

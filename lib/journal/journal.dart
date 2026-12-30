@@ -17,19 +17,20 @@ final class JournalDayStore implements JournalDays {
   @override
   JournalEdit capture() {
     final checkStore = LocalDb.captureStoreCheck();
-    return (dayId, change) {
+    return (dayId, change, {bool replace = false}) {
       if (!isJournalDayId(dayId)) {
         return Future.value(StepFailed(ArgumentError('Invalid journal day')));
       }
       return _gate.step((tx) async {
         await checkStore(tx);
-        return LocalDb.editJournalIn(tx, dayId, (stored) {
+        JournalDay? apply(JournalDay? stored) {
           final next = change(stored ?? JournalDay(dayId, const [], ''));
           if (next.dayId != dayId) throw ArgumentError('Journal day changed');
           // Explicitly saving an absent day still creates an empty stamped row.
           // Replaying an existing edit must keep its bytes and restore priority.
           return stored != null && stored.sameContent(next) ? null : next;
-        });
+        }
+        return LocalDb.editJournalIn(tx, dayId, (replace: replace, apply: apply));
       }, generation: LocalDb.generationForWrite);
     };
   }

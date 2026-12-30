@@ -66,7 +66,7 @@ Future<List<Map<String, dynamic>>> _ldbCycleSymptoms(DatabaseExecutor db) async 
 Future<bool> _ldbEditJournalIn(
   Transaction tx,
   String dayId,
-  JournalDay? Function(JournalDay? stored) change,
+  JournalWrite change,
 ) async {
   final rows = await tx.query(
     'journal',
@@ -76,7 +76,7 @@ Future<bool> _ldbEditJournalIn(
     limit: 1,
   );
   JournalDay? stored;
-  if (rows.isNotEmpty) {
+  if (!change.replace && rows.isNotEmpty) {
     final row = rows.single;
     // Display reads tolerate damaged JSON. An edit must never replace it
     // with an empty list or include the original text in an error report.
@@ -91,8 +91,13 @@ Future<bool> _ldbEditJournalIn(
     }
     stored = JournalDay(dayId, tags.cast<String>(), row['note'] as String);
   }
-  final next = change(stored);
+  final next = change.apply(stored);
   if (next == null) return false;
+  // Replaying the same sheet should not renew the restore stamp. Compare
+  // the bytes we would write, without parsing the damaged row we may replace.
+  if (change.replace && rows.isNotEmpty &&
+      rows.single['note'] == next.note &&
+      rows.single['tags_json'] == jsonEncode(next.tags)) return false;
   await _ldbPutJournal(tx, dayId, jsonEncode(next.tags), next.note);
   return true;
 }

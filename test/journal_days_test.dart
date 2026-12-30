@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/data/csv_export.dart' show csvRow;
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/json_fallback.dart' show journalTagsOf;
 import 'package:openstrap_edge/data/journal_fields.dart';
 import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/data/transaction_hooks.dart';
@@ -158,9 +160,9 @@ void main() {
     final file = await sheet();
     await file.writeAsString('$_other,,third\n', mode: FileMode.append);
     final edit = days.capture();
-    final result = await importJournalCsvFile(file.path, edit: (day, change) async {
+    final result = await importJournalCsvFile(file.path, edit: (day, change, {bool replace = false}) async {
       if (day == _second) await LocalDb.close();
-      return edit(day, change);
+      return edit(day, change, replace: replace);
     });
     expect(result.imported, 3);
     db = await LocalDb.instance;
@@ -208,10 +210,14 @@ void main() {
     expect((await row())['tags_json'], '[');
     await repo.postJournal(_date, [tag, tag], 'repaired');
     expect(jsonDecode((await row())['tags_json'] as String), [tag, tag]);
-    await LocalDb.putJournal(_date, '[1]', 'keep');
+    final restored = await row();
+    final line = csvRow([_date, journalTagsOf(restored['tags_json']), restored['note']]);
     final file = await sheet();
-    expect((await importJournalCsvFile(file.path, edit: days.capture())).imported, 2);
-    expect((await row())['note'], 'replacement');
+    await file.writeAsString('date,tags,note\n$line\n');
+    await LocalDb.putJournal(_date, '[1]', 'keep');
+    expect((await importJournalCsvFile(file.path, edit: days.capture())).imported, 1);
+    expect((await row())['note'], 'repaired');
+    expect(jsonDecode((await row())['tags_json'] as String), [tag, tag]);
   });
 
   test('draft tag additions and removals count occurrences', () {

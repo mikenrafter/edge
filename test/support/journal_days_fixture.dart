@@ -13,12 +13,12 @@ final class TestDays implements JournalDays {
   @override
   JournalEdit capture() {
     final captured = generation;
-    return (date, change) async {
+    return (date, change, {bool replace = false}) async {
       attempts.add(date);
       final refusal = await before?.call(date);
       if (refusal != null) return refusal;
       if (captured != generation) return StepFailed(StateError('stale'));
-      final next = change(read(date));
+      final next = change(replace ? JournalDay(date, [], '') : read(date));
       await write(date, next.tags, next.note);
       return const Done();
     };

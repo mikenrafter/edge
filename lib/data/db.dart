@@ -12701,12 +12701,12 @@ class LocalDb {
 
   // ── journal I/O ─────────────────────────────────────────────────────────────
 
-  /// Transform the exact stored row on the caller's transaction. A null result
-  /// from [change] keeps the original bytes and timestamp.
+  /// Apply an edit or an explicit replacement on the caller's transaction.
+  /// A null result keeps the original bytes and timestamp.
   static Future<bool> editJournalIn(
     Transaction tx,
     String dayId,
-    JournalDay? Function(JournalDay? stored) change,
+    JournalWrite change,
   ) => _ldbEditJournalIn(tx, dayId, change);
 
   /// Seed legacy bytes, including malformed rows, in storage fixtures.

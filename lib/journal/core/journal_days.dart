@@ -87,7 +87,16 @@ final class JournalDay {
 }
 
 typedef JournalChange = JournalDay Function(JournalDay);
-typedef JournalEdit = Future<Step> Function(String dayId, JournalChange change);
+
+/// A replacement starts from an empty day, so a corrected sheet can heal
+/// unreadable tags. Ordinary edits must always receive the actual stored day.
+typedef JournalEdit = Future<Step> Function(String dayId, JournalChange change,
+    {bool replace});
+
+typedef JournalWrite = ({
+  bool replace,
+  JournalDay? Function(JournalDay? stored) apply,
+});
 
 /// A save belongs to this editor draft. Keep the object through retries.
 /// A second editor gets its own identity even when every character matches.
@@ -136,7 +145,8 @@ final class UnavailableJournalDays implements JournalDays {
   const UnavailableJournalDays();
 
   @override
-  JournalEdit capture() => edit;
+  JournalEdit capture() =>
+      (date, change, {bool replace = false}) => edit(date, change);
 
   @override
   Future<Step> edit(String dayId, JournalChange change) async =>

@@ -3587,7 +3587,7 @@ class LocalRepositoryImpl extends LocalRepository {
   @override
   Future<void> postJournal(String date, List<String> tags, String note) async {
     final replacement = JournalDay(date, tags, note);
-    final result = await journalDays.edit(date, (_) => replacement);
+    final result = await journalDays.capture()(date, (_) => replacement, replace: true);
     if (result case StepFailed(:final error)) throw error;
   }
 
