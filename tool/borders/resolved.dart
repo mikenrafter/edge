@@ -2,8 +2,6 @@
 // Policy consumes this graph; it never infers a constructor from written names.
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
-import 'dart:math' show min;
 import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart'
     show AnalysisContextCollectionImpl;
 import 'package:analyzer/src/dart/analysis/byte_store.dart'
@@ -304,7 +302,8 @@ class ResolutionCache {
 
   // Use only a persistent directory controlled by this user, outside the
   // checkout. Analyzer validates its own versioned, content-derived keys.
-  // Never store border decisions, Git history or resolved objects here.
+  // The analyzer writes .resolved records too, but this checker never reads
+  // them. Border decisions and Git history stay out of the store.
   factory ResolutionCache.forCheck(String worker, {ResolutionCache? seed}) {
     final path = Platform.environment['BORDER_ANALYZER_CACHE'];
     if (path == null || path.isEmpty) return seed ?? ResolutionCache();
@@ -329,13 +328,6 @@ class ResolutionCache {
       : this;
 }
 
-// Namespace comparisons require identical Element objects. Keep directives in
-// one session and send only library requests and analyzer bytes to workers.
-// A part always travels with its declaring library.
-typedef _Library = ({String path, String uri, int size});
-typedef _Body = ({Set<String> owners, List<String> errors});
-typedef _Results = Map<(String, String), _Body>;
-
 class _Paths {
   _Paths(this.lib);
   final String lib;
@@ -351,30 +343,30 @@ class _Paths {
   );
 }
 
-_Body _inspect(
+void _inspect(
   CompilationUnit unit,
   LibraryElement library,
-  String from,
+  SourceFile file,
   _Paths paths,
 ) {
   final references = _References();
   unit.accept(references);
-  final owners = <String>{};
   for (final element in references.elements) {
     final owner = element.library;
     if (owner != null) {
       final area = Area(paths.elementPath(owner));
-      if (area.owner) owners.add(area.folder);
+      if (area.owner) {
+        file.ownerModules.add(area.folder);
+        file.typeModules.add(area.folder);
+      }
     }
   }
-  final boardErrors = <String>[];
   Expression? allowed;
   ConstructorElement? board;
-  final boardLibrary = library;
-  if (paths.local(boardLibrary.firstFragment.source.fullName) == boardFile) {
-    final clazz = boardLibrary.getClass('BandBoard');
+  if (paths.local(library.firstFragment.source.fullName) == boardFile) {
+    final clazz = library.getClass('BandBoard');
     board = clazz?.getNamedConstructor('_');
-    if (from == boardFile) {
+    if (file.path == boardFile) {
       final globals = unit.declarations
           .whereType<TopLevelVariableDeclaration>()
           .expand((d) => d.variables.variables)
@@ -390,7 +382,9 @@ _Body _inspect(
               board.baseElement) {
         allowed = globals.single.initializer;
       } else {
-        boardErrors.add('canonical board must be constructed exactly once');
+        file.boardErrors.add(
+          'canonical board must be constructed exactly once',
+        );
       }
     }
   }
@@ -407,103 +401,9 @@ _Body _inspect(
       ancestor = ancestor.parent;
     }
     if (ancestor == null) {
-      boardErrors.add('duplicate BandBoard construction');
+      file.boardErrors.add('duplicate BandBoard construction');
     }
   }
-
-  return (owners: owners, errors: boardErrors);
-}
-
-void _apply(SourceFile file, _Body body) {
-  file.ownerModules.addAll(body.owners);
-  file.typeModules.addAll(body.owners);
-  file.boardErrors.addAll(body.errors);
-}
-
-AnalysisContextCollectionImpl _contexts(String lib, ResolutionCache? cache) =>
-    AnalysisContextCollectionImpl(
-      byteStore: cache?._bytes,
-      includedPaths: [lib],
-      resourceProvider: _resources(lib),
-      sdkPath: _sdk(),
-    );
-
-Future<_Results> _batch(
-  String lib,
-  AnalysisContextCollectionImpl contexts,
-  List<_Library> jobs,
-) async {
-  final paths = _Paths(lib);
-  final results = <(String, String), _Body>{};
-  for (final job in jobs) {
-    final session = contexts.contextFor(job.path).currentSession;
-    final element = await session.getUnitElement(job.path);
-    if (element is! UnitElementResult ||
-        element.fragment.element.uri.toString() != job.uri) {
-      throw FileSystemException(
-        'library changed during border check',
-        job.path,
-      );
-    }
-    final library = element.fragment.element;
-    final result = await session.getResolvedLibraryByElement(library);
-    if (result is! ResolvedLibraryResult) {
-      throw FileSystemException('cannot resolve references: $result', job.path);
-    }
-    for (final unit in result.units) {
-      results[(job.path, unit.path)] = _inspect(
-        unit.unit,
-        library,
-        paths.local(unit.path),
-        paths,
-      );
-    }
-  }
-  return results;
-}
-
-// Keep the closure outside the coordinator so it cannot capture the session.
-Future<_Results> _worker(
-  String lib,
-  ResolutionCache seed,
-  List<_Library> jobs,
-) => Isolate.run(() async {
-  final contexts = _contexts(lib, seed);
-  try {
-    return await _batch(lib, contexts, jobs);
-  } finally {
-    await contexts.dispose();
-  }
-});
-
-Future<_Results> _bodies(
-  String lib,
-  AnalysisContextCollectionImpl contexts,
-  ResolutionCache seed,
-  List<_Library> jobs,
-  int count,
-  void Function(String)? report,
-) async {
-  // Assign large libraries first, breaking ties by path. The coordinator
-  // handles one share itself. Results are applied in discovery order.
-  count = min(count, jobs.length);
-  final batches = List.generate(count, (_) => <_Library>[]);
-  final sizes = List.filled(count, 0);
-  jobs.sort(
-    (a, b) =>
-        a.size == b.size ? a.path.compareTo(b.path) : b.size.compareTo(a.size),
-  );
-  for (final job in jobs) {
-    final index = sizes.indexOf(sizes.reduce(min));
-    batches[index].add(job);
-    sizes[index] += job.size;
-  }
-  report?.call('body libraries=${jobs.length} shards=$count');
-  final results = await Future.wait([
-    for (var i = 1; i < count; i++) _worker(lib, seed, batches[i]),
-    _batch(lib, contexts, batches.first),
-  ]);
-  return {for (final result in results) ...result};
 }
 
 Future<Map<String, SourceFile>> resolveDirectory(
@@ -512,14 +412,16 @@ Future<Map<String, SourceFile>> resolveDirectory(
   ResolutionCache? cache,
   void Function(String)? progress,
   void Function()? onFirstBody,
-  int shards = 1,
   void Function(String)? report,
 }) async {
   lib = p.normalize(p.absolute(lib));
-  cache ??= ResolutionCache();
-  final collection = _contexts(lib, cache);
-  final jobs = <_Library>[];
-  final deferred = <String, (String, String)>{};
+  final collection = AnalysisContextCollectionImpl(
+    byteStore: (cache ?? ResolutionCache())._bytes,
+    includedPaths: [lib],
+    resourceProvider: _resources(lib),
+    sdkPath: _sdk(),
+  );
+  var bodyCount = 0;
   final files = <String, SourceFile>{};
   final queue = <String>[];
   final unitUses = <String, String>{};
@@ -559,7 +461,7 @@ Future<Map<String, SourceFile>> resolveDirectory(
   // parts and re-exports. A facade can expose types it never exports by name.
   // Conditional alternatives are still checked separately by directive().
   final independent = <LibraryElement>{};
-  bool needsBody(LibraryElement root) {
+  bool reachesOwnerOrBoard(LibraryElement root) {
     final seen = <LibraryElement>{};
     final pending = [root];
     while (pending.isNotEmpty) {
@@ -609,13 +511,28 @@ Future<Map<String, SourceFile>> resolveDirectory(
         continue;
       }
       library = elementResult.fragment.element;
-      final bodies = resolveReferences && needsBody(library);
-      final defer = bodies && shards > 1;
+      var bodies = resolveReferences && reachesOwnerOrBoard(library);
+      late final ParsedLibraryResult parsed;
+      if (!bodies) {
+        final result = session.getParsedLibraryByElement(library);
+        if (result is! ParsedLibraryResult) {
+          throw FileSystemException('cannot read library: $result', path);
+        }
+        parsed = result;
+        // Doc imports are absent from importedLibraries, but a comment can
+        // reference an owner through one, even through a facade.
+        bodies =
+            resolveReferences &&
+            parsed.units.any(
+              (unit) => unit.unit.directives.any(
+                (d) => d.documentationComment?.docImports.isNotEmpty ?? false,
+              ),
+            );
+      }
       if (bodies) {
+        bodyCount++;
         onFirstBody?.call();
         onFirstBody = null;
-      }
-      if (bodies && !defer) {
         final result = await session.getResolvedLibraryByElement(library);
         if (result is! ResolvedLibraryResult) {
           throw FileSystemException('cannot resolve references: $result', path);
@@ -629,10 +546,6 @@ Future<Map<String, SourceFile>> resolveDirectory(
             ),
         ];
       } else {
-        final parsed = session.getParsedLibraryByElement(library);
-        if (parsed is! ParsedLibraryResult) {
-          throw FileSystemException('cannot read library: $parsed', path);
-        }
         units = [
           for (final unit in parsed.units)
             (
@@ -643,13 +556,6 @@ Future<Map<String, SourceFile>> resolveDirectory(
               ),
             ),
         ];
-      }
-      if (defer) {
-        jobs.add((
-          path: path,
-          uri: library.uri.toString(),
-          size: units.fold<int>(0, (n, u) => n + u.unit.length),
-        ));
       }
       for (final unit in units) {
         final from = local(unit.path);
@@ -856,31 +762,11 @@ Future<Map<String, SourceFile>> resolveDirectory(
           edges,
           boardErrors: boardErrors,
         );
-        if (defer) {
-          deferred[from] = (path, unit.path);
-        } else if (bodies) {
-          _apply(file, _inspect(unit.unit, library, from, paths));
-        }
+        if (bodies) _inspect(unit.unit, library, file, paths);
         progress?.call(from);
       }
     }
-    if (jobs.isNotEmpty) {
-      final results = await _bodies(
-        lib,
-        collection,
-        cache.seed,
-        jobs,
-        shards,
-        report,
-      );
-      for (final entry in deferred.entries) {
-        final body = results[entry.value];
-        if (body == null) {
-          throw FileSystemException('missing resolved unit', entry.key);
-        }
-        _apply(files[entry.key]!, body);
-      }
-    }
+    report?.call('body libraries=$bodyCount');
     for (final entry in blocked.entries) {
       final from = local(entry.key);
       files[from] = SourceFile.resolved(from, [

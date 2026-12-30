@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math' show min;
 import 'engine.dart';
 import 'progress.dart';
 import 'resolved.dart';
@@ -345,7 +344,6 @@ Future<CheckReport> checkDirectory(
       cache: cache,
       progress: progress?.unit,
       onFirstBody: ready,
-      shards: min(4, Platform.numberOfProcessors),
       report: progress?.report,
     ).whenComplete(ready);
     progress?.complete('files=${files.length}');

@@ -1,15 +1,13 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import '../../tool/borders/check.dart';
 import '../../tool/borders/resolved.dart';
 
 void main() {
   test(
-    'four shards keep parts, namespace identity and board evidence',
+    'body resolution preserves parts, namespace identity and board evidence',
     () async {
-      final lib = await Directory.systemTemp.createTemp('sharded-border-');
+      final lib = await Directory.systemTemp.createTemp('resolved-border-');
       addTearDown(() => lib.delete(recursive: true));
       for (final entry in {
         'gestures/gestures.dart': 'class Value { int answer()=>42; }',
@@ -27,25 +25,13 @@ void main() {
           ..createSync(recursive: true)
           ..writeAsStringSync(entry.value);
       }
-      final empty = Inventory({});
-      final serial = await resolveDirectory(lib.path);
-      final progress = <String>[];
-      final parallel = await resolveDirectory(
-        lib.path,
-        shards: 4,
-        report: progress.add,
-      );
-      expect(progress.single, endsWith('shards=4'));
-      expect(parallel['lib/calls.dart']!.libraryPath, 'lib/fresh.dart');
-      expect(parallel['lib/calls.dart']!.typeModules, contains('gestures'));
-      expect(parallel['lib/band/core/band_board.dart']!.boardErrors, isEmpty);
+      final files = await resolveDirectory(lib.path);
+      expect(files['lib/calls.dart']!.libraryPath, 'lib/fresh.dart');
+      expect(files['lib/calls.dart']!.typeModules, contains('gestures'));
+      expect(files['lib/band/core/band_board.dart']!.boardErrors, isEmpty);
       expect(
-        parallel['lib/band/core/extra.dart']!.boardErrors,
+        files['lib/band/core/extra.dart']!.boardErrors,
         contains('duplicate BandBoard construction'),
-      );
-      expect(
-        jsonEncode(checkResolved(parallel, empty, empty).toJson()),
-        jsonEncode(checkResolved(serial, empty, empty).toJson()),
       );
     },
   );

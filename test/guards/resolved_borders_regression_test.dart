@@ -2,6 +2,27 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/resolved_fixture.dart';
 
 void main() {
+  for (final facade in [false, true]) {
+    test('docImport owner visibility through facade=$facade', () async {
+      const owner = 'gestures/gestures.dart';
+      final target = facade ? 'facade.dart' : owner;
+      final name = facade ? 'value' : 'Value';
+      await checkResolvedFixture(
+        {
+          owner: 'class Value { int answer()=>42; }',
+          if (facade) target: "import '$owner'; final value=Value();",
+          'fresh.dart':
+              "/// @docImport '$target';\nlibrary;\n\n"
+              '/// See [$name].\nint read()=>1;',
+        },
+        true,
+        rule: 'owner-visibility',
+        from: 'lib/fresh.dart',
+        to: 'lib/$owner',
+      );
+    });
+  }
+
   test('R17 active credits must still exist', () async {
     final pin = {
       'edges': {

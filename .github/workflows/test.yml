@@ -15,8 +15,9 @@ concurrency:
 permissions:
   contents: read
 
-# The checker validates this revision before distinguishing a missing inventory.
 env:
+  FLUTTER_VERSION: 3.41.6
+  # The checker validates this revision before distinguishing a missing inventory.
   BORDER_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}
 
 jobs:
@@ -24,8 +25,6 @@ jobs:
   # not the main suite.
   checks:
     runs-on: ubuntu-latest
-    env:
-      FLUTTER_VERSION: 3.41.6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -157,7 +156,7 @@ jobs:
       # Same pin as `checks`; see the note there.
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.6
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
