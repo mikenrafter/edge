@@ -1,20 +1,23 @@
-// The reset epoch, the band label and the log writer moved from lib/sync/ to
-// cores that Bluetooth, storage and compute can import. Each has one owner,
-// and the old path must still show that same owner.
+// The reset epoch, the band label, the log writer and the link policy moved
+// from lib/sync/ to cores that Bluetooth, storage and compute can import. Each
+// has one owner, and the old path must still show that same owner.
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/app_owners.dart';
+import 'package:openstrap_edge/band/core/link_policy.dart' as core;
 import 'package:openstrap_edge/band/core/paired_metadata.dart' as core;
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/notify/charge_alert_policy.dart';
 import 'package:openstrap_edge/store/core/log_file.dart';
 import 'package:openstrap_edge/store/core/reset_gate.dart' as core;
 import 'package:openstrap_edge/sync/file_log.dart';
 import 'package:openstrap_edge/sync/paired_device.dart' as sync;
 import 'package:openstrap_edge/sync/reset_gate.dart' as sync;
+import 'package:openstrap_edge/sync/sync_policy.dart' as sync;
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -193,6 +196,188 @@ void main() {
     // Building the value directly keeps what the caller passed.
     final built = sync.PairedDevice('AA:03', '?*', generation: 'other');
     expect((built.serial, built.generation), ('?*', 'other'));
+  });
+
+  test('clock_anchor_uses_original_wall_and_device', () {
+    const now = 1800000000, day = 86400, floor = 1700000000;
+    // Positive drift means the strap is behind.
+    expect(const core.ClockRef(device: now - 90, wall: now).driftSec, 90);
+    expect(const sync.ClockRef(device: now + 90, wall: now).driftSec, -90);
+
+    // (strap clock, set it, trust the read, suspect the phone)
+    for (final (device, set, trust, suspect) in const [
+      (0, true, true, false),
+      (floor - 1, true, true, false),
+      (now - day - 1, true, true, false),
+      (now - day, false, true, false),
+      (now, false, true, false),
+      (now + day, false, true, false),
+      (now + day + 1, true, false, true),
+    ]) {
+      expect(
+        (
+          core.ClockPolicy.shouldSetClock(device, now),
+          core.ClockPolicy.acceptsClockRead(device, now),
+          core.ClockPolicy.phoneClockSuspect(device, now),
+        ),
+        (set, trust, suspect),
+        reason: 'strap clock $device',
+      );
+    }
+    // The floor alone: close to the phone, but never set.
+    expect(core.ClockPolicy.shouldSetClock(floor - 1, floor), isTrue);
+    expect(core.ClockPolicy.shouldSetClock(floor, floor), isFalse);
+    expect(core.ClockPolicy.phoneClockSuspect(floor - 1, 0), isFalse);
+    expect(core.ClockPolicy.phoneClockSuspect(floor, 0), isTrue);
+
+    const grace = 12 * 3600.0;
+    expect(core.ClockPolicy.suspectGraceExpired(null, grace), isFalse);
+    expect(core.ClockPolicy.suspectGraceExpired(5, grace + 4), isFalse);
+    expect(core.ClockPolicy.suspectGraceExpired(5, grace + 5), isTrue);
+
+    // Suspended time counts, one clock stepping forward does not, and a step
+    // back never undoes the stopwatch.
+    for (final (strap, wall, mono, step) in const [
+      (3600.0, 3600.0, 5.0, 3600.0),
+      (60.0, 90000.0, 5.0, 60.0),
+      (90000.0, 60.0, 5.0, 60.0),
+      (60.0, -3600.0, 5.0, 5.0),
+      (-3600.0, 60.0, 5.0, 5.0),
+      (-1.0, -1.0, -1.0, 0.0),
+    ]) {
+      expect(
+        core.ClockPolicy.suspectElapsedStep(
+          strapDelta: strap,
+          wallDelta: wall,
+          monoDelta: mono,
+        ),
+        step,
+        reason: '$strap $wall $mono',
+      );
+    }
+
+    const interval = 6 * 3600.0;
+    expect(core.rtcReverifyDue(100, null), isTrue);
+    expect(core.rtcReverifyDue(100 + interval - 1, 100), isFalse);
+    expect(core.rtcReverifyDue(100 + interval, 100), isTrue);
+    expect(core.rtcReverifyDue(99, 100), isTrue, reason: 'the wall stepped back');
+  });
+
+  test('record_window_boundaries_keep_history_safe', () {
+    const now = 1800000000, day = 86400, floor = 1700000000;
+    const oldest = now - 30 * day, newest = now - 20 * day;
+    for (final (ts, from, to, keeps) in const [
+      (floor - 1, null, null, false),
+      (floor, null, null, true),
+      (now + day, null, null, true),
+      (now + day + 1, null, null, false),
+      (oldest - 7 * day - 1, oldest, newest, false),
+      (oldest - 7 * day, oldest, newest, true),
+      (newest + 7 * day, oldest, newest, true),
+      (newest + 7 * day + 1, oldest, newest, false),
+      // Half a range, an unset start or a reversed one is no range.
+      (now, oldest, null, true),
+      (now, null, newest, true),
+      (now, floor - 1, newest, true),
+      (now, newest, oldest, true),
+    ]) {
+      expect(
+        core.isPlausibleUnix(
+          ts,
+          now,
+          sessionOldestUnix: from,
+          sessionNewestUnix: to,
+        ),
+        keeps,
+        reason: '$ts in $from..$to',
+      );
+    }
+    expect(core.isCorruptFutureRtc(now + day, now), isFalse);
+    expect(core.isCorruptFutureRtc(now + day + 1, now), isTrue);
+    expect(core.isCorruptFutureRtc(0, now), isFalse);
+
+    for (final (ts, shown, untrusted) in const [
+      (null, false, false),
+      (0, false, false),
+      (1, false, true),
+      (floor - 1, false, true),
+      (floor, true, false),
+    ]) {
+      expect(
+        core.plausibleRecordInstant(ts),
+        shown ? DateTime.fromMillisecondsSinceEpoch(ts! * 1000) : isNull,
+      );
+      expect(core.recordTimestampUntrusted(ts), untrusted, reason: '$ts');
+      expect(
+        ChargeAlertPolicy.timestampUsable(ts, wallNowSec: floor),
+        shown,
+        reason: 'charge event at $ts',
+      );
+    }
+  });
+
+  test('prompt_and_resume_parity', () {
+    final now = DateTime.utc(2026, 12, 30, 9);
+    core.BandPromptRequest? plan({
+      core.BandPromptRequest? smartWake,
+      bool background = true,
+      String? reason = core.kIosBackgroundPromptReason,
+      Duration? left,
+    }) => core.BandPromptPolicy.plan(
+      smartWake: smartWake,
+      iosBackgrounded: background,
+      currentReason: reason,
+      currentUntil: left == null ? null : now.add(left),
+      now: now,
+    );
+    core.BandPromptRequest lease(Duration left) => sync.BandPromptRequest(
+      intervalSeconds: 900,
+      duration: const Duration(hours: 2),
+      until: now.add(left),
+      reason: 'ios_background',
+    );
+    const hour = Duration(hours: 1), tick = Duration(microseconds: 1);
+    final renewed = lease(hour * 2);
+    expect(plan(reason: null), renewed);
+    expect(plan(left: hour + tick), lease(hour + tick));
+    expect(plan(left: hour), renewed);
+    expect(plan(left: -tick), renewed);
+    expect(plan(reason: 'smart_wake', left: hour * 2), renewed);
+    expect(
+      plan(left: hour * 5),
+      lease(hour * 5),
+      reason: 'the wall stepped back, and the band still holds its lease',
+    );
+    expect(plan(background: false, left: hour * 2), isNull);
+    final wake = core.BandPromptRequest.smartWake(
+      target: now.add(hour),
+      lease: hour,
+      source: 'smart_wake',
+    );
+    expect((wake.intervalSeconds, wake.until), (61, now.add(hour)));
+    expect(plan(smartWake: wake, left: hour * 2), wake);
+    expect(plan(smartWake: wake, background: false), wake);
+
+    for (final (seconds, armed, action) in const [
+      (29, true, core.ResumeLinkAction.trust),
+      (30, true, core.ResumeLinkAction.reconnect),
+      (89, false, core.ResumeLinkAction.trust),
+      (90, false, core.ResumeLinkAction.probe),
+    ]) {
+      final silence = Duration(seconds: seconds);
+      expect(core.resumeLinkAction(silence, liveStreamArmed: armed), action);
+      expect(
+        core.isLinkStale(silence, liveStreamArmed: armed),
+        action != core.ResumeLinkAction.trust,
+      );
+    }
+    Duration silence(Duration sinceTick) => core.livenessSilence(
+      sinceLastRx: hour,
+      sinceLastTick: sinceTick,
+      tickPeriod: const Duration(seconds: 30),
+    );
+    expect(silence(const Duration(seconds: 60)), hour);
+    expect(silence(const Duration(seconds: 60) + tick), Duration.zero);
   });
 
   group('one_log_sink_across_all_entries', () {

@@ -13,6 +13,7 @@ import '../../tool/borders/engine.dart' show normalizeSource, resolveTarget;
 const _resetGate = 'lib/sync/reset_gate.dart';
 const _pairedDevice = 'lib/sync/paired_device.dart';
 const _fileLog = 'lib/sync/file_log.dart';
+const _syncPolicy = 'lib/sync/sync_policy.dart';
 
 /// The iOS restore wake starts a whole headless sync. Its two edges are
 /// removed with the native wake work, not here.
@@ -98,6 +99,20 @@ void main() {
         expect(_reaching(tree, target), isEmpty);
       });
     }
+
+    test('outside sync only the engine and its controller import the policy', () {
+      expect(
+        [
+          for (final MapEntry(key: file, value: targets) in tree.entries)
+            if (targets.contains(_syncPolicy) && !file.startsWith('lib/sync/'))
+              file,
+        ],
+        unorderedEquals([
+          'lib/ble/ble_engine.dart',
+          'lib/state/sync_controller.dart',
+        ]),
+      );
+    });
 
     test('a wrapper is caught in every spelling', () {
       for (final directive in [
