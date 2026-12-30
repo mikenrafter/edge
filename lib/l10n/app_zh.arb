@@ -2563,7 +2563,7 @@
   "deviceActionTorchLabel": "手电筒",
   "deviceActionTorchBlurb": "开关手机的手电筒。",
   "deviceActionMarkMomentLabel": "标记此刻",
-  "deviceActionMarkMomentBlurb": "在日记中标记当前时刻。",
+  "deviceActionMarkMomentBlurb": "保存双击的时间。",
   "deviceActionWorkoutToggleLabel": "开始 / 结束训练",
   "deviceActionWorkoutToggleBlurb": "从手腕上开始或结束一次训练。",
   "deviceActionLogWaterLabel": "记录饮水",

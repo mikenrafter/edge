@@ -2563,7 +2563,7 @@
   "deviceActionTorchLabel": "फ़्लैशलाइट",
   "deviceActionTorchBlurb": "अपने फ़ोन की फ़्लैशलाइट चालू/बंद करें।",
   "deviceActionMarkMomentLabel": "एक पल चिह्नित करें",
-  "deviceActionMarkMomentBlurb": "अपनी जर्नल में मौजूदा पल को टैग करें।",
+  "deviceActionMarkMomentBlurb": "दो बार टैप करने का समय सेव करें।",
   "deviceActionWorkoutToggleLabel": "वर्कआउट शुरू / बंद करें",
   "deviceActionWorkoutToggleBlurb": "अपनी कलाई से वर्कआउट शुरू या समाप्त करें।",
   "deviceActionLogWaterLabel": "पानी दर्ज करें",

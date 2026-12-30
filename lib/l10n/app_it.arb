@@ -2612,7 +2612,7 @@
   "deviceActionTorchLabel": "Torcia",
   "deviceActionTorchBlurb": "Accende o spegne la torcia del telefono.",
   "deviceActionMarkMomentLabel": "Segna un momento",
-  "deviceActionMarkMomentBlurb": "Contrassegna il momento attuale nel diario.",
+  "deviceActionMarkMomentBlurb": "Salva l’ora del doppio tocco.",
   "deviceActionWorkoutToggleLabel": "Avvia / ferma allenamento",
   "deviceActionWorkoutToggleBlurb": "Inizia o termina un allenamento dal polso.",
   "deviceActionLogWaterLabel": "Registra acqua",

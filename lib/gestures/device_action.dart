@@ -120,7 +120,7 @@ extension DeviceActionX on DeviceAction {
       case DeviceAction.torch:
         return "Toggle your phone's flashlight.";
       case DeviceAction.markMoment:
-        return 'Tag the current moment in your journal.';
+        return 'Save the time of your double-tap.';
       case DeviceAction.workoutToggle:
         return 'Begin or end a workout from your wrist.';
       case DeviceAction.logWater:

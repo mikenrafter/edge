@@ -2577,7 +2577,7 @@
   "deviceActionTorchLabel": "Linterna",
   "deviceActionTorchBlurb": "Encender o apagar la linterna del teléfono.",
   "deviceActionMarkMomentLabel": "Marcar un momento",
-  "deviceActionMarkMomentBlurb": "Etiquetar el momento actual en tu diario.",
+  "deviceActionMarkMomentBlurb": "Guarda la hora del doble toque.",
   "deviceActionWorkoutToggleLabel": "Iniciar / detener entrenamiento",
   "deviceActionWorkoutToggleBlurb": "Empezar o terminar un entrenamiento desde tu muñeca.",
   "deviceActionLogWaterLabel": "Registrar agua",

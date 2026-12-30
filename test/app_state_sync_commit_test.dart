@@ -23,6 +23,8 @@ import 'package:openstrap_edge/sync/paired_device.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';
 import 'package:openstrap_edge/sync/shortcut_sync_task.dart';
 
+import 'package:openstrap_edge/gestures/device_action.dart';
+import 'support/app_state_gesture_harness.dart' show GestureRig, HapticSpy;
 import 'support/app_state_sync_harness.dart';
 
 const _db = 'app_state_sync_commit.db';
@@ -63,6 +65,20 @@ void main() {
     IosShortcutSync.foregroundSync = null;
     IosShortcutSync.foregroundEngine = null;
     await deriveDbTearDown(_db);
+  });
+
+  test('foreground constructor commits a tap without touching the journal', () async {
+    final rig = GestureRig(state: await _realApp());
+    addTearDown(rig.dispose);
+    final spy = HapticSpy();
+    addTearDown(spy.dispose);
+    final db = await LocalDb.instance;
+    final before = await db.query('journal');
+    await rig.map(DeviceAction.markMoment);
+    rig.doubleTap();
+    await until(() => spy.calls.isNotEmpty, what: 'committed feedback');
+    expect((await db.query('moment')).single['at_ms'], rig.nowSec * 1000);
+    expect(await db.query('journal'), before);
   });
 
   group('the commit callback, seen through a running Shortcut', () {

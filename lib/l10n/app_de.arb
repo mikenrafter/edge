@@ -2662,7 +2662,7 @@
   "deviceActionTorchLabel": "Taschenlampe",
   "deviceActionTorchBlurb": "Taschenlampe deines Smartphones ein- oder ausschalten.",
   "deviceActionMarkMomentLabel": "Moment markieren",
-  "deviceActionMarkMomentBlurb": "Den aktuellen Moment in deinem Journal markieren.",
+  "deviceActionMarkMomentBlurb": "Speichere die Uhrzeit des Doppeltippens.",
   "deviceActionWorkoutToggleLabel": "Training starten / beenden",
   "deviceActionWorkoutToggleBlurb": "Ein Training vom Handgelenk aus starten oder beenden.",
   "deviceActionLogWaterLabel": "Wasser eintragen",

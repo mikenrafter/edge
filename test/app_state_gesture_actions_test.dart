@@ -1,10 +1,10 @@
 // The in-app double-tap actions AppState owns: log a glass of water and mark a
-// moment (both read-modify-write the day's journal through the repository
-// seam). The tap travels the real engine path; the dispatcher clock is faked
+// moment. The tap travels the real engine path. The dispatcher clock is faked
 // so back-to-back taps get past the debounce without sleeping.
 
 import 'dart:async';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/state/app_state.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
@@ -159,7 +159,11 @@ void main() {
   });
 
   group('mark moment', () {
-    final stamp = RegExp(r'^moment \d\d:\d\d$');
+    setUp(() async {
+      final db = await LocalDb.instance;
+      await db.delete('moment');
+      await db.delete('journal');
+    });
 
     test('a double-tap records a moment and adds no journal tag', () async {
       final (rig, repo) = await newRig(DeviceAction.markMoment);
@@ -167,72 +171,75 @@ void main() {
       await tap(rig);
       await until(() => haptics.calls.isNotEmpty);
       expect(repo.journalPosts, isEmpty);
-      expect(await db.query('moment'), hasLength(1));
-    });
-
-    test('stamps a timestamped tag on today with an empty note when the day '
-        'has no journal yet', () async {
-      final (rig, repo) = await newRig(DeviceAction.markMoment);
-      await tap(rig);
-      await until(() => repo.journalPosts.isNotEmpty);
-      await until(() => haptics.calls.isNotEmpty);
-      final post = repo.journalPosts.single;
-      expect(post.date, todayLabel());
-      expect(post.tags, hasLength(1));
-      expect(post.tags.single, matches(stamp));
-      expect(post.note, '');
-      expect(repo.calls.first, 'getJournal:7d');
+      expect(repo.calls, isEmpty);
+      expect(await db.query('journal'), isEmpty);
+      final row = (await db.query('moment')).single;
+      expect(row['at_ms'], rig.nowSec * 1000);
+      expect(row['day_id'], dayLabelOf(rig.now));
+      expect(row['offset_min'], rig.now.timeZoneOffset.inMinutes);
+      expect(row['source'], 'tap');
+      expect(row['source_key'], matches(r'^v1\.[a-f0-9-]{36}$'));
       expect(haptics.calls, ['HapticFeedbackType.mediumImpact']);
     });
 
-    test('existing tags and note survive, in order; other days are not '
-        'touched', () async {
+    test('two taps two seconds apart survive and a later replay is silent', () async {
       final (rig, repo) = await newRig(DeviceAction.markMoment);
-      repo.entries.addAll([
-        {'date': '2000-01-01', 'tags': ['old'], 'note': 'another day'},
-        {'date': todayLabel(), 'tags': ['gym', 'sauna'], 'note': 'felt good'},
-      ]);
-      await tap(rig);
-      await until(() => repo.journalPosts.isNotEmpty);
-      final post = repo.journalPosts.single;
-      expect(post.date, todayLabel());
-      expect(post.tags.take(2), ['gym', 'sauna']);
-      expect(post.tags, hasLength(3));
-      expect(post.tags.last, matches(stamp));
-      expect(post.note, 'felt good');
+      final db = await LocalDb.instance;
+      await LocalDb.putJournal(dayLabelOf(rig.now), ' ["moment 12:00","moment 12:00"] ', 'old');
+      final before = await db.query('journal');
+      rig.doubleTap();
+      final first = rig.nowSec;
+      await until(() => haptics.calls.length == 1);
+      rig.advance(const Duration(seconds: 2));
+      rig.doubleTap();
+      await until(() => haptics.calls.length == 2);
+      final written = await db.query('moment', orderBy: 'at_ms');
+      expect(written.map((r) => r['at_ms']), [first * 1000, (first + 2) * 1000]);
+      rig.advance(const Duration(seconds: 2));
+      rig.repeatTap(first + 2);
+      await latchSettles();
+      expect(await db.query('moment', orderBy: 'at_ms'), written);
+      expect(await db.query('journal'), before);
+      expect(repo.calls, isEmpty);
+      expect(haptics.calls, hasLength(2));
     });
 
-    test('a journal read that fails starts the day clean and still posts',
-        () async {
+    test('invalid time cannot make a moment and a failed journal read is irrelevant', () async {
       final (rig, repo) = await newRig(DeviceAction.markMoment);
       repo.getJournalThrows = StateError('no journal');
+      rig.doubleTap(atSec: 0);
+      rig.advance(const Duration(seconds: 2));
+      rig.doubleTapAged(const Duration(seconds: 7));
       await tap(rig);
-      await until(() => repo.journalPosts.isNotEmpty);
-      expect(repo.journalPosts.single.tags.single, matches(stamp));
-      expect(repo.journalPosts.single.note, '');
+      await until(() => haptics.calls.isNotEmpty);
+      final db = await LocalDb.instance;
+      expect((await db.query('moment')).single['at_ms'], rig.nowSec * 1000);
+      expect(repo.calls, isEmpty);
     });
 
-    test('a failing post is logged, plays no haptic, and the next tap works',
-        () async {
-      final (rig, repo) = await newRig(DeviceAction.markMoment);
-      repo.postJournalThrows = StateError('write blew up');
+    test('a failed commit is silent, the identical tap can retry', () async {
+      final (rig, _) = await newRig(DeviceAction.markMoment);
+      final db = await LocalDb.instance;
+      await db.execute("""CREATE TRIGGER reject_mark BEFORE INSERT ON moment
+          BEGIN SELECT RAISE(ABORT, 'rejected'); END""");
       await tap(rig);
-      await until(() => rig.app.logLines
-          .any((l) => l.startsWith('[gesture] mark moment failed')));
+      final at = rig.nowSec;
+      await until(() => rig.app.logLines.any((l) => l.startsWith('[gesture] mark moment failed')));
       expect(haptics.calls, isEmpty);
-      await latchSettles();
-      repo.postJournalThrows = null;
-      await tap(rig);
-      await until(() => repo.journalPosts.length == 1);
+      expect(await db.query('moment'), isEmpty);
+      await db.execute('DROP TRIGGER reject_mark');
+      rig.advance(const Duration(seconds: 2));
+      rig.repeatTap(at);
+      await until(() => haptics.calls.isNotEmpty);
+      expect((await db.query('moment')).single['at_ms'], at * 1000);
     });
 
-    test('without a repository the tap does nothing', () async {
-      final rig = GestureRig();
+    test('an unavailable owner never confirms a save', () async {
+      final rig = GestureRig(state: AppState.forTesting());
       addTearDown(rig.dispose);
       await rig.map(DeviceAction.markMoment);
-      rig.app.repo = null;
       await tap(rig);
-      await settleMs(100);
+      await until(() => rig.app.logLines.any((l) => l.contains('store unavailable')));
       expect(haptics.calls, isEmpty);
     });
   });

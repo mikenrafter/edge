@@ -12998,7 +12998,7 @@
   "@deviceActionMarkMomentLabel": {
     "description": "Band double-tap action picker: label for mark a moment"
   },
-  "deviceActionMarkMomentBlurb": "Tag the current moment in your journal.",
+  "deviceActionMarkMomentBlurb": "Save the time of your double-tap.",
   "@deviceActionMarkMomentBlurb": {
     "description": "Band double-tap action picker: blurb for mark a moment"
   },

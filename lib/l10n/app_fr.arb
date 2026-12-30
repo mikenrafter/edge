@@ -2563,7 +2563,7 @@
   "deviceActionTorchLabel": "Lampe torche",
   "deviceActionTorchBlurb": "Allumer ou éteindre la lampe torche du téléphone.",
   "deviceActionMarkMomentLabel": "Marquer un moment",
-  "deviceActionMarkMomentBlurb": "Repérer le moment présent dans votre journal.",
+  "deviceActionMarkMomentBlurb": "Enregistrer l’heure du double appui.",
   "deviceActionWorkoutToggleLabel": "Démarrer / arrêter l’entraînement",
   "deviceActionWorkoutToggleBlurb": "Démarrer ou terminer un entraînement depuis votre poignet.",
   "deviceActionLogWaterLabel": "Enregistrer de l’eau",

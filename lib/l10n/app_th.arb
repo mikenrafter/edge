@@ -12419,7 +12419,7 @@
   "@deviceActionMarkMomentLabel": {
     "description": "Band double-tap action picker: label for mark a moment"
   },
-  "deviceActionMarkMomentBlurb": "ติดแท็กเวลาปัจจุบันในบันทึกประจำวัน",
+  "deviceActionMarkMomentBlurb": "บันทึกเวลาที่แตะสองครั้ง",
   "@deviceActionMarkMomentBlurb": {
     "description": "Band double-tap action picker: blurb for mark a moment"
   },

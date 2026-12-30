@@ -5930,7 +5930,7 @@
   "deviceActionTorchLabel": "Фонарик",
   "deviceActionTorchBlurb": "Включить или выключить фонарик телефона.",
   "deviceActionMarkMomentLabel": "Отметить момент",
-  "deviceActionMarkMomentBlurb": "Отметить текущий момент в дневнике.",
+  "deviceActionMarkMomentBlurb": "Сохранить время двойного касания.",
   "deviceActionWorkoutToggleLabel": "Начать / завершить тренировку",
   "deviceActionWorkoutToggleBlurb": "Начать или завершить тренировку с браслета.",
   "deviceActionLogWaterLabel": "Записать воду",
