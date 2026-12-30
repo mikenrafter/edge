@@ -1,0 +1,318 @@
+// The reset epoch, the band label and the log writer moved from lib/sync/ to
+// cores that Bluetooth, storage and compute can import. Each has one owner,
+// and the old path must still show that same owner.
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/app_owners.dart';
+import 'package:openstrap_edge/band/core/paired_metadata.dart' as core;
+import 'package:openstrap_edge/compute/derivation_engine.dart';
+import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/store/core/log_file.dart';
+import 'package:openstrap_edge/store/core/reset_gate.dart' as core;
+import 'package:openstrap_edge/sync/file_log.dart';
+import 'package:openstrap_edge/sync/paired_device.dart' as sync;
+import 'package:openstrap_edge/sync/reset_gate.dart' as sync;
+import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// Holds every lookup until the test releases it.
+class _HeldPaths extends PathProviderPlatform {
+  final directory = Completer<String>();
+  int lookups = 0;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() {
+    lookups++;
+    return directory.future;
+  }
+}
+
+Future<Directory> _tempDir() async {
+  final dir = await Directory.systemTemp.createTemp('openstrap_leaf_');
+  addTearDown(() => dir.delete(recursive: true));
+  return dir;
+}
+
+LogFile _logIn(Directory dir) => LogFile(() async => dir.path);
+
+File _live(Directory dir) => File('${dir.path}/openstrap_sync.log');
+File _old(Directory dir) => File('${dir.path}/openstrap_sync.log.1');
+
+Future<String?> _unboundLogError() => Isolate.run(() {
+  try {
+    appLog;
+    return null;
+  } on StateError catch (error) {
+    return error.message;
+  }
+});
+
+Future<bool> _independentStartBindsLog() => Isolate.run(
+  () => withStartupOwners(() async => identical(appLog, appLog)),
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    LocalDb.dbName = 'openstrap_sync_leaf_test.db';
+    await databaseFactory.deleteDatabase(
+      p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
+    );
+  });
+  tearDownAll(() async {
+    await LocalDb.close();
+    await databaseFactory.deleteDatabase(
+      p.join(await databaseFactory.getDatabasesPath(), LocalDb.dbName),
+    );
+  });
+
+  test('one_reset_epoch_survives_failure_and_nesting', () async {
+    addTearDown(() {
+      core.ResetGate.resetForTest();
+      DerivationEngine.debugRunning = false;
+    });
+    Future<void> commit(int generation) => LocalDb.commitSyncBatch(
+      const [],
+      const [],
+      resetGeneration: generation,
+    );
+    await LocalDb.instance;
+    final started = core.ResetGate.generation;
+
+    // A reset that never gets the derive lock leaves the epoch alone.
+    DerivationEngine.debugRunning = true;
+    expect(
+      await DerivationEngine.acquireForReset(bound: Duration.zero),
+      isFalse,
+    );
+    expect(sync.ResetGate.changedSince(started), isFalse);
+    await commit(started);
+    DerivationEngine.debugRunning = false;
+
+    // Both paths raise and lower one count.
+    expect(await DerivationEngine.acquireForReset(), isTrue);
+    sync.ResetGate.enter();
+    core.ResetGate.enter();
+    expect(core.ResetGate.generation, started + 2);
+    sync.ResetGate.leave();
+    expect(core.ResetGate.active, isTrue, reason: 'one reset still runs');
+    await expectLater(commit(core.ResetGate.generation), throwsStateError);
+    core.ResetGate.leave();
+    DerivationEngine.releaseForReset();
+    expect(sync.ResetGate.active, isFalse);
+
+    // The writer that was paused all along is still too late.
+    await expectLater(commit(started), throwsStateError);
+
+    // A reset that throws lowers the gate, and the next writer succeeds.
+    await expectLater(() async {
+      core.ResetGate.enter();
+      try {
+        throw const FileSystemException('wipe failed');
+      } finally {
+        core.ResetGate.leave();
+      }
+    }(), throwsA(isA<FileSystemException>()));
+    final next = sync.ResetGate.generation;
+    expect(next, started + 3);
+    await commit(next);
+
+    // An extra leave cannot swallow the next enter.
+    core.ResetGate.leave();
+    sync.ResetGate.enter();
+    expect(core.ResetGate.active, isTrue);
+    core.ResetGate.resetForTest();
+    expect(sync.ResetGate.active, isFalse);
+    expect(sync.ResetGate.generation, next + 1);
+  });
+
+  test('paired_metadata_matches_persisted_label', () async {
+    SharedPreferences.setMockInitialValues({});
+    await LocalDb.deleteDevice();
+    for (final (given, label) in const [
+      ("  Abdul's WHOOP ", "Abdul's WHOOP"),
+      ('4C2248092', '4C2248092'),
+      ('?*', null),
+      ('._-', null),
+      ('   ', null),
+      (null, null),
+    ]) {
+      expect(core.cleanDeviceLabel(given), label);
+      await sync.PairedDevice.clear();
+      await sync.PairedDevice.save('AA:01', given, generation: 'gen5');
+      final row = await LocalDb.deviceRow();
+      expect(row!['label'], label, reason: 'stored for "$given"');
+      expect(row['tier'], core.kBandSourceTier);
+      final core.PairedMetadata paired = (await sync.PairedDevice.load())!;
+      expect(
+        (paired.remoteId, paired.serial, paired.generation),
+        ('AA:01', label, 'gen5'),
+      );
+    }
+    for (final (given, generation) in const [
+      ('gen4', 'gen4'),
+      ('gen5', 'gen5'),
+      ('ble_hrs', null),
+      ('', null),
+      (null, null),
+    ]) {
+      expect(core.cleanBandGeneration(given), generation);
+    }
+
+    // A forgotten band stays forgotten when a queued heal lands after it.
+    final forget = sync.PairedDevice.clear();
+    await sync.PairedDevice.save('AA:01', 'Late', onlyIfPaired: true);
+    await forget;
+    expect(await sync.PairedDevice.load(), isNull);
+
+    // An install from before the table migrates through the same rules.
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('paired_remote_id', 'AA:02');
+    await prefs.setString('paired_serial', '?*');
+    await prefs.setString('paired_generation', 'oura');
+    final migrated = (await sync.PairedDevice.load())!;
+    expect(
+      (migrated.remoteId, migrated.serial, migrated.generation),
+      ('AA:02', null, null),
+    );
+    final row = await LocalDb.deviceRow();
+    expect(
+      (row!['remote_id'], row['label'], row['adapter_id'], row['tier']),
+      ('AA:02', null, null, core.kBandSourceTier),
+    );
+
+    // Building the value directly keeps what the caller passed.
+    final built = sync.PairedDevice('AA:03', '?*', generation: 'other');
+    expect((built.serial, built.generation), ('?*', 'other'));
+  });
+
+  group('one_log_sink_across_all_entries', () {
+    test('both entries share one lookup, one queue and one file', () async {
+      final dir = await _tempDir();
+      final paths = _HeldPaths();
+      PathProviderPlatform.instance = paths;
+      final sink = appLog;
+      expect(
+        identical(bindAppLog(() async => '/nowhere'), sink),
+        isTrue,
+        reason: 'a second start keeps the first sink and its queue',
+      );
+
+      final writes = [
+        for (var i = 0; i < 6; i++)
+          i.isEven ? appLog.write('line $i') : FileLog.write('line $i'),
+      ];
+      final path = FileLog.path();
+      await pumpEventQueue();
+      expect(paths.lookups, 1);
+      paths.directory.complete(dir.path);
+      await Future.wait(writes);
+
+      expect(_live(dir).readAsLinesSync(), [
+        for (var i = 0; i < 6; i++) 'line $i',
+      ]);
+      expect((await path, await sink.path()), (_live(dir).path, _live(dir).path));
+      expect(paths.lookups, 1);
+      await FileLog.clear();
+      expect(_live(dir).readAsStringSync(), isEmpty);
+    });
+
+    test('a start binds the log before its first line, an unbound use fails',
+        () async {
+      expect(await _independentStartBindsLog(), isTrue);
+      expect(await _unboundLogError(), contains('bindAppLog'));
+    });
+
+    test('rotation keeps one old file and checks once every 128 lines',
+        () async {
+      final dir = await _tempDir();
+      const limit = 2 * 1024 * 1024;
+      final full = 'x' * limit;
+      _live(dir).writeAsStringSync(full);
+      _old(dir).writeAsStringSync('older');
+      final log = _logIn(dir);
+
+      await log.write('first');
+      expect(_old(dir).lengthSync(), limit);
+      expect(_live(dir).readAsStringSync(), 'first\n');
+
+      _live(dir).writeAsStringSync(full);
+      for (var i = 1; i < 128; i++) {
+        await log.write('$i');
+      }
+      expect(_live(dir).lengthSync(), greaterThan(limit));
+      await log.write('rotates');
+      expect(_live(dir).readAsStringSync(), 'rotates\n');
+      expect(_old(dir).lengthSync(), greaterThan(limit));
+
+      _live(dir).writeAsStringSync('x' * (limit - 1));
+      for (var i = 0; i < 128; i++) {
+        await log.write('');
+      }
+      expect(
+        _live(dir).lengthSync(),
+        limit - 1 + 128,
+        reason: 'the check found the file one byte under the limit',
+      );
+    });
+
+    test('clear empties both files without waiting for queued lines', () async {
+      final dir = await _tempDir();
+      _old(dir).writeAsStringSync('older');
+      final log = _logIn(dir);
+      await log.path();
+      var drained = false;
+      final queued = Future.wait([
+        for (var i = 0; i < 900; i++) log.write('$i'),
+      ]).then((_) => drained = true);
+      await log.clear();
+      expect(drained, isFalse);
+      expect(_old(dir).existsSync(), isFalse);
+      await queued;
+      expect(_live(dir).readAsLinesSync().last, '899');
+    });
+
+    test('a stalled disk drops lines past 1,000, then recovers', () async {
+      final dir = await _tempDir();
+      final directory = Completer<String>();
+      final log = LogFile(() => directory.future);
+      final writes = [for (var i = 0; i < 1003; i++) log.write('$i')];
+      directory.complete(dir.path);
+      await Future.wait(writes);
+      expect(_live(dir).readAsLinesSync(), [
+        for (var i = 0; i < 1000; i++) '$i',
+      ]);
+      await log.write('after');
+      expect(_live(dir).readAsLinesSync().last, 'after');
+    });
+
+    test('failed storage never reaches the caller', () async {
+      var lookups = 0;
+      final none = LogFile(() {
+        lookups++;
+        throw const FileSystemException('no storage');
+      });
+      await none.write('lost');
+      await none.clear();
+      expect(await none.path(), isNull);
+      expect(lookups, 1, reason: 'a failed lookup is not repeated');
+
+      final dir = await _tempDir();
+      final gone = Directory('${dir.path}/gone');
+      final log = _logIn(gone);
+      await log.write('lost');
+      await log.clear();
+      gone.createSync();
+      await log.write('kept');
+      expect(_live(gone).readAsStringSync(), 'kept\n');
+    });
+  });
+}

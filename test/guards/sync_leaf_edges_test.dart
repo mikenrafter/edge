@@ -1,0 +1,149 @@
+// The reset gate, the band label and the log writer live in cores. These walks
+// keep Bluetooth, storage, compute and everything below them off the old
+// lib/sync/ paths, however the route is spelled.
+import 'dart:collection';
+import 'dart:io';
+
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../tool/borders/engine.dart' show normalizeSource, resolveTarget;
+
+const _resetGate = 'lib/sync/reset_gate.dart';
+const _pairedDevice = 'lib/sync/paired_device.dart';
+const _fileLog = 'lib/sync/file_log.dart';
+
+/// The iOS restore wake starts a whole headless sync. Its two edges are
+/// removed with the native wake work, not here.
+const _restoreWake = {
+  ('lib/ble/ios_ble_restore.dart', 'lib/sync/background_sync.dart'),
+  ('lib/ble/ios_ble_restore.dart', 'lib/sync/headless_gate.dart'),
+};
+
+/// Folders and root files on the app side of sync, which may use its facades.
+const _appSide = {
+  'ai', 'app.dart', 'app_owners.dart', 'main.dart', 'state', 'support', //
+  'sync', 'theme', 'ui2', 'widget',
+};
+
+typedef _Graph = Map<String, Set<String>>;
+
+Set<String> _targets(String path, String source) => {
+  for (final directive in parseString(
+    content: source,
+    throwIfDiagnostics: false,
+  ).unit.directives.whereType<UriBasedDirective>()) ...{
+    resolveTarget(path, directive.uri.stringValue!),
+    if (directive is NamespaceDirective)
+      for (final arm in directive.configurations)
+        resolveTarget(path, arm.uri.stringValue!),
+  },
+};
+
+/// Every file outside the app side that reaches [target], with its route.
+Map<String, String> _reaching(_Graph graph, String target) {
+  final from = <String, List<String>>{};
+  for (final MapEntry(key: file, value: targets) in graph.entries) {
+    for (final to in targets) {
+      if (!_restoreWake.contains((file, to))) (from[to] ??= []).add(file);
+    }
+  }
+  final route = {target: target};
+  final queue = Queue.of([target]);
+  while (queue.isNotEmpty) {
+    final at = queue.removeFirst();
+    for (final file in from[at] ?? const <String>[]) {
+      if (route.containsKey(file)) continue;
+      route[file] = '$file > ${route[at]}';
+      queue.add(file);
+    }
+  }
+  return {
+    for (final MapEntry(key: file, value: path) in route.entries)
+      if (!_appSide.contains(file.split('/')[1])) file: path,
+  };
+}
+
+void main() {
+  late final _Graph tree;
+  setUpAll(() {
+    tree = {
+      for (final file in Directory('lib').listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart'))
+          normalizeSource(file.path): _targets(
+            normalizeSource(file.path),
+            file.readAsStringSync(),
+          ),
+    };
+  });
+
+  _Graph planted(Map<String, String> files) => {
+    ...tree,
+    for (final MapEntry(key: path, value: source) in files.entries)
+      path: {...?tree[path], ..._targets(path, source)},
+  };
+
+  group('leaf_backedges_do_not_hide_behind_exports', () {
+    test('nothing in the app uses the old reset gate path', () {
+      expect([
+        for (final MapEntry(key: file, value: targets) in tree.entries)
+          if (targets.contains(_resetGate)) file,
+      ], isEmpty);
+    });
+
+    for (final target in [_resetGate, _pairedDevice, _fileLog]) {
+      test('no route below sync reaches $target', () {
+        expect(tree, contains(target));
+        expect(_reaching(tree, target), isEmpty);
+      });
+    }
+
+    test('a wrapper is caught in every spelling', () {
+      for (final directive in [
+        "import '../sync/file_log.dart';",
+        "export '../sync/file_log.dart';",
+        "export 'package:openstrap_edge/sync/file_log.dart' show FileLog;",
+        "import 'none.dart' if (dart.library.io) '../sync/file_log.dart' as l;",
+        "part '../sync/file_log.dart';",
+      ]) {
+        final found = _reaching(
+          planted({
+            'lib/data/log_port.dart': directive,
+            'lib/data/recent_slice.dart': "import 'log_port.dart';",
+          }),
+          _fileLog,
+        );
+        expect(
+          found['lib/data/recent_slice.dart'],
+          'lib/data/recent_slice.dart > lib/data/log_port.dart > $_fileLog',
+          reason: directive,
+        );
+      }
+    });
+
+    test('the coach detour from compute is caught', () {
+      final found = _reaching(
+        planted({
+          'lib/coach/coach_chatgpt.dart': "import '../sync/reset_gate.dart';",
+        }),
+        _resetGate,
+      );
+      expect(
+        found['lib/compute/derivation_engine.dart'],
+        endsWith('> lib/coach/coach_chatgpt.dart > $_resetGate'),
+      );
+    });
+
+    test('only the iOS restore file may start a headless sync from ble', () {
+      final found = _reaching(
+        planted({
+          'lib/ble/hrs_link.dart': "import '../sync/background_sync.dart';",
+        }),
+        _pairedDevice,
+      );
+      expect(found, contains('lib/ble/hrs_link.dart'));
+      expect(found, isNot(contains('lib/ble/ios_ble_restore.dart')));
+    });
+  });
+}
