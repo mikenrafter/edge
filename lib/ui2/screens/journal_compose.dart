@@ -335,6 +335,7 @@ class _JournalComposeState extends State<_JournalEditor> {
           }
         }
       }
+      if (!mounted) throw StateError('Editor closed');
       await entry.repo.editJournalMetrics(intake ? _intakeDay : _date, apply);
       // Advance only the fields that committed. A later failed text write
       // must not let a retry overwrite another writer's intervening glass.

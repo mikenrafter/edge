@@ -428,6 +428,17 @@ class _RoughNightCardState extends State<RoughNightCard> {
   final _saved = <String>{};
   JournalEdit? _edit;
 
+  @override
+  void didUpdateWidget(RoughNightCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.night.day != widget.night.day) {
+      _picked.clear();
+      _saved.clear();
+      _edit = null;
+      _failed = _partial = false;
+    }
+  }
+
   Future<void> _save() async {
     if (_saving || _picked.isEmpty) return;
     setState(() {
@@ -447,8 +458,8 @@ class _RoughNightCardState extends State<RoughNightCard> {
           for (final tag in picked)
             if (!current.tags.contains(tag)) tag,
         ], current.note));
+        if (!mounted || _edit != edit) return;
         if (result is StepFailed) throw result.error;
-        if (!mounted) return;
         _saved.addAll(picked);
         if (result is Done) {
           changed = true;

@@ -45,6 +45,9 @@ void main() {
     final second = createLocalRepository(getProfileMap: () => {}, journalDays: JournalDayStore());
     await first.postJournal(_date, ['old', 'moment 12:30'], 'base');
     expect(await second.getJournal(), isEmpty);
+    final loaded = await second.getJournalDay(_date);
+    expect(loaded.tags, ['old', 'moment 12:30']);
+    expect(loaded.note, 'base');
     final entered = Completer<void>();
     final release = Completer<void>();
     final barrier = StoreGate().write((_) async {
@@ -100,7 +103,10 @@ void main() {
       expect(await row(), damaged);
     }
     final stale = days.capture();
+    final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+    final save = repo.captureJournalSave();
     await LocalDb.wipeAll();
+    await expectLater(save(() async { calls++; }), throwsStateError);
     expect(await stale(_date, change), isA<StepFailed>());
     expect(calls, 0);
     expect(await LocalDb.journalRows(), isEmpty);
@@ -111,7 +117,7 @@ void main() {
   const date = '2026-12-29';
   const tag = 'moment 12:30';
   test('D9a preserves existing same-minute moment tags on a note edit', () async {
-    // The legacy live caller can produce this with two taps >2 seconds apart.
+    // The old live caller appended each tap, even in the same minute.
     await LocalDb.putJournal(date, jsonEncode([tag, tag]), 'original');
     final result = await JournalDayStore().edit(date,
       (stored) => JournalDay(date, stored.tags, 'changed note'));
@@ -122,7 +128,7 @@ void main() {
   });
   test('D9a compatibility replacement keeps a second same-minute live tap', () async {
     final repo = createLocalRepository(getProfileMap: () => {}, journalDays: JournalDayStore());
-    // This is _markMomentFromGesture's existing read / append / post path.
+    // Reproduce the old read, append and replace path for compatibility.
     await repo.postJournal(date, [tag], 'original');
     final rows = await repo.getJournal(range: 'all');
     final tags = (rows.single['tags'] as List).cast<String>().toList()..add(tag);
