@@ -34,7 +34,7 @@ jobs:
       # including a decoder fix for a bug that could eat up to 4092 bytes of
       # good historical data, and no release-path check ever saw it.
       - name: Guard — the lock pins sibling commits, and the pins aren't stale
-        run: bash .github/scripts/check_sibling_pins.sh
+        run: bash .github/scripts/time_check.sh sibling-pins bash .github/scripts/check_sibling_pins.sh
 
       # Fail the release BEFORE building if the Android versionCode is missing or
       # would go backwards. Flutter derives versionCode from the `+BUILD` suffix

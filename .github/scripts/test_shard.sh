@@ -10,6 +10,9 @@
 # ponytail: slices are balanced by file COUNT, not by duration. If one slice
 # becomes the slow one, split by recorded timings instead.
 set -euo pipefail
+# Some remote sandboxes export SHELLOPTS. Keep nounset local to this script because Flutter
+# reads optional environment variables during startup.
+export -n SHELLOPTS
 
 index="$1"
 total="$2"
@@ -36,4 +39,23 @@ if [ "${TEST_SHARD_LIST_ONLY:-}" = 1 ]; then
   printf '%s\n' "${files[@]}"
   exit 0
 fi
-flutter test --concurrency=1 --reporter=expanded "${files[@]}"
+# Time only this shard's import guards, preserving the original assignment.
+# Run the rest even when a guard fails so its failure cannot hide another one.
+imports=()
+others=()
+for file in "${files[@]}"; do
+  case "$file" in
+    test/guards/*import*_test.dart) imports+=("$file") ;;
+    *) others+=("$file") ;;
+  esac
+done
+
+status=0
+if (( ${#imports[@]} )); then
+  bash .github/scripts/time_check.sh import-guards \
+    flutter test --concurrency=1 --reporter=expanded "${imports[@]}" || status=$?
+fi
+if (( ${#others[@]} )); then
+  flutter test --concurrency=1 --reporter=expanded "${others[@]}"
+fi
+exit "$status"

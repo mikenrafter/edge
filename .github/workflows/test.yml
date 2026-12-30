@@ -38,14 +38,17 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}
         run: |
-          file=test/guards/loading_baseline.txt
-          git rev-parse --verify "$BASE^{commit}"
-          if git cat-file -e "$BASE:$file" 2>/dev/null; then
-            git show "$BASE:$file" | LC_ALL=C sort > "$RUNNER_TEMP/loading-base"
-            LC_ALL=C sort "$file" | LC_ALL=C comm -13 "$RUNNER_TEMP/loading-base" - > "$RUNNER_TEMP/loading-added"
-            cat "$RUNNER_TEMP/loading-added"
-            test ! -s "$RUNNER_TEMP/loading-added"
-          fi
+          TIMEFORMAT='[static] loading-baseline wall=%3Rs'
+          time {
+            file=test/guards/loading_baseline.txt
+            git rev-parse --verify "$BASE^{commit}"
+            if git cat-file -e "$BASE:$file" 2>/dev/null; then
+              git show "$BASE:$file" | LC_ALL=C sort > "$RUNNER_TEMP/loading-base"
+              LC_ALL=C sort "$file" | LC_ALL=C comm -13 "$RUNNER_TEMP/loading-base" - > "$RUNNER_TEMP/loading-added"
+              cat "$RUNNER_TEMP/loading-added"
+              test ! -s "$RUNNER_TEMP/loading-added"
+            fi
+          }
 
       # PINNED, not `channel: stable`. Two reasons, both found the hard way when
       # this workflow first ran:
@@ -79,7 +82,7 @@ jobs:
       # with build.yml's `preflight` — a tag push never runs this job, so the
       # guard has to live there too to actually protect a release.
       - name: Guard — the lock pins sibling commits, and the pins aren't stale
-        run: bash .github/scripts/check_sibling_pins.sh
+        run: bash .github/scripts/time_check.sh sibling-pins bash .github/scripts/check_sibling_pins.sh
 
       # Sibling packages resolve from their pinned commit SHAs in pubspec.yaml.
       # There is no pubspec_overrides.yaml here — that file is gitignored and
@@ -89,16 +92,16 @@ jobs:
       - name: Install storage diagnostics
         run: dart pub get --directory tool/storage_rules
       - name: Check SQL ownership plugin with valid and invalid callers
-        run: dart test/guards/sql_ownership_probe.dart
+        run: bash .github/scripts/time_check.sh sql-ownership dart test/guards/sql_ownership_probe.dart
       - name: Check physical preference openers against the shrinking inventory
-        run: dart test/guards/preference_inventory.dart
+        run: bash .github/scripts/time_check.sh preference-inventory dart test/guards/preference_inventory.dart
       - name: Check module borders and import inventory
-        run: dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
+        run: dart tool/borders/gate.dart
       - name: Check folded main numbers
-        run: dart run tool/check_main_numbers.dart --base "$BORDER_BASE"
+        run: bash .github/scripts/time_check.sh main-numbers dart run tool/check_main_numbers.dart --base "$BORDER_BASE"
 
       - name: Analyze
-        run: flutter analyze
+        run: bash .github/scripts/time_check.sh analyze flutter analyze
 
       # The WHOOP freeze goldens are per timezone (day labels are local), and
       # the main suite runs in UTC, so it only enforces the *_utc files and the other

@@ -46,7 +46,7 @@ jobs:
           cache: true
 
       - name: Guard — the lock pins sibling commits, and the pins aren't stale
-        run: bash .github/scripts/check_sibling_pins.sh
+        run: bash .github/scripts/time_check.sh sibling-pins bash .github/scripts/check_sibling_pins.sh
 
       - name: Install dependencies
         run: flutter pub get
