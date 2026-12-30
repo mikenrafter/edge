@@ -14,6 +14,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/alarms/core/legacy_schedule.dart' show AlarmScheduleEntry;
 import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/ble/ble_state.dart';
 import 'package:openstrap_edge/state/app_state.dart';
@@ -25,7 +26,6 @@ import 'package:openstrap_edge/state/alarm_schedule.dart'
         alarmLatchAlertDelay,
         alarmLatchAlertResumeDelay,
         alarmLatchFailed,
-        AlarmScheduleEntry,
         armNextScheduledOccurrence,
         nextAlarmOccurrence;
 import 'package:openstrap_edge/sync/sync_policy.dart' show ClockRef;

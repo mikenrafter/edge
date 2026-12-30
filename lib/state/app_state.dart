@@ -1,6 +1,7 @@
 import '../journal/core/moments.dart';
 import '../store/core/small_stores.dart' show Done, StepFailed;
 import '../journal/core/journal_days.dart';
+import '../alarms/core/legacy_schedule.dart';
 import '../store/core/store_state.dart';
 // AppState — the single ChangeNotifier the UI listens to. Orchestrates the BLE
 // engine, local DB writes (raw-first), live telemetry, and the screen data SEAM.

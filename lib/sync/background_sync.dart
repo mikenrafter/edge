@@ -1,3 +1,4 @@
+import '../alarms/core/legacy_schedule.dart';
 import '../app_owners.dart';
 import '../store/core/store_state.dart';
 // Headless LOCAL drain — runs the connect → drain → store-locally flow with NO UI,

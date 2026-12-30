@@ -11,7 +11,7 @@ import 'package:provider/provider.dart';
 
 import 'package:openstrap_edge/notify/notification_prefs.dart';
 import 'package:openstrap_edge/platform/app_icon.dart';
-import 'package:openstrap_edge/state/alarm_schedule.dart';
+import 'package:openstrap_edge/alarms/core/legacy_schedule.dart';
 import 'package:openstrap_edge/l10n/locale_controller.dart';
 import 'package:openstrap_edge/ui2/onboarding/pairing.dart';
 import 'package:openstrap_edge/ui2/onboarding/profile_setup.dart';

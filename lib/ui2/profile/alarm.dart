@@ -31,7 +31,7 @@ import 'package:provider/provider.dart';
 import '../../data/day_label.dart' show calendarDaysBetween, dayLabelOf;
 import '../../l10n/app_localizations.dart';
 import '../../l10n/display_text.dart';
-import '../../state/alarm_schedule.dart';
+import '../../alarms/core/legacy_schedule.dart';
 import '../../state/app_state.dart';
 import '../../l10n/clock_format.dart' show formatClock, use24HourClock;
 import '../screens/home_screen.dart' show go, weekdayShortName;

@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../alarms/core/legacy_schedule.dart';
 import '../data/db.dart';
 import '../state/alarm_schedule.dart';
 
