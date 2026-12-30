@@ -62,8 +62,7 @@ typedef _Entry = ({
   JournalBinding binding,
   List<JournalFieldSpec> specs,
   Map<String, JournalMetricValue> values,
-  List<String> tags,
-  String note,
+  JournalDay day,
 });
 
 class _JournalComposeState extends State<_JournalEditor> {
@@ -81,8 +80,7 @@ class _JournalComposeState extends State<_JournalEditor> {
   // Keep the saved entry separate from the draft for the merge on Save.
   final _model = DetailLoad<_Entry?>('journal-entry');
   Map<String, JournalMetricValue> get _loadedValues => _model.last?.values ?? const {};
-  List<String> get _loadedTags => _model.last?.tags ?? const [];
-  String get _loadedNote => _model.last?.note ?? '';
+  late JournalDay _baseline = JournalDay(_date, [], '');
   bool _saving = false;
   bool _metricsCommitted = false;
   JournalDraft? _submission;
@@ -111,8 +109,9 @@ class _JournalComposeState extends State<_JournalEditor> {
       if (entry != null) {
         _specs = entry.specs;
         _values = {...entry.values};
-        _tags = [...entry.tags];
-        _note.text = entry.note;
+        _baseline = entry.day;
+        _tags = [...entry.day.tags];
+        _note.text = entry.day.note;
       }
       return about;
     });
@@ -141,8 +140,7 @@ class _JournalComposeState extends State<_JournalEditor> {
       binding: binding,
       specs: specs,
       values: {...values},
-      tags: today.tags,
-      note: today.note,
+      day: today,
     );
   }
 
@@ -279,8 +277,8 @@ class _JournalComposeState extends State<_JournalEditor> {
         throw StateError('Journal unavailable');
       }
       final text = _note.text;
-      final draft = JournalDay(_date, _tags, text == entry.note ? text : text.trim());
-      final loaded = JournalDay(_date, entry.tags, entry.note);
+      final loaded = _baseline;
+      final draft = JournalDay(_date, _tags, text == loaded.note ? text : text.trim());
       final prior = _submission;
       final save = _submission = prior != null && prior.draft.sameContent(draft)
           ? prior : JournalDraft(loaded, draft, entry.binding.edit);
@@ -295,8 +293,15 @@ class _JournalComposeState extends State<_JournalEditor> {
         if (result is StepFailed) throw result.error;
         changed = result is Done || _metricsCommitted;
       });
+      // A covering route can leave this editor open for more edits. Compare
+      // them with the submitted draft, including its saved whitespace.
+      _baseline = draft;
+      _metricsCommitted = false;
+      if (mounted && text != draft.note && _note.text == text) {
+        _note.text = draft.note;
+      }
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       final l = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -348,9 +353,9 @@ class _JournalComposeState extends State<_JournalEditor> {
   bool get _dirty =>
       _values.length != _loadedValues.length ||
       _values.entries.any((e) => _loadedValues[e.key] != e.value) ||
-      _tags.length != _loadedTags.length ||
-      _tags.asMap().entries.any((e) => e.value != _loadedTags[e.key]) ||
-      _note.text != _loadedNote;
+      _tags.length != _baseline.tags.length ||
+      _tags.asMap().entries.any((e) => e.value != _baseline.tags[e.key]) ||
+      _note.text != _baseline.note;
 
   @override
   Widget build(BuildContext c) => ShownScope(source: _model, builder: _build);

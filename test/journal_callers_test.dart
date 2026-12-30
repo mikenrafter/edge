@@ -135,6 +135,55 @@ void main() {
     expect(repo.journalDays.attempts, [date, date]);
   });
 
+  testWidgets('editor failure during Back does not promise a retained draft', (t) async {
+    final repo = _Repo();
+    await show(t, const JournalCompose(date: date), repo);
+    final gate = Completer<Step?>();
+    repo.journalDays.before = (_) => gate.future;
+    await t.enterText(find.byType(TextField).last, 'draft');
+    await t.tap(find.text('Save').first);
+    await t.pump();
+    expect(repo.journalDays.attempts, [date]);
+    await t.binding.handlePopRoute();
+    await t.pump();
+    final editor = t.element(find.byType(JournalCompose));
+    expect(ModalRoute.of(editor)!.isCurrent, isFalse);
+    gate.complete(StepFailed(StateError('refused')));
+    await t.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget);
+    expect(repo.rows[date]!.note, 'base');
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('editor saved under another route returns clean', (t) async {
+    final repo = _Repo();
+    await show(t, const JournalCompose(date: date), repo);
+    final gate = Completer<Step?>();
+    repo.journalDays.before = (_) => gate.future;
+    await t.tap(find.text('sick').first);
+    await t.enterText(find.byType(TextField).last, 'draft');
+    await t.tap(find.text('Save').first);
+    await t.pump();
+    expect(repo.journalDays.attempts, [date]);
+    final nav = Navigator.of(t.element(find.byType(JournalCompose)));
+    unawaited(nav.push(MaterialPageRoute<void>(
+      builder: (_) => const Scaffold(body: Text('other screen')),
+    )));
+    await t.pumpAndSettle();
+    gate.complete(null);
+    await t.pumpAndSettle();
+    expect(repo.rows[date]!.note, 'draft');
+    expect(repo.rows[date]!.tags, [old, old]);
+    expect(find.text('other screen'), findsOneWidget);
+    nav.pop();
+    await t.pumpAndSettle();
+    expect(find.text('draft'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+  });
+
   testWidgets('editor exits via system Back while storage is reserved', (t) async {
     final repo = _ReservedRepo();
     await show(t, const JournalCompose(date: date), repo);
