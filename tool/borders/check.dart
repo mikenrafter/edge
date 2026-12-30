@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'engine.dart';
 import 'progress.dart';
 import 'resolved.dart';
@@ -287,6 +288,28 @@ List<BorderViolation> compareInventory(
   return errors;
 }
 
+// Isolate closures can capture the surrounding scope. Keep the worker outside
+// checkDirectory so no live analyzer objects can reach the pin or vice versa.
+Future<(List<Inventory>, BorderPin, List<String>)> _original(
+  String? root,
+  Inventory baseline,
+  bool verbose,
+) => Isolate.run(() async {
+  final progress = verbose ? BorderProgress() : null;
+  progress?.start('history');
+  final history = historicalInventories(cwd: root);
+  progress?.complete('inventories=${history.length}');
+  progress?.start('pin');
+  final original = await resolvedPin(
+    gitRoot: root,
+    requiredPairs: baseline.pairs,
+    resolveTypes: baseline.typePairs.isNotEmpty,
+    progress: progress,
+  );
+  progress?.complete('pairs=${original.pairs.length}');
+  return (history, original, progress?.timings ?? const <String>[]);
+});
+
 Future<CheckReport> checkDirectory(
   String lib,
   String baselineFile, {
@@ -298,17 +321,36 @@ Future<CheckReport> checkDirectory(
   if (!directory.existsSync()) {
     throw FileSystemException('lib directory does not exist', lib);
   }
-  progress?.start('live');
-  final cache = ResolutionCache();
-  final files = await resolveDirectory(
-    lib,
-    cache: cache,
-    progress: progress?.unit,
-  );
-  progress?.complete('files=${files.length}');
   final baseline = Inventory.parse(
     jsonDecode(File(baselineFile).readAsStringSync()),
   );
+  late final Map<String, SourceFile> files;
+  late final List<Inventory> history;
+  late final BorderPin original;
+
+  Future<void> live() async {
+    progress?.start('live');
+    files = await resolveDirectory(lib, progress: progress?.unit);
+    progress?.complete('files=${files.length}');
+  }
+
+  Future<void> pin() async {
+    final (snapshots, anchor, timings) = await _original(
+      gitRoot,
+      baseline,
+      progress != null,
+    );
+    history = snapshots;
+    original = anchor;
+    progress?.include(timings);
+  }
+
+  // Wait for both tasks even on failure so the pin's finally block can run.
+  final needsGit =
+      pinnedFile == null &&
+      (baseline.pairs.isNotEmpty || baseline.base != null);
+  await Future.wait([if (needsGit) pin(), live()]);
+
   CheckReport evaluate(
     Inventory pinned, {
     Set<String>? directives,
@@ -332,23 +374,7 @@ Future<CheckReport> checkDirectory(
     );
     return evaluate(pinned);
   }
-  // An empty fixture has no legacy credits to verify. Non-empty inventories
-  // always require the immutable Git tree and merge-aware history.
-  if (baseline.pairs.isEmpty && baseline.base == null) {
-    return evaluate(Inventory({}));
-  }
-  progress?.start('history');
-  final history = historicalInventories(cwd: gitRoot);
-  progress?.complete('inventories=${history.length}');
-  progress?.start('pin');
-  final original = await resolvedPin(
-    gitRoot: gitRoot,
-    requiredPairs: baseline.pairs,
-    resolveTypes: baseline.typePairs.isNotEmpty,
-    cache: cache,
-    progress: progress,
-  );
-  progress?.complete('pairs=${original.pairs.length}');
+  if (!needsGit) return evaluate(Inventory({}));
   final pinned = Inventory(
     original.pairs,
     base: importAnchor,

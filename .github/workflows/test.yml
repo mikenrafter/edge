@@ -96,7 +96,7 @@ jobs:
       - name: Check physical preference openers against the shrinking inventory
         run: bash .github/scripts/time_check.sh preference-inventory dart test/guards/preference_inventory.dart
       - name: Check module borders and import inventory
-        run: dart tool/borders/gate.dart
+        run: bash .github/scripts/time_check.sh borders dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
       - name: Check folded main numbers
         run: bash .github/scripts/time_check.sh main-numbers dart run tool/check_main_numbers.dart --base "$BORDER_BASE"
 

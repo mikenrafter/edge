@@ -39,6 +39,10 @@ class BorderProgress {
     report('complete $counts');
   }
 
+  List<String> get timings => List.unmodifiable(_times);
+
+  void include(List<String> parallel) => _times.addAll(parallel);
+
   void finish() {
     stderr.writeln('[borders] total=${_seconds(_total)}s ${_times.join(' ')}');
   }

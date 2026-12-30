@@ -69,6 +69,7 @@ import 'borders/check.dart';
 import 'borders/progress.dart';
 
 Future<void> main(List<String> args) async {
+  exitCode = 2;
   final progress = BorderProgress();
   try {
     final options = <String, String>{};
