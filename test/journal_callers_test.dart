@@ -42,11 +42,13 @@ class _Repo extends LocalRepository {
   ];
 }
 
-class _ReservedRepo extends _Repo {
+class _ReservedRepo extends _MetricRepo {
   @override
   Future<void> saveJournal(JournalBinding binding, Future<void> Function() save) =>
       withStorageOperation(() => super.saveJournal(binding, save));
+}
 
+class _MetricRepo extends _Repo {
   @override
   Future<List<JournalFieldSpec>> getJournalFields() async => const [
     JournalFieldSpec(key: 'water_ml', label: 'Water', kind: JournalFieldKind.dose,
@@ -156,10 +158,11 @@ void main() {
   });
 
   testWidgets('editor saved under another route returns clean', (t) async {
-    final repo = _Repo();
+    final repo = _MetricRepo();
     await show(t, const JournalCompose(date: date), repo);
     final gate = Completer<Step?>();
     repo.journalDays.before = (_) => gate.future;
+    await t.tap(find.byIcon(LucideIcons.plus).first);
     await t.tap(find.text('sick').first);
     await t.enterText(find.byType(TextField).last, 'draft');
     await t.tap(find.text('Save').first);
@@ -172,6 +175,7 @@ void main() {
     await t.pumpAndSettle();
     gate.complete(null);
     await t.pumpAndSettle();
+    expect(repo.glasses, [250]);
     expect(repo.rows[date]!.note, 'draft');
     expect(repo.rows[date]!.tags, [old, old]);
     expect(find.text('other screen'), findsOneWidget);

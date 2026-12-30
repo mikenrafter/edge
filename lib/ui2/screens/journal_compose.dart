@@ -79,7 +79,7 @@ class _JournalComposeState extends State<_JournalEditor> {
   List<String> _tags = [];
   // Keep the saved entry separate from the draft for the merge on Save.
   final _model = DetailLoad<_Entry?>('journal-entry');
-  Map<String, JournalMetricValue> get _loadedValues => _model.last?.values ?? const {};
+  Map<String, JournalMetricValue> _baselineValues = {};
   late JournalDay _baseline = JournalDay(_date, [], '');
   bool _saving = false;
   bool _metricsCommitted = false;
@@ -108,6 +108,7 @@ class _JournalComposeState extends State<_JournalEditor> {
     _model.refresh(about, cause, _read, (entry) {
       if (entry != null) {
         _specs = entry.specs;
+        _baselineValues = {...entry.values};
         _values = {...entry.values};
         _baseline = entry.day;
         _tags = [...entry.day.tags];
@@ -139,7 +140,7 @@ class _JournalComposeState extends State<_JournalEditor> {
       repo: repo,
       binding: binding,
       specs: specs,
-      values: {...values},
+      values: values,
       day: today,
     );
   }
@@ -323,13 +324,12 @@ class _JournalComposeState extends State<_JournalEditor> {
   }
 
   Future<void> _writeMetrics(_Entry entry, Map<String, JournalMetricValue> values) async {
-    final original = entry.values;
     for (final intake in [false, true]) {
       if (intake && _intakeDay == _date) break;
       final keys = {
-        for (final key in {...original.keys, ...values.keys})
+        for (final key in {..._baselineValues.keys, ...values.keys})
           if ((_intakeDay == _date || _intakeKeys.contains(key) == intake) &&
-              original[key] != values[key]) key,
+              _baselineValues[key] != values[key]) key,
       };
       if (keys.isEmpty) continue;
       void apply(Map<String, JournalMetricValue> day) {
@@ -345,14 +345,14 @@ class _JournalComposeState extends State<_JournalEditor> {
       await entry.repo.editJournalMetrics(intake ? _intakeDay : _date, apply);
       // Advance only the fields that committed. A later failed text write
       // must not let a retry overwrite another writer's intervening glass.
-      apply(original);
+      apply(_baselineValues);
       _metricsCommitted = true;
     }
   }
 
   bool get _dirty =>
-      _values.length != _loadedValues.length ||
-      _values.entries.any((e) => _loadedValues[e.key] != e.value) ||
+      _values.length != _baselineValues.length ||
+      _values.entries.any((e) => _baselineValues[e.key] != e.value) ||
       _tags.length != _baseline.tags.length ||
       _tags.asMap().entries.any((e) => e.value != _baseline.tags[e.key]) ||
       _note.text != _baseline.note;
