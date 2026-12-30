@@ -106,6 +106,34 @@ void main() {
     expect(repo.asked.toSet().length, 2);
   });
 
+  testWidgets('retry skips a metric that committed before the note failed', (t) async {
+    t.view.physicalSize = const Size(1440, 7200);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final repo = _SpecRepo()..rejectText = true;
+    final app = AppState.forTesting()..repo = repo;
+    addTearDown(app.dispose);
+    await t.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: ChangeNotifierProvider<AppState>.value(
+        value: app, child: const JournalCompose(date: '2026-09-01')),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.byIcon(LucideIcons.plus).first);
+    await t.enterText(find.byType(TextField).last, 'note');
+    await t.tap(find.text('Save').first);
+    await t.pumpAndSettle();
+    expect(repo.posted.values.single['water_ml']?.value, 250);
+    expect(find.text('note'), findsOneWidget);
+    expect(find.byType(SnackBar), findsOneWidget);
+    repo.posted.clear();
+    repo.rejectText = false;
+    await t.tap(find.text('Save').first);
+    await t.pumpAndSettle();
+    expect(repo.posted, isEmpty);
+    expect(repo.saved, 'note');
+  });
+
   for (final split in [true, false]) {
     testWidgets('save writes ${split ? 'intake and the rest to their own days' : 'everything to one day'}',
         (t) async {
@@ -147,6 +175,14 @@ void main() {
 }
 
 class _SpecRepo extends _Repo {
+  bool rejectText = false;
+  String? saved;
+  @override
+  Future<void> postJournal(String date, List<String> tags, String note) async {
+    if (rejectText) throw StateError('write failed');
+    saved = note;
+  }
+
   final posted = <String, Map<String, JournalMetricValue>>{};
   @override
   Future<List<JournalFieldSpec>> getJournalFields() async => const [
