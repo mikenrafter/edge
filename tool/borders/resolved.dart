@@ -2,6 +2,8 @@
 // Policy consumes this graph; it never infers a constructor from written names.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' show min;
 import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart'
     show AnalysisContextCollectionImpl;
 import 'package:analyzer/src/dart/analysis/byte_store.dart'
@@ -317,24 +319,203 @@ class ResolutionCache {
   ResolutionCache? get seed => _bytes is MemoryByteStore ? this : null;
 }
 
+// Namespace comparisons require identical Element objects. Keep directives in
+// one session and send only library requests and analyzer bytes to workers.
+// A part always travels with its declaring library.
+typedef _Library = ({String path, String uri, int size});
+typedef _Body = ({Set<String> owners, List<String> errors});
+typedef _Results = Map<(String, String), _Body>;
+
+class _Paths {
+  _Paths(this.lib);
+  final String lib;
+  final localPaths = <String, String>{};
+  String local(String path) => localPaths[path] ??= normalizeSource(
+    'lib/${p.relative(path, from: lib)}',
+  );
+  String elementPath(Element element) => local(
+    (element is LibraryElement ? element : element.library!)
+        .firstFragment
+        .source
+        .fullName,
+  );
+}
+
+_Body _inspect(
+  CompilationUnit unit,
+  LibraryElement library,
+  String from,
+  _Paths paths,
+) {
+  final references = _References();
+  unit.accept(references);
+  final owners = <String>{};
+  for (final element in references.elements) {
+    final owner = element.library;
+    if (owner != null) {
+      final area = Area(paths.elementPath(owner));
+      if (area.owner) owners.add(area.folder);
+    }
+  }
+  final boardErrors = <String>[];
+  Expression? allowed;
+  ConstructorElement? board;
+  final boardLibrary = library;
+  if (paths.local(boardLibrary.firstFragment.source.fullName) == boardFile) {
+    final clazz = boardLibrary.getClass('BandBoard');
+    board = clazz?.getNamedConstructor('_');
+    if (from == boardFile) {
+      final globals = unit.declarations
+          .whereType<TopLevelVariableDeclaration>()
+          .expand((d) => d.variables.variables)
+          .where((v) => v.name.lexeme == 'bandBoard')
+          .toList();
+      if (globals.length == 1 &&
+          board != null &&
+          globals.single.initializer is InstanceCreationExpression &&
+          (globals.single.initializer as InstanceCreationExpression)
+                  .constructorName
+                  .element
+                  ?.baseElement ==
+              board.baseElement) {
+        allowed = globals.single.initializer;
+      } else {
+        boardErrors.add('canonical board must be constructed exactly once');
+      }
+    }
+  }
+  for (final (node, constructor) in references.constructors) {
+    final declaring = constructor.baseElement;
+    final clazz = declaring.enclosingElement;
+    if (clazz is! ClassElement ||
+        clazz.name != 'BandBoard' ||
+        paths.elementPath(clazz) != boardFile) {
+      continue;
+    }
+    AstNode? ancestor = node;
+    while (ancestor != null && !identical(ancestor, allowed)) {
+      ancestor = ancestor.parent;
+    }
+    if (ancestor == null) {
+      boardErrors.add('duplicate BandBoard construction');
+    }
+  }
+
+  return (owners: owners, errors: boardErrors);
+}
+
+void _apply(SourceFile file, _Body body) {
+  file.ownerModules.addAll(body.owners);
+  file.typeModules.addAll(body.owners);
+  file.boardErrors.addAll(body.errors);
+}
+
+AnalysisContextCollectionImpl _contexts(String lib, ResolutionCache? cache) =>
+    AnalysisContextCollectionImpl(
+      byteStore: cache?._bytes,
+      includedPaths: [lib],
+      resourceProvider: _resources(lib),
+      sdkPath: _sdk(),
+    );
+
+Future<_Results> _batch(
+  String lib,
+  AnalysisContextCollectionImpl contexts,
+  List<_Library> jobs,
+) async {
+  final paths = _Paths(lib);
+  final results = <(String, String), _Body>{};
+  for (final job in jobs) {
+    final session = contexts.contextFor(job.path).currentSession;
+    final element = await session.getUnitElement(job.path);
+    if (element is! UnitElementResult ||
+        element.fragment.element.uri.toString() != job.uri) {
+      throw FileSystemException(
+        'library changed during border check',
+        job.path,
+      );
+    }
+    final library = element.fragment.element;
+    final result = await session.getResolvedLibraryByElement(library);
+    if (result is! ResolvedLibraryResult) {
+      throw FileSystemException('cannot resolve references: $result', job.path);
+    }
+    for (final unit in result.units) {
+      results[(job.path, unit.path)] = _inspect(
+        unit.unit,
+        library,
+        paths.local(unit.path),
+        paths,
+      );
+    }
+  }
+  return results;
+}
+
+// Keep the closure outside the coordinator so it cannot capture the session.
+Future<_Results> _worker(
+  String lib,
+  ResolutionCache? seed,
+  int index,
+  List<_Library> jobs,
+) => Isolate.run(() async {
+  final contexts = _contexts(
+    lib,
+    seed ?? ResolutionCache.forCheck('live-$index'),
+  );
+  try {
+    return await _batch(lib, contexts, jobs);
+  } finally {
+    await contexts.dispose();
+  }
+});
+
+Future<_Results> _bodies(
+  String lib,
+  AnalysisContextCollectionImpl contexts,
+  ResolutionCache? seed,
+  List<_Library> jobs,
+  int count,
+  void Function(String)? report,
+) async {
+  // Assign large libraries first, breaking ties by path. The coordinator
+  // handles one share itself. Results are applied in discovery order.
+  count = min(count, jobs.length);
+  final batches = List.generate(count, (_) => <_Library>[]);
+  final sizes = List.filled(count, 0);
+  jobs.sort(
+    (a, b) =>
+        a.size == b.size ? a.path.compareTo(b.path) : b.size.compareTo(a.size),
+  );
+  for (final job in jobs) {
+    final index = sizes.indexOf(sizes.reduce(min));
+    batches[index].add(job);
+    sizes[index] += job.size;
+  }
+  report?.call('body libraries=${jobs.length} shards=$count');
+  final results = await Future.wait([
+    for (var i = 1; i < count; i++) _worker(lib, seed, i, batches[i]),
+    _batch(lib, contexts, batches.first),
+  ]);
+  return {for (final result in results) ...result};
+}
+
 Future<Map<String, SourceFile>> resolveDirectory(
   String lib, {
   bool resolveReferences = true,
   ResolutionCache? cache,
   void Function(String)? progress,
   void Function()? onFirstBody,
+  int shards = 1,
+  void Function(String)? report,
 }) async {
   lib = p.normalize(p.absolute(lib));
-  final resources = _resources(lib);
-  final collection = AnalysisContextCollectionImpl(
-    byteStore: cache?._bytes,
-    includedPaths: [lib],
-    resourceProvider: resources,
-    sdkPath: _sdk(),
-  );
+  final collection = _contexts(lib, cache);
+  final jobs = <_Library>[];
+  final deferred = <String, (String, String)>{};
   final files = <String, SourceFile>{};
   final queue = <String>[];
-  final unitUses = <String, (String, _References, LibraryElement)>{};
+  final unitUses = <String, String>{};
   final blocked = <String, String>{};
   final canonical = Directory(lib).resolveSymbolicLinksSync();
   bool safe(String path) {
@@ -363,16 +544,9 @@ Future<Map<String, SourceFile>> resolveDirectory(
   }
 
   discover(Directory(lib));
-  final localPaths = <String, String>{};
-  String local(String path) => localPaths[path] ??= normalizeSource(
-    'lib/${p.relative(path, from: lib)}',
-  );
-  String elementPath(Element element) => local(
-    (element is LibraryElement ? element : element.library!)
-        .firstFragment
-        .source
-        .fullName,
-  );
+  final paths = _Paths(lib);
+  final local = paths.local;
+  final elementPath = paths.elementPath;
   // Body evidence can only come from an owner or the canonical board. Follow
   // analyzer's selected libraries, including external packages, private imports,
   // parts and re-exports. A facade can expose types it never exports by name.
@@ -429,9 +603,12 @@ Future<Map<String, SourceFile>> resolveDirectory(
       }
       library = elementResult.fragment.element;
       final bodies = resolveReferences && needsBody(library);
+      final defer = bodies && shards > 1;
       if (bodies) {
         onFirstBody?.call();
         onFirstBody = null;
+      }
+      if (bodies && !defer) {
         final result = await session.getResolvedLibraryByElement(library);
         if (result is! ResolvedLibraryResult) {
           throw FileSystemException('cannot resolve references: $result', path);
@@ -460,15 +637,18 @@ Future<Map<String, SourceFile>> resolveDirectory(
             ),
         ];
       }
+      if (defer) {
+        jobs.add((
+          path: path,
+          uri: library.uri.toString(),
+          size: units.fold<int>(0, (n, u) => n + u.unit.length),
+        ));
+      }
       for (final unit in units) {
         final from = local(unit.path);
         if (files.containsKey(from)) continue;
         final fragment = unit.libraryFragment;
         final edges = <BorderEdge>[];
-        final references = _References();
-        if (bodies) {
-          unit.unit.accept(references);
-        }
         Future<void> directive(
           String spelling,
           String kind,
@@ -646,11 +826,7 @@ Future<Map<String, SourceFile>> resolveDirectory(
         // Direct and conditional import evidence and library/part grouping
         // apply even when there was no reason to resolve a body.
         if (resolveReferences) {
-          unitUses[from] = (
-            local(library.firstFragment.source.fullName),
-            references,
-            library,
-          );
+          unitUses[from] = local(library.firstFragment.source.fullName);
         }
         final boardErrors = <String>[];
         for (final clazz in <InterfaceElement>[
@@ -668,57 +844,34 @@ Future<Map<String, SourceFile>> resolveDirectory(
             }
           }
         }
-        Expression? allowed;
-        ConstructorElement? board;
-        final boardLibrary = library;
-        if (resolveReferences &&
-            local(boardLibrary.firstFragment.source.fullName) == boardFile) {
-          final clazz = boardLibrary.getClass('BandBoard');
-          board = clazz?.getNamedConstructor('_');
-          if (from == boardFile) {
-            final globals = unit.unit.declarations
-                .whereType<TopLevelVariableDeclaration>()
-                .expand((d) => d.variables.variables)
-                .where((v) => v.name.lexeme == 'bandBoard')
-                .toList();
-            if (globals.length == 1 &&
-                board != null &&
-                globals.single.initializer is InstanceCreationExpression &&
-                (globals.single.initializer as InstanceCreationExpression)
-                        .constructorName
-                        .element
-                        ?.baseElement ==
-                    board.baseElement) {
-              allowed = globals.single.initializer;
-            } else {
-              boardErrors.add(
-                'canonical board must be constructed exactly once',
-              );
-            }
-          }
-        }
-        for (final (node, constructor) in references.constructors) {
-          final declaring = constructor.baseElement;
-          final clazz = declaring.enclosingElement;
-          if (clazz is! ClassElement ||
-              clazz.name != 'BandBoard' ||
-              elementPath(clazz) != boardFile) {
-            continue;
-          }
-          AstNode? ancestor = node;
-          while (ancestor != null && !identical(ancestor, allowed)) {
-            ancestor = ancestor.parent;
-          }
-          if (ancestor == null) {
-            boardErrors.add('duplicate BandBoard construction');
-          }
-        }
-        files[from] = SourceFile.resolved(
+        final file = files[from] = SourceFile.resolved(
           from,
           edges,
           boardErrors: boardErrors,
         );
+        if (defer) {
+          deferred[from] = (path, unit.path);
+        } else if (bodies) {
+          _apply(file, _inspect(unit.unit, library, from, paths));
+        }
         progress?.call(from);
+      }
+    }
+    if (jobs.isNotEmpty) {
+      final results = await _bodies(
+        lib,
+        collection,
+        cache?.seed,
+        jobs,
+        shards,
+        report,
+      );
+      for (final entry in deferred.entries) {
+        final body = results[entry.value];
+        if (body == null) {
+          throw FileSystemException('missing resolved unit', entry.key);
+        }
+        _apply(files[entry.key]!, body);
       }
     }
     for (final entry in blocked.entries) {
@@ -729,19 +882,8 @@ Future<Map<String, SourceFile>> resolveDirectory(
     }
     // Two module unions over a complete library unit; no directive/prefix attribution.
     for (final entry in unitUses.entries) {
-      final (parent, refs, library) = entry.value;
       final file = files[entry.key]!;
-      file.libraryPath = parent;
-      for (final element in refs.elements) {
-        final owner = element.library;
-        if (owner != null) {
-          final area = Area(elementPath(owner));
-          if (area.owner) {
-            file.ownerModules.add(area.folder);
-            file.typeModules.add(area.folder);
-          }
-        }
-      }
+      file.libraryPath = entry.value;
       final imports = file.edges.where((e) => e.kind == 'import').toList();
       final groups = <int?, List<BorderEdge>>{};
       for (final edge in imports) {
