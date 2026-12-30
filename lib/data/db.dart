@@ -2016,18 +2016,23 @@ class LocalDb {
       (await (executor ?? await instance).rawQuery(
         'SELECT id FROM store_identity WHERE singleton = 1')).single['id'] as String;
 
+  // A capture queued behind a wipe cannot read the pre-wipe identity.
+  // Remember which reset actually committed, including during cleanup.
+  // Once a capture has its identity the persisted value alone detects a swap.
+  static int? _lastCommittedReset;
+
   /// Reserve the identity read before the draft loads or the file is parsed.
   /// A discarded draft may never await its check. Keep a failed read as a
   /// refusal for the eventual caller instead of leaking an unhandled error.
   static Future<void> Function([DatabaseExecutor?]) captureStoreCheck() {
-    // A reset can end before this reservation runs. Remember both a reset
-    // already in flight and one that starts while the capture is queued.
-    if (ResetGate.active) {
-      return ([executor]) async => throw StateError('reset in progress');
-    }
-    final generation = ResetGate.generation;
+    final lastCommit = _lastCommittedReset;
+    final activeReset = ResetGate.active ? ResetGate.generation : null;
     final snapshot = _withCommitGate<({String? id, Object? error})>(() async {
       try {
+        if (_lastCommittedReset != lastCommit ||
+            (activeReset != null && activeReset == lastCommit)) {
+          throw StateError('data was replaced since read');
+        }
         // A background teardown can close the handle during this read.
         // Retry only acquisition, never the caller's transaction or edit.
         final id = await _guardedWrite<String>((db) => storeIdentity(executor: db));
@@ -2037,10 +2042,13 @@ class LocalDb {
       }
     });
     return ([executor]) async {
+      // Refuse this attempt immediately, even if the wipe is waiting for
+      // our caller. After rollback the same binding can verify its identity
+      // again without losing the draft or replaying already committed work.
+      if (ResetGate.active) throw StateError('reset in progress');
       final saved = await snapshot;
       if (saved.error case final error?) throw error;
-      if (saved.id != await storeIdentity(executor: executor) ||
-          ResetGate.changedSince(generation)) {
+      if (saved.id != await storeIdentity(executor: executor) || ResetGate.active) {
         throw StateError('data was replaced since read');
       }
     };
@@ -10067,6 +10075,7 @@ class LocalDb {
       await markBuildLineIn(txn);
     });
     _markStoreReplaced();
+    if (ResetGate.active) _lastCommittedReset = ResetGate.generation;
     // Opening the writer completed any pending restore. Keep that writer's
     // gate until cleanup ends so a concurrent swap cannot add another family.
     try {
