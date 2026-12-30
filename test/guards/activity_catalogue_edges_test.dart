@@ -124,4 +124,15 @@ void main() {
       ui: "export '../../state/favorite_activities.dart';\n$source",
     }), contains(owner));
   });
+
+  test('exercise values have no presentation dependency', () {
+    const values = 'lib/days/core/exercises.dart';
+    const generated = 'lib/days/core/wger_exercises.g.dart';
+    expect(_visible(_ui, {}), contains(values));
+    expect(_visible(values, {})..remove(generated), isEmpty);
+    final source = File(values).readAsStringSync();
+    expect(_visible(values, {
+      values: "import 'package:flutter/widgets.dart';\n$source",
+    }), contains('package:flutter/widgets.dart'));
+  });
 }
