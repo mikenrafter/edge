@@ -15,6 +15,7 @@ const _source =
     'https://wger.de/api/v2/exerciseinfo/?limit=200&language__code=en';
 const _licenseSource = 'https://wger.de/api/v2/license/?limit=100';
 const _output = 'lib/ui2/activity/wger_exercises.g.dart';
+const _coreOutput = 'lib/days/core/wger_exercises.g.dart';
 
 // These wger records correspond to the original Edge catalogue. They stay out
 // of the generated tail so a user's existing strength_set.exercise_key keeps
@@ -149,19 +150,7 @@ Future<void> main() async {
       throw StateError('Duplicate generated keys: $duplicateKeys');
     }
 
-    // strength_set stores the stable key, not a copied display label. If an
-    // upstream record disappears, silently dropping it here would turn old
-    // workouts into a raw `wger:<uuid>` identifier. Stop the refresh so the
-    // maintainer can preserve that record as a retired/tombstoned definition.
-    final previousIds = await _existingSourceIds();
-    final currentIds = {for (final row in rows) row.uuid};
-    final removedIds = previousIds.difference(currentIds).toList()..sort();
-    if (removedIds.isNotEmpty) {
-      throw StateError(
-        'Refusing to orphan existing strength history. Preserve these removed '
-        'wger records as retired definitions before refreshing: $removedIds',
-      );
-    }
+    checkWgerRefresh(Directory.current, {for (final row in rows) row.uuid});
 
     final sink = StringBuffer()
       ..writeln('// GENERATED FILE — DO NOT EDIT.')
@@ -217,22 +206,52 @@ Future<void> main() async {
   }
 }
 
-Future<Set<String>> _existingSourceIds() async {
-  final file = File(_output);
-  if (!await file.exists()) return {};
-  final source = await file.readAsString();
-  final ids = {
-    for (final match in RegExp(
-      r'^\s+sourceId: "([0-9a-f-]{36})",$',
-      multiLine: true,
-      caseSensitive: false,
-    ).allMatches(source))
-      match.group(1)!.toLowerCase(),
-  };
-  if (source.contains('const _wgerExerciseLibrary') && ids.isEmpty) {
-    throw StateError('Could not read source IDs from the existing snapshot.');
+/// Read both parts before replacing any rows. A stored strength_set keeps only
+/// the key, so losing a UUID would leave old workouts without a display name.
+void checkWgerRefresh(Directory root, Set<String> currentIds) {
+  final ui = File.fromUri(root.uri.resolve(_output));
+  final core = File.fromUri(root.uri.resolve(_coreOutput));
+  final previousIds = <String>{};
+  for (final file in [ui, core]) {
+    if (!file.existsSync()) continue;
+    for (final id in _existingSourceIds(file)) {
+      if (!previousIds.add(id)) {
+        throw StateError('Duplicate existing wger UUID: $id');
+      }
+    }
   }
-  return ids;
+  final removedIds = previousIds.difference(currentIds).toList()..sort();
+  if (removedIds.isNotEmpty) {
+    throw StateError(
+      'Refusing to orphan existing strength history. Preserve these removed '
+      'wger records as retired definitions before refreshing: $removedIds',
+    );
+  }
+
+  // The UI writer emits the entire list. Once any rows move, that would
+  // duplicate the moved keys and could recreate a retired UI part.
+  if (core.existsSync()) {
+    throw StateError('Refresh disabled during the wger catalogue split.');
+  }
+}
+
+Iterable<String> _existingSourceIds(File file) sync* {
+  // Match the writer's literal keys and IDs in pairs. Checking only that the
+  // set is nonempty would let a single malformed row disappear unnoticed.
+  final source = file.readAsStringSync();
+  final rows = source.split(RegExp(r'\bExerciseDef\s*\(')).skip(1);
+  final key = RegExp(r'^\s*"wger:([^"]+)",');
+  final sourceId = RegExp(r'^\s+sourceId: "([^"]+)",', multiLine: true);
+  if (rows.isEmpty || rows.length != sourceId.allMatches(source).length) {
+    throw StateError('Could not read all wger source IDs in $file.');
+  }
+  for (final row in rows) {
+    final id = sourceId.firstMatch(row)?.group(1);
+    if (id == null || !_uuid.hasMatch(id) || key.firstMatch(row)?.group(1) != id) {
+      throw StateError('Invalid wger key or source ID in $file.');
+    }
+    yield id.toLowerCase();
+  }
 }
 
 Future<List<Object?>> _fetchAll(
