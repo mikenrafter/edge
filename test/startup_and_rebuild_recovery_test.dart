@@ -24,6 +24,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/journal/core/tables.dart' show momentTable;
+import 'package:openstrap_edge/store/core/tables.dart' show erasedTable;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show dbRebuiltCard;
 
@@ -201,6 +203,65 @@ void main() {
       },
     );
 
+    test('salvage skips erasable rows if the deletion cursor fails', () async {
+      for (final broken in [false, true]) {
+        final name = 'rebuild_moments_$broken.sqlite';
+        created.add(name);
+        await LocalDb.close();
+        LocalDb.lastRebuild = null;
+        LocalDb.dbName = name;
+        final path = await _dbPath(name);
+        await databaseFactory.deleteDatabase(path);
+        final seed = await databaseFactory.openDatabase(
+          path,
+          options: OpenDatabaseOptions(
+            version: 2,
+            onCreate: (db, _) async {
+              // Break the upgrade as above to force quarantine and salvage.
+              await db.execute('CREATE TABLE metric_series (bogus INTEGER)');
+              await db.execute('CREATE TABLE cycle_log ('
+                  'date TEXT PRIMARY KEY, kind TEXT, note TEXT)');
+              await db.execute(momentTable.create);
+              // The reader rejects any declared rowid. It could hide a
+              // deletion by shadowing SQLite's pagination cursor.
+              await db.execute(broken
+                  ? 'CREATE TABLE erased(rowid, kind, id, at_ms)'
+                  : erasedTable.create);
+            },
+          ),
+        );
+        try {
+          await seed.insert('cycle_log', {'date': '2025-05-01', 'kind': 'start'});
+          for (final key in ['new', 'gone']) {
+            await seed.insert('moment', {
+              'id': 'tap:$key',
+              'at_ms': 2000,
+              'day_id': '1970-01-01',
+              'source': 'tap',
+              'source_key': key,
+              'updated_ms': 2000,
+            });
+          }
+          await seed.insert('erased', {
+            'kind': 'moment',
+            'id': 'tap:gone',
+            'at_ms': 2000,
+          });
+        } finally {
+          await seed.close();
+        }
+        final db = await LocalDb.instance;
+        expect(LocalDb.lastRebuild, isNotNull);
+        expect((await db.query('cycle_log')).single['kind'], 'start');
+        expect(
+          (await db.query('moment')).map((row) => row['id']),
+          broken ? isEmpty : equals(['tap:new']),
+          reason: 'broken marker cursor = $broken',
+        );
+        await LocalDb.close();
+      }
+    });
+
     test('a normal open records no rebuild', () async {
       const name = 'rebuild_not_needed_test.db';
       created.add(name);
@@ -237,9 +298,8 @@ void main() {
 
   // ── F-2, end to end ────────────────────────────────────────────────────────
   //
-  // The group above proves ONE brick (a ladder throw) recovers TWO tables. The
-  // quarantine path is the app's only safety net against a permanent brick and
-  // the rest of what it promises was tested only implicitly:
+  // The ladder failures above cover a few tables and the deletion cursor.
+  // Exercise the wider quarantine contract here.
   //
   //   * a file that is not a database at all — garbage bytes, and a truncated
   //     one — where the salvage gets nothing and must still leave a WORKING app
