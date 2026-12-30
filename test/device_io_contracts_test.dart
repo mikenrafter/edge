@@ -388,11 +388,15 @@ void main() {
       ],
     );
     await commit('ring');
-    await commit('custom', tolerance: 599);
+    // The in-batch split compares seconds, then extension compares the
+    // next start with the previous exclusive end, one second later.
+    await commit('touching', tolerance: 599);
+    await commit('custom', tolerance: 598);
     final intervals = await LocalDb.coverageIntervals(InputSignal.hrSparse, start, start + 1300);
     final ring = intervals.where((r) => r.deviceId == 'ring').toList()
       ..sort((a, b) => a.start.compareTo(b.start));
     expect(ring.map((r) => (r.start - start, r.end - start)), [(0, 601), (1202, 1203)]);
+    expect(intervals.where((r) => r.deviceId == 'touching'), hasLength(2));
     expect(intervals.where((r) => r.deviceId == 'custom'), hasLength(3));
     expect(await LocalDb.coverageIntervals(InputSignal.hr1Hz, start, start + 1300), isEmpty);
   });
