@@ -202,22 +202,121 @@ void main() {
     });
   }
 
-  test('a capture during reset stays refused even if no wipe committed', () async {
-    final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+  test('rough night can retry the same capture after reset ends without a wipe', () async {
     ResetGate.enter();
     try {
       final edit = days.capture();
-      final opening = repo.journalDays.openEditor();
-      ResetGate.leave();
+      final opening = days.openEditor();
       await expectLater(opening, throwsStateError);
-      var called = false;
-      final result = await edit(_date, (d) { called = true; return d; });
-      expect(result, isA<StepFailed>());
-      expect(called, isFalse);
+      var calls = 0;
+      JournalDay apply(JournalDay day) {
+        calls++;
+        return JournalDay(_date, ['stress'], day.note);
+      }
+      expect(await edit(_date, apply), isA<StepFailed>());
+      expect(calls, 0);
+      ResetGate.leave();
+      expect(await edit(_date, apply), isA<Done>());
+      expect(calls, 1);
     } finally {
       ResetGate.resetForTest();
     }
   });
+
+  for (final abort in [true, false]) {
+    test('retained editor and rough night follow the committed store (abort=$abort)', () async {
+      final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+      await LocalDb.putJournal(_date, '["prior"]', 'before');
+      await LocalDb.putJournalMetrics(_date, {'water_ml': const JournalMetricValue(500)});
+      final binding = await days.openEditor();
+      final loaded = await repo.getJournalDay(_date);
+      final metrics = await repo.getJournalMetrics(_date);
+      final draft = JournalDraft(loaded, JournalDay(_date, loaded.tags, 'typed note'), binding.edit);
+      final rough = days.capture();
+      final before = await LocalDb.storeIdentity();
+      var callbacks = 0;
+      Future<void> save() => repo.saveJournal(binding, () async {
+        callbacks++;
+        await repo.editJournalMetrics(_date, (values) {
+          values['water_ml'] = JournalMetricValue(metrics['water_ml']!.value + 250);
+        });
+        final result = await draft.submit();
+        if (result is StepFailed) throw result.error;
+      });
+      JournalDay add(JournalDay d) => JournalDay(_date, [
+        ...d.tags, if (!d.tags.contains('stress')) 'stress',
+      ], d.note);
+
+      // Force a real rollback after the editor has loaded. Also start a
+      // second card while the wipe is already queued behind a busy writer.
+      if (abort) {
+        await db.execute("CREATE TRIGGER abort_wipe BEFORE DELETE ON journal "
+            "BEGIN SELECT RAISE(ABORT, 'transient wipe failure'); END");
+      }
+      final entered = Completer<void>(), release = Completer<void>();
+      final writer = StoreGate().write((tx) async {
+        entered.complete();
+        await release.future;
+      }, generation: LocalDb.storeGeneration);
+      await entered.future;
+      ResetGate.enter();
+      late JournalEdit pending, duringCleanup;
+      try {
+        final wipe = withStorageOperation(() => LocalDb.wipeAll());
+        await Future<void>.delayed(Duration.zero);
+        pending = days.capture();
+        release.complete();
+        await writer;
+        if (abort) {
+          await expectLater(wipe, throwsA(isA<DatabaseException>()));
+        } else {
+          await wipe;
+        }
+        duringCleanup = days.capture();
+        await expectLater(save(), throwsStateError);
+        expect(await rough(_date, add), isA<StepFailed>());
+        expect(callbacks, 0);
+      } finally {
+        ResetGate.leave();
+        if (abort) await db.execute('DROP TRIGGER abort_wipe');
+      }
+
+      expect(await LocalDb.storeIdentity() == before, abort);
+      if (!abort) {
+        await expectLater(save(), throwsStateError);
+        expect(await binding.edit(_date, add), isA<StepFailed>());
+        expect(await rough(_date, add), isA<StepFailed>());
+        expect(await pending(_date, add), isA<StepFailed>());
+        expect(await duringCleanup(_date, add), isA<StepFailed>());
+        expect(callbacks, 0);
+        expect(await LocalDb.journalRows(), isEmpty);
+        expect(await repo.getJournalMetrics(_date), isEmpty);
+        return;
+      }
+      expect((await repo.getJournalDay(_date)).note, 'before');
+      expect((await repo.getJournalMetrics(_date))['water_ml']?.value, 500);
+      final errors = <Object>[];
+      final results = <Step>[];
+      for (var i = 0; i < 3; i++) {
+        try {
+          await save();
+        } catch (error) {
+          errors.add(error);
+        }
+        results.add(await rough(_date, add));
+      }
+      expect([errors.length, callbacks, results.whereType<StepFailed>().length], [0, 3, 0]);
+      expect(results, [isA<Done>(), isA<AlreadyDone>(), isA<AlreadyDone>()]);
+      expect(await pending(_date, add), isA<AlreadyDone>());
+      await LocalDb.close();
+      db = await LocalDb.instance;
+      expect(await duringCleanup(_date, add), isA<AlreadyDone>());
+      expect((await repo.getJournalMetrics(_date))['water_ml']?.value, 750);
+      final day = await repo.getJournalDay(_date);
+      expect(day.note, 'typed note');
+      expect(day.tags, ['prior', 'stress']);
+    });
+  }
 
   test('a loaded journal capture survives reopening the same store', () async {
     final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
