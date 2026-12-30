@@ -17,8 +17,10 @@ final class JournalConflict implements Exception {
 
 /// One day's text. Numeric fields have their own dates and write queue.
 final class JournalDay {
+  // Two legacy taps in one minute have the same tag. Their order and count
+  // must survive reads, note edits and explicit whole-day replacements.
   JournalDay(this.dayId, Iterable<String> tags, this.note)
-      : tags = List.unmodifiable(tags.toSet());
+      : tags = List.unmodifiable(tags);
 
   final String dayId;
   final List<String> tags;
@@ -41,7 +43,8 @@ final class JournalDay {
     final added = draft.tags.toSet().difference(loaded.tags.toSet());
     return JournalDay(dayId, [
       ...tags.where((tag) => !removed.contains(tag)),
-      ...added,
+      for (final tag in added)
+        if (!tags.contains(tag)) tag,
     ], _mergeNote(loaded.note, draft.note));
   }
 

@@ -136,12 +136,13 @@ void main() {
     final input = ['old', 'remove', 'old'];
     final loaded = JournalDay(_date, input, 'text');
     input.clear();
-    expect(loaded.tags, ['old', 'remove']);
+    expect(loaded.tags, ['old', 'remove', 'old']);
     expect(() => loaded.tags.add('late'), throwsUnsupportedError);
-    final stored = JournalDay(_date, ['remove', 'new'], 'text A');
-    final draft = JournalDay(_date, ['old', 'added'], 'text B');
+    final stored = JournalDay(_date, [tag, 'remove', 'new', tag], 'text A');
+    final draft = JournalDay(_date, ['old', 'new', 'added', 'added'], 'text B');
     final merged = stored.applyDraft(loaded, draft);
-    expect(merged.tags, ['new', 'added']);
+    expect(merged.tags, [tag, 'new', tag, 'added']);
+    expect(merged.applyDraft(loaded, draft).tags, merged.tags);
     expect(merged.note, 'text A B');
     expect(merged.applyDraft(loaded, draft).note, 'text A B');
     // The common prefix cannot count towards an already committed suffix.
