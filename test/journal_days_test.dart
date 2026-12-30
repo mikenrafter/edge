@@ -108,6 +108,30 @@ void main() {
     expect(calls, 1);
   });
 
+  const date = '2026-12-29';
+  const tag = 'moment 12:30';
+  test('D9a preserves existing same-minute moment tags on a note edit', () async {
+    // The legacy live caller can produce this with two taps >2 seconds apart.
+    await LocalDb.putJournal(date, jsonEncode([tag, tag]), 'original');
+    final result = await JournalDayStore().edit(date,
+      (stored) => JournalDay(date, stored.tags, 'changed note'));
+    expect(result, isA<Done>());
+    final rows = await LocalDb.journalRows();
+    expect(jsonDecode(rows.single['tags_json'] as String), [tag, tag],
+      reason: 'D9a must leave existing historical tags untouched');
+  });
+  test('D9a compatibility replacement keeps a second same-minute live tap', () async {
+    final repo = createLocalRepository(getProfileMap: () => {}, journalDays: JournalDayStore());
+    // This is _markMomentFromGesture's existing read / append / post path.
+    await repo.postJournal(date, [tag], 'original');
+    final rows = await repo.getJournal(range: 'all');
+    final tags = (rows.single['tags'] as List).cast<String>().toList()..add(tag);
+    await repo.postJournal(date, tags, rows.single['note'] as String);
+    final actual = await LocalDb.journalRows();
+    expect(jsonDecode(actual.single['tags_json'] as String), [tag, tag],
+      reason: 'The live moment behavior is deferred to D9b/c');
+  });
+
   test('draft_merges_deltas_or_refuses_conflicting_notes', () async {
     final input = ['old', 'remove', 'old'];
     final loaded = JournalDay(_date, input, 'text');
