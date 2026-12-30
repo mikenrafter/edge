@@ -91,6 +91,7 @@ part 'db_day_reads.dart';
 part 'db_day_results.dart';
 part 'db_input_revisions.dart';
 part 'db_session_ceiling_revisions.dart';
+part 'db_user_activity.dart';
 part 'db_schema_decoded.dart';
 part 'db_schema_raw.dart';
 part 'db_schema_devices.dart';
@@ -2336,16 +2337,7 @@ class LocalDb {
     String? note,
   }) async {
     final db = await instance;
-    if (symptoms.isEmpty && (note == null || note.isEmpty)) {
-      await db.delete('cycle_symptom', where: 'date = ?', whereArgs: [date]);
-      return;
-    }
-    await db.insert('cycle_symptom', {
-      'date': date,
-      'symptoms_json': jsonEncode(symptoms),
-      'note': note,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _ldbPutCycleSymptoms(db, date, symptoms, note: note);
   }
 
   /// Flip one symptom on [date] against what is STORED, inside one
@@ -2360,44 +2352,14 @@ class LocalDb {
   ) async {
     final db = await instance;
     return db.scopedTransaction((txn) async {
-      final rows = await txn.query(
-        'cycle_symptom',
-        columns: ['symptoms_json', 'note'],
-        where: 'date = ?',
-        whereArgs: [date],
-        limit: 1,
-      );
-      final row = rows.isEmpty ? null : rows.first;
-      final now = <String>[];
-      final raw = row?['symptoms_json'];
-      if (raw is String) {
-        try {
-          final decoded = jsonDecode(raw);
-          if (decoded is List) now.addAll(decoded.whereType<String>());
-        } catch (_) {
-          // A corrupt list is treated as empty rather than blocking the tap.
-        }
-      }
-      final note = row?['note'] as String?;
-      now.contains(symptom) ? now.remove(symptom) : now.add(symptom);
-      if (now.isEmpty && (note == null || note.isEmpty)) {
-        await txn.delete('cycle_symptom', where: 'date = ?', whereArgs: [date]);
-      } else {
-        await txn.insert('cycle_symptom', {
-          'date': date,
-          'symptoms_json': jsonEncode(now),
-          'note': note,
-          'updated_at': DateTime.now().millisecondsSinceEpoch,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-      return now;
+      return _ldbToggleCycleSymptom(txn, date, symptom);
     });
   }
 
   /// All symptom rows (newest first): {date, symptoms_json, note}.
   static Future<List<Map<String, dynamic>>> cycleSymptoms() async {
     final db = await instance;
-    return db.query('cycle_symptom', orderBy: 'date DESC');
+    return _ldbCycleSymptoms(db);
   }
 
   // ── RESUMABLE-SYNC CURSOR (durable KV) ──────────────────────────────────────
@@ -12707,12 +12669,7 @@ class LocalDb {
     String note,
   ) async {
     final db = await instance;
-    await db.insert('journal', {
-      'date': date,
-      'tags_json': tagsJson,
-      'note': note,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _ldbPutJournal(db, date, tagsJson, note);
   }
 
   /// Recent journal rows, newest first. [sinceDaysEpoch] (a YYYY-MM-DD label) is
@@ -12721,15 +12678,7 @@ class LocalDb {
     String? sinceDaysEpoch,
   }) async {
     final db = await instance;
-    if (sinceDaysEpoch != null) {
-      return db.query(
-        'journal',
-        where: 'date >= ?',
-        whereArgs: [sinceDaysEpoch],
-        orderBy: 'date DESC',
-      );
-    }
-    return db.query('journal', orderBy: 'date DESC');
+    return _ldbJournalRows(db, sinceDaysEpoch: sinceDaysEpoch);
   }
 
   /// Replace one day's numeric journal fields.
@@ -12748,16 +12697,7 @@ class LocalDb {
     final db = await instance;
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.scopedTransaction((txn) async {
-      await txn.delete('journal_metric', where: 'date = ?', whereArgs: [date]);
-      for (final e in fields.entries) {
-        await txn.insert('journal_metric', {
-          'date': date,
-          'field': e.key,
-          'value': e.value.value,
-          'at_min': e.value.atMinuteOfDay,
-          'updated_at': now,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
+      await _ldbPutJournalMetrics(txn, now, date, fields);
     });
   }
 
@@ -12766,18 +12706,7 @@ class LocalDb {
     String date,
   ) async {
     final db = await instance;
-    final rows = await db.query(
-      'journal_metric',
-      where: 'date = ?',
-      whereArgs: [date],
-    );
-    return {
-      for (final r in rows)
-        r['field'] as String: JournalMetricValue(
-          (r['value'] as num).toDouble(),
-          atMinuteOfDay: (r['at_min'] as num?)?.toInt(),
-        ),
-    };
+    return _ldbJournalMetricsForDay(db, date);
   }
 
   /// Numeric journal fields per day, oldest first, for the correlation pass.
@@ -12785,59 +12714,20 @@ class LocalDb {
   static Future<Map<String, Map<String, JournalMetricValue>>>
   journalMetricsByDay({String? sinceDaysEpoch}) async {
     final db = await instance;
-    final rows = sinceDaysEpoch == null
-        ? await db.query('journal_metric', orderBy: 'date ASC')
-        : await db.query(
-            'journal_metric',
-            where: 'date >= ?',
-            whereArgs: [sinceDaysEpoch],
-            orderBy: 'date ASC',
-          );
-    final out = <String, Map<String, JournalMetricValue>>{};
-    for (final r in rows) {
-      (out[r['date'] as String] ??= {})[r['field']
-          as String] = JournalMetricValue(
-        (r['value'] as num).toDouble(),
-        atMinuteOfDay: (r['at_min'] as num?)?.toInt(),
-      );
-    }
-    return out;
+    return _ldbJournalMetricsByDay(db, sinceDaysEpoch: sinceDaysEpoch);
   }
 
   /// Every field name that has ever been recorded, so a user-defined field
   /// keeps appearing in the editor after the day it was invented on.
   static Future<List<String>> journalMetricFields() async {
     final db = await instance;
-    final rows = await db.rawQuery(
-      'SELECT DISTINCT field FROM journal_metric ORDER BY field ASC',
-    );
-    return [for (final r in rows) r['field'] as String];
+    return _ldbJournalMetricFields(db);
   }
 
   /// Custom field definitions, ordered by label.
   static Future<List<JournalFieldSpec>> journalFieldDefs() async {
     final db = await instance;
-    final rows = await db.query('journal_field_def', orderBy: 'label ASC');
-    return [
-      for (final r in rows)
-        JournalFieldSpec(
-          key: r['key'] as String,
-          label: r['label'] as String,
-          kind: JournalFieldKind.values.firstWhere(
-            (k) => k.name == r['kind'],
-            // A row written by a newer build with a kind this one has never
-            // heard of still renders as a dose rather than crashing the whole
-            // journal screen.
-            orElse: () => JournalFieldKind.dose,
-          ),
-          unit: r['unit'] as String,
-          max: (r['max_value'] as num).toDouble(),
-          step: (r['step'] as num).toDouble(),
-          hasTime: ((r['has_time'] as num?)?.toInt() ?? 0) == 1,
-          weekdays: (r['weekdays'] as num?)?.toInt() ?? 0,
-          custom: true,
-        ),
-    ];
+    return _ldbJournalFieldDefs(db);
   }
 
   /// Create-only. A conflicting key THROWS instead of replacing: REPLACE
@@ -12847,26 +12737,7 @@ class LocalDb {
   /// throw is the race/programmatic-caller backstop.
   static Future<void> putJournalFieldDef(JournalFieldSpec spec) async {
     final db = await instance;
-    final exists = await db.query(
-      'journal_field_def',
-      where: 'key = ?',
-      whereArgs: [spec.key],
-      limit: 1,
-    );
-    if (exists.isNotEmpty) {
-      throw StateError('journal field already exists: ${spec.key}');
-    }
-    await db.insert('journal_field_def', {
-      'key': spec.key,
-      'label': spec.label,
-      'kind': spec.kind.name,
-      'unit': spec.unit,
-      'max_value': spec.max,
-      'step': spec.step,
-      'has_time': spec.hasTime ? 1 : 0,
-      'weekdays': spec.weekdays,
-      'created_at': DateTime.now().millisecondsSinceEpoch,
-    });
+    await _ldbPutJournalFieldDef(db, spec);
   }
 
   /// Update an existing definition's editable metadata by key, keeping its
@@ -12875,40 +12746,19 @@ class LocalDb {
   /// renaming a key would orphan the field's readings (see the table note).
   static Future<void> updateJournalFieldDef(JournalFieldSpec spec) async {
     final db = await instance;
-    await db.update(
-      'journal_field_def',
-      {
-        'label': spec.label,
-        'kind': spec.kind.name,
-        'unit': spec.unit,
-        'max_value': spec.max,
-        'step': spec.step,
-        'has_time': spec.hasTime ? 1 : 0,
-        'weekdays': spec.weekdays,
-      },
-      where: 'key = ?',
-      whereArgs: [spec.key],
-    );
+    await _ldbUpdateJournalFieldDef(db, spec);
   }
 
   static Future<Map<String, int>> applyPendingActivityReviews() async {
     final db = await instance;
     return db.scopedTransaction((tx) async {
       final hook = MainTransactionHooks.require(MainTransactionHooks.activityReviewed, 'activityReviewed');
-      final pending = await tx.query(
-        'activity_review_days', orderBy: 'day_id', limit: 25,
-      );
+      final pending = await _ldbPendingActivityReviews(tx);
       final revisions = <String, int>{};
       for (final job in pending) {
         final day = job['day_id'] as String;
         revisions[day] = job['revision'] as int;
-        final rows = await tx.query(
-          'day_result',
-          where: 'day_id = ? AND algo_version <= ?',
-          whereArgs: [day, kAlgoVersion],
-          orderBy: 'algo_version DESC',
-          limit: 1,
-        );
+        final rows = await _ldbActivityReviewResult(tx, day);
         final edits = await ActivityStore.napEdits(tx, day);
         if (rows.isEmpty && edits.every((e) => e.kind == NapEditKind.rejected)) {
           continue;
@@ -12998,9 +12848,7 @@ class LocalDb {
   static Future<void> finishActivityReviews(Map<String, int> revisions) async {
     final db = await instance;
     await db.scopedTransaction((tx) async {
-      for (final e in revisions.entries) {
-        await tx.delete('activity_review_days', where: 'day_id = ? AND revision = ?', whereArgs: [e.key, e.value]);
-      }
+      await _ldbFinishActivityReviews(tx, revisions);
     });
   }
 
@@ -13015,95 +12863,20 @@ class LocalDb {
   }) async {
     final db = await instance;
     await db.scopedTransaction((tx) async {
-      // A logged nap is credited whole on top of the main night's TST (nap_min,
-      // total asleep, sleep-need credit), so one typed over the end of the
-      // night — the doze after the alarm — counts those minutes twice.
-      if (source == 'manual' &&
-          await ActivityStore.overlapsMainSleep(tx, startTs, endTs)) {
-        throw const ActivityReviewException(
-          'That overlaps your main sleep, which already counts that time.',
-        );
-      }
-      String? snapshot;
-      if (source == 'rejected') {
-        // A pre-upgrade nap may still live only in its retained day result.
-        // Capture it before replacing that result with the user's rejection.
-        final days = await tx.query('day_result',
-          where: 'day_id = ? AND algo_version <= ?',
-          whereArgs: [dayId, kAlgoVersion], orderBy: 'algo_version DESC', limit: 1);
-        if (days.isNotEmpty) {
-          // a corrupt stored row must not block rejecting the nap
-          Map<String, dynamic>? old;
-          try {
-            old = Map<String, dynamic>.from(jsonDecode(days.single['payload_json'] as String) as Map);
-          } catch (_) {}
-          if (old != null) await ActivityStore.preserveLegacyNaps(tx, dayId, old);
-        }
-        final existing = await tx.query('sleep_nap',
-          where: 'day_id = ? AND start_ts = ?', whereArgs: [dayId, startTs]);
-        if (existing.isNotEmpty) snapshot = existing.single['payload_json'] as String?;
-      }
-      await tx.insert('sleep_nap', {
-        'day_id': dayId, 'start_ts': startTs, 'end_ts': endTs,
-        'source': source, 'created_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        'payload_json': snapshot,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      // Derivation drops any detection under an edit, so a pending one here
-      // would never be reconciled again and could only fail to confirm.
-      await ActivityStore.supersede(tx, ActivityKind.nap, startTs, endTs);
-      await ActivityStore.markDayChanged(tx, dayId);
+      await _ldbPutNapEdit(
+        tx,
+        dayId: dayId,
+        startTs: startTs,
+        endTs: endTs,
+        source: source,
+      );
     });
   }
 
   static Future<void> deleteNapEdit(String dayId, int startTs) async {
     final db = await instance;
     await db.scopedTransaction((tx) async {
-      final rows = await tx.query('sleep_nap',
-        where: 'day_id = ? AND start_ts = ?', whereArgs: [dayId, startTs]);
-      await ActivityStore.markDayChanged(tx, dayId);
-      String? restoreSource, restorePayload;
-      if (rows.isNotEmpty && rows.single['source'] == 'rejected') {
-        final payload = rows.single['payload_json'];
-        if (payload is String) {
-          final source = (jsonDecode(payload) as Map)['source'];
-          if (source == 'confirmed' || source == 'legacy') restoreSource = source as String;
-        } else {
-          // A rejection from before activity review has no snapshot, and a
-          // detection that old is never offered for review again. Put the
-          // window back as a legacy nap so it is not lost for good; with no
-          // measured split, asleep and in-bed are the whole window.
-          final cutoff = (await tx.query('activity_review_meta')).single['activated_at'] as int;
-          if (startTs < cutoff) {
-            final min = (((rows.single['end_ts'] as int) - startTs) / 60).round();
-            restoreSource = 'legacy';
-            restorePayload = jsonEncode({
-              'duration_min': min, 'in_bed_min': min,
-              'confidence': null, 'source': 'legacy',
-            });
-          }
-        }
-      }
-      if (restoreSource != null) {
-        // Removing a rejection means "Put it back". Keep its original asleep
-        // minutes and confidence even after raw recordings have expired.
-        // This is now an explicit decision, even for a legacy snapshot: a
-        // later main-window correction must not suppress it as old detection.
-        restoreSource = 'confirmed';
-        final restored = Map<String, dynamic>.from(jsonDecode(
-          restorePayload ?? rows.single['payload_json'] as String) as Map);
-        restored['source'] = restoreSource;
-        // Putting it back is the user's own decision now: an auto-logged nap
-        // inside a night is absorbed, a nap they restored is not.
-        restored.remove('auto_logged');
-        restorePayload = jsonEncode(restored);
-        await tx.update('sleep_nap', {
-          'source': restoreSource,
-          'created_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          'payload_json': restorePayload,
-        }, where: 'day_id = ? AND start_ts = ?', whereArgs: [dayId, startTs]);
-      } else {
-        await tx.delete('sleep_nap', where: 'day_id = ? AND start_ts = ?', whereArgs: [dayId, startTs]);
-      }
+      await _ldbDeleteNapEdit(tx, dayId, startTs);
     });
   }
 
@@ -13118,27 +12891,19 @@ class LocalDb {
   static Future<int> deleteLegacyNapsOverlapping(
       String dayId, int startSec, int endSec) async {
     final db = await instance;
-    return db.delete('sleep_nap',
-        where: "day_id = ? AND source = 'legacy' AND start_ts < ? AND end_ts > ?",
-        whereArgs: [dayId, endSec, startSec]);
+    return _ldbDeleteLegacyNapsOverlapping(db, dayId, startSec, endSec);
   }
 
   static Future<List<Map<String, dynamic>>> napEdits(String dayId) async {
     final db = await instance;
-    return db.query(
-      'sleep_nap',
-      where: 'day_id = ?',
-      whereArgs: [dayId],
-      orderBy: 'start_ts ASC',
-    );
+    return _ldbNapEdits(db, dayId);
   }
 
   /// Every day carrying a nap edit. Force-derived alongside the sleep-override
   /// days for the same reason: an edit to a finalized day has to take effect.
   static Future<Set<String>> napEditDays() async {
     final db = await instance;
-    final rows = await db.query('sleep_nap', columns: ['day_id']);
-    return {for (final r in rows) r['day_id'] as String};
+    return _ldbNapEditDays(db);
   }
 
   // ── breathing sessions ────────────────────────────────────────────────────
@@ -13152,14 +12917,15 @@ class LocalDb {
     double? confidence,
   }) async {
     final db = await instance;
-    await db.insert('breathing_session', {
-      'started_at': startedAt,
-      'ended_at': endedAt,
-      'pattern': pattern,
-      'seconds': seconds,
-      'coherence': coherence,
-      'confidence': confidence,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _ldbPutBreathingSession(
+      db,
+      startedAt: startedAt,
+      endedAt: endedAt,
+      pattern: pattern,
+      seconds: seconds,
+      coherence: coherence,
+      confidence: confidence,
+    );
   }
 
   /// MIND-06 — attach the quiet-window RMSSDs to an already-banked session.
@@ -13180,11 +12946,11 @@ class LocalDb {
     double? postRmssd,
   }) async {
     final db = await instance;
-    await db.update(
-      'breathing_session',
-      {'pre_rmssd': preRmssd, 'post_rmssd': postRmssd},
-      where: 'started_at = ?',
-      whereArgs: [startedAt],
+    await _ldbUpdateBreathingWindows(
+      db,
+      startedAt: startedAt,
+      preRmssd: preRmssd,
+      postRmssd: postRmssd,
     );
   }
 
@@ -13193,11 +12959,7 @@ class LocalDb {
     int limit = 30,
   }) async {
     final db = await instance;
-    return db.query(
-      'breathing_session',
-      orderBy: 'started_at DESC',
-      limit: limit,
-    );
+    return _ldbBreathingSessions(db, limit: limit);
   }
 
   // ── lab results ───────────────────────────────────────────────────────────
@@ -13212,48 +12974,36 @@ class LocalDb {
     String note = '',
   }) async {
     final db = await instance;
-    await db.insert('lab_result', {
-      'marker': marker,
-      'taken_on': takenOn,
-      'value': value,
-      'unit': unit,
-      'note': note,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _ldbPutLabResult(
+      db,
+      marker: marker,
+      takenOn: takenOn,
+      value: value,
+      unit: unit,
+      note: note,
+    );
   }
 
   static Future<void> deleteLabResult(String marker, String takenOn) async {
     final db = await instance;
-    await db.delete(
-      'lab_result',
-      where: 'marker = ? AND taken_on = ?',
-      whereArgs: [marker, takenOn],
-    );
+    await _ldbDeleteLabResult(db, marker, takenOn);
   }
 
   /// Every result, newest draw first. [marker] narrows to one series.
   static Future<List<Map<String, dynamic>>> labResults({String? marker}) async {
     final db = await instance;
-    return db.query(
-      'lab_result',
-      where: marker == null ? null : 'marker = ?',
-      whereArgs: marker == null ? null : [marker],
-      orderBy: 'taken_on DESC',
-    );
+    return _ldbLabResults(db, marker: marker);
   }
 
   /// Custom marker definitions, by label.
   static Future<List<Map<String, dynamic>>> labMarkerDefs() async {
     final db = await instance;
-    return db.query('lab_marker_def', orderBy: 'label ASC');
+    return _ldbLabMarkerDefs(db);
   }
 
   static Future<void> putLabMarkerDef(Map<String, dynamic> row) async {
     final db = await instance;
-    await db.insert('lab_marker_def', {
-      ...row,
-      'created_at': DateTime.now().millisecondsSinceEpoch,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _ldbPutLabMarkerDef(db, row);
   }
 
   /// Forget a custom field's DEFINITION. Its recorded values are deliberately
@@ -13261,7 +13011,7 @@ class LocalDb {
   /// delete history.
   static Future<void> deleteJournalFieldDef(String key) async {
     final db = await instance;
-    await db.delete('journal_field_def', where: 'key = ?', whereArgs: [key]);
+    await _ldbDeleteJournalFieldDef(db, key);
   }
 
   /// Forget a custom marker's DEFINITION. Its results are left alone — those
@@ -13269,7 +13019,7 @@ class LocalDb {
   /// readable without it.
   static Future<void> deleteLabMarkerDef(String key) async {
     final db = await instance;
-    await db.delete('lab_marker_def', where: 'key = ?', whereArgs: [key]);
+    await _ldbDeleteLabMarkerDef(db, key);
   }
 
   // ── cycle log I/O ─────────────────────────────────────────────────────────────
@@ -13280,16 +13030,12 @@ class LocalDb {
     String? note,
   }) async {
     final db = await instance;
-    await db.insert('cycle_log', {
-      'date': date,
-      'kind': kind,
-      'note': note,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _ldbPutCycleLog(db, date, kind, note: note);
   }
 
   static Future<void> deleteCycleLog(String date) async {
     final db = await instance;
-    await db.delete('cycle_log', where: 'date = ?', whereArgs: [date]);
+    await _ldbDeleteCycleLog(db, date);
   }
 
   /// Add a cycle marker for [date] unless that date already has one. Inside
@@ -13299,53 +13045,14 @@ class LocalDb {
   /// the report never calls a different entry "already here".
   static Future<ImportRowFate> addCycleLogIfAbsent(DatabaseExecutor tx,
       String date, String kind, {String? note}) async {
-    final here = await tx.rawQuery(
-        'SELECT kind, note FROM cycle_log WHERE date = ? LIMIT 1', [date]);
-    if (here.isNotEmpty) {
-      final h = here.single;
-      return h['kind'] == kind && _sameNote(h['note'], note)
-          ? ImportRowFate.alreadyHere
-          : ImportRowFate.differs;
-    }
-    await tx.insert('cycle_log', {'date': date, 'kind': kind, 'note': note});
-    return ImportRowFate.added;
+    return _ldbAddCycleLogIfAbsent(tx, date, kind, note: note);
   }
-
-  /// Notes as a sheet carries them: absent and empty are the same, and the
-  /// surrounding whitespace a spreadsheet trims is not a difference.
-  static bool _sameNote(Object? a, Object? b) =>
-      ('${a ?? ''}').trim() == ('${b ?? ''}').trim();
 
   /// Add [date]'s symptoms unless that date already has an entry. Same
   /// contract as [addCycleLogIfAbsent]; the symptoms compare as a set.
   static Future<ImportRowFate> addCycleSymptomIfAbsent(DatabaseExecutor tx,
       String date, List<String> symptoms, {String? note}) async {
-    final here = await tx.rawQuery(
-        'SELECT symptoms_json, note FROM cycle_symptom WHERE date = ? LIMIT 1',
-        [date]);
-    if (here.isNotEmpty) {
-      final h = here.single;
-      Set<String>? stored;
-      try {
-        stored = {
-          for (final x in jsonDecode('${h['symptoms_json']}') as List) '$x',
-        };
-      } catch (_) {
-        stored = null; // unreadable here: not provably the same
-      }
-      final same = stored != null &&
-          stored.length == symptoms.toSet().length &&
-          stored.containsAll(symptoms) &&
-          _sameNote(h['note'], note);
-      return same ? ImportRowFate.alreadyHere : ImportRowFate.differs;
-    }
-    await tx.insert('cycle_symptom', {
-      'date': date,
-      'symptoms_json': jsonEncode(symptoms),
-      'note': note,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    });
-    return ImportRowFate.added;
+    return _ldbAddCycleSymptomIfAbsent(tx, date, symptoms, note: note);
   }
 
   /// Add a breathing session unless one already starts at the same moment.
@@ -13353,23 +13060,13 @@ class LocalDb {
   /// every column [row] carries.
   static Future<ImportRowFate> addBreathingSessionIfAbsent(
       DatabaseExecutor tx, Map<String, Object?> row) async {
-    final here = await tx.rawQuery(
-        'SELECT * FROM breathing_session WHERE started_at = ? LIMIT 1',
-        [row['started_at']]);
-    if (here.isNotEmpty) {
-      final h = here.single;
-      return row.entries.every((e) => _ldbSameStoredValue(e.value, h[e.key]))
-          ? ImportRowFate.alreadyHere
-          : ImportRowFate.differs;
-    }
-    await tx.insert('breathing_session', row);
-    return ImportRowFate.added;
+    return _ldbAddBreathingSessionIfAbsent(tx, row);
   }
 
   /// All cycle markers, oldest first.
   static Future<List<Map<String, dynamic>>> cycleLogs() async {
     final db = await instance;
-    return db.query('cycle_log', orderBy: 'date ASC');
+    return _ldbCycleLogs(db);
   }
 
   // ── sessions (workouts) I/O ────────────────────────────────────────────────
