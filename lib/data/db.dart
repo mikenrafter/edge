@@ -96,6 +96,8 @@ part 'db_schema_raw.dart';
 part 'db_schema_devices.dart';
 part 'db_device_reads.dart';
 part 'db_device_writes.dart';
+part 'db_vendor_reads.dart';
+part 'db_vendor_writes.dart';
 part 'db_coach_views.dart';
 part 'db_schema_features.dart';
 
@@ -3635,105 +3637,28 @@ class LocalDb {
       }
     }
     await db.scopedTransaction((txn) async {
-      // `+start_ts` keeps these on idx_vendor_sleep_epoch_end (bounded by
-      // the span) instead of the PK, whose start_ts range is open below.
-      final deletes = txn.batch();
-      for (final (lo, hi) in spans) {
-        // A re-reported whole night that starts later would otherwise keep
-        // the old report's leading epochs, chained in by onset.
-        if (wholeNights) {
-          deletes.rawDelete(
-              'DELETE FROM vendor_sleep_epoch WHERE device_id = ? AND '
-              'night_onset_ts IN (SELECT night_onset_ts FROM '
-              'vendor_sleep_epoch WHERE device_id = ? AND +start_ts < ? '
-              'AND end_ts > ?)',
-              [deviceId, deviceId, hi, lo]);
-        }
-        deletes.delete('vendor_sleep_epoch',
-            where: 'device_id = ? AND +start_ts < ? AND end_ts > ?',
-            whereArgs: [deviceId, hi, lo]);
-      }
-      await deletes.commit(noResult: true);
-      int? onset;
-      var prevEnd = 0;
-      var inserts = txn.batch();
-      for (final e in sorted) {
-        if (onset == null || e.startSec - prevEnd > _kVendorNightChainSec) {
-          // The chain lookup must see the epochs queued so far.
-          await inserts.commit(noResult: true);
-          inserts = txn.batch();
-          final prior = await txn.rawQuery(
-            'SELECT night_onset_ts FROM vendor_sleep_epoch '
-            'WHERE device_id = ? AND end_ts >= ? AND +start_ts < ? '
-            'ORDER BY end_ts DESC LIMIT 1',
-            [deviceId, e.startSec - _kVendorNightChainSec, e.startSec],
-          );
-          onset = prior.isEmpty
-              ? e.startSec
-              : (prior.first['night_onset_ts'] as num).toInt();
-        }
-        inserts.insert('vendor_sleep_epoch', {
-          'device_id': deviceId,
-          'night_onset_ts': onset,
-          'start_ts': e.startSec,
-          'end_ts': e.endSec,
-          'stage': e.stage,
-          'source': source,
-          'decoded_at': now,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-        prevEnd = e.endSec;
-      }
-      await inserts.commit(noResult: true);
+      await _ldbPutVendorSleepEpochs(txn,
+        sorted: sorted,
+        spans: spans,
+        now: now,
+        deviceId: deviceId,
+        source: source,
+        wholeNights: wholeNights,
+      );
     });
   }
 
   /// `{device id -> end of its newest banked vendor sleep epoch}`.
   static Future<Map<String, int>> lastVendorSleepEndTsByDevice() async {
     final db = await instance;
-    return {
-      for (final r in await db.rawQuery('SELECT device_id, MAX(end_ts) AS t '
-          'FROM vendor_sleep_epoch GROUP BY device_id'))
-        r['device_id'] as String: (r['t'] as num).toInt(),
-    };
+    return _ldbLastVendorSleepEndTsByDevice(db);
   }
 
   /// Every banked vendor night whose onset is in [[fromSec], [toSec]).
   static Future<List<VendorNight>> vendorSleepNights(
       int fromSec, int toSec) async {
     final db = await instance;
-    final rows = await db.rawQuery(
-      'SELECT * FROM vendor_sleep_epoch '
-      'WHERE night_onset_ts >= ? AND night_onset_ts < ? '
-      'ORDER BY device_id, night_onset_ts, start_ts',
-      [fromSec, toSec],
-    );
-    final out = <VendorNight>[];
-    String? key;
-    for (final r in rows) {
-      final k = '${r['device_id']}|${r['night_onset_ts']}';
-      final ep = VendorEpoch((r['start_ts'] as num).toInt(),
-          (r['end_ts'] as num).toInt(), r['stage'] as String);
-      final decodedAt = (r['decoded_at'] as num).toInt();
-      if (k != key) {
-        key = k;
-        out.add(VendorNight(
-          deviceId: r['device_id'] as String,
-          source: r['source'] as String,
-          decodedAtSec: decodedAt,
-          epochs: [ep],
-        ));
-      } else {
-        final n = out.removeLast();
-        out.add(VendorNight(
-          deviceId: n.deviceId,
-          source: n.source,
-          decodedAtSec:
-              decodedAt > n.decodedAtSec ? decodedAt : n.decodedAtSec,
-          epochs: n.epochs..add(ep),
-        ));
-      }
-    }
-    return out;
+    return _ldbVendorSleepNights(db, fromSec, toSec);
   }
 
   static Future<void> _createSleepOverride(Database db) =>
@@ -3854,15 +3779,7 @@ class LocalDb {
     if (rows.isEmpty) return 0;
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      final batch = txn.batch();
-      for (final r in rows) {
-        batch.insert(
-          'imported_measurement',
-          r,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      await batch.commit(noResult: true);
+      await _ldbPutImportedMeasurements(txn, rows);
     });
     return rows.length;
   }
@@ -3881,22 +3798,13 @@ class LocalDb {
     if (kinds.isEmpty) return 0;
     final db = await instance;
     return db.scopedTransaction((txn) async {
-      final rows = await txn.query(
-        'imported_measurement',
-        columns: ['uuid'],
-        where: 'ts >= ? AND ts <= ? '
-            'AND kind IN (${List.filled(kinds.length, '?').join(',')})',
-        whereArgs: [startSec, endSec, ...kinds],
+      return _ldbDeleteImportedMeasurementsMissing(
+        txn,
+        startSec,
+        endSec,
+        kinds,
+        present,
       );
-      final gone = [
-        for (final r in rows)
-          if (!present.contains(r['uuid'])) r['uuid'] as String,
-      ];
-      for (final u in gone) {
-        await txn.delete('imported_measurement',
-            where: 'uuid = ?', whereArgs: [u]);
-      }
-      return gone.length;
     });
   }
 
@@ -3910,13 +3818,7 @@ class LocalDb {
     int? fromTs,
   }) async {
     final db = await instance;
-    return db.query(
-      'imported_measurement',
-      where: fromTs == null ? 'kind = ?' : 'kind = ? AND ts >= ?',
-      whereArgs: [kind, ?fromTs],
-      orderBy: 'ts DESC',
-      limit: limit,
-    );
+    return _ldbImportedMeasurements(db, kind, limit, fromTs);
   }
 
   /// Imported readings of several [kinds] at or after [fromTs] (epoch
@@ -3929,13 +3831,7 @@ class LocalDb {
   }) async {
     if (kinds.isEmpty) return const [];
     final db = await instance;
-    return db.query(
-      'imported_measurement',
-      where: 'kind IN (${List.filled(kinds.length, '?').join(', ')}) '
-          'AND ts >= ?',
-      whereArgs: [...kinds, fromTs],
-      orderBy: 'ts DESC',
-    );
+    return _ldbImportedMeasurementsOfKinds(db, kinds, fromTs);
   }
 
   // ── DEVICES (the things that measure) ─────────────────────────────────────
@@ -4146,24 +4042,7 @@ class LocalDb {
     if (rows.isEmpty && cursors.isEmpty) return 0;
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      for (final c in cursors.entries) {
-        await setCursor(c.key, c.value, txn: txn);
-      }
-      final batch = txn.batch();
-      for (final o in rows) {
-        batch.insert('observation', {
-          'device_id': deviceId,
-          'ts_ms': o.at.millisecondsSinceEpoch,
-          'date': o.date,
-          'source_kind': o.sourceKind.name,
-          'vendor_key': o.vendorKey,
-          'key': o.key,
-          'value': o.value.toDouble(),
-          'unit': o.unit,
-          'attribution': o.attribution,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-      await batch.commit(noResult: true);
+      await _ldbPutObservations(txn, rows, deviceId, cursors);
     });
     return rows.length;
   }
@@ -4191,28 +4070,15 @@ class LocalDb {
   /// served as the day's steps by owner decision 2026-11-22
   /// (ADDING_A_DEVICE.md §4.2). Never a baseline input.
   static Future<int?> deviceDaySteps(String deviceId, String date) async {
-    final rows = await (await instance).query(
-      'observation',
-      columns: ['value'],
-      where: "device_id = ? AND date = ? AND key = 'steps' AND value > 0",
-      whereArgs: [deviceId, date],
-      orderBy: 'ts_ms DESC',
-      limit: 1,
-    );
-    final v = rows.isEmpty ? null : rows.first['value'];
-    return v is num ? v.round() : null;
+    final db = await instance;
+    return _ldbDeviceDaySteps(db, deviceId, date);
   }
 
   static Future<List<Map<String, Object?>>> observationsForDay(
     String date,
   ) async {
     final db = await instance;
-    return db.query(
-      'observation',
-      where: 'date = ?',
-      whereArgs: [date],
-      orderBy: 'attribution ASC, COALESCE(vendor_key, key) ASC',
-    );
+    return _ldbObservationsForDay(db, date);
   }
 
   /// One device's own stored values under [key] from [fromMs] on, keyed by
@@ -4225,16 +4091,7 @@ class LocalDb {
     int fromMs = 0,
   }) async {
     final db = await instance;
-    final rows = await db.query(
-      'observation',
-      columns: ['ts_ms', 'value'],
-      where: 'device_id = ? AND key = ? AND ts_ms >= ?',
-      whereArgs: [deviceId, key, fromMs],
-    );
-    return {
-      for (final r in rows)
-        if (r['value'] != null) r['ts_ms'] as int: r['value'] as num,
-    };
+    return _ldbDeviceObservationValues(db, deviceId, key, fromMs);
   }
 
   // ── IMPORTED WORKOUTS (Apple Health / Health Connect) ──────────────────────
@@ -4270,15 +4127,7 @@ class LocalDb {
     if (rows.isEmpty) return 0;
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      final batch = txn.batch();
-      for (final r in rows) {
-        batch.insert(
-          'imported_workout',
-          r,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      await batch.commit(noResult: true);
+      await _ldbPutImportedWorkouts(txn, rows);
     });
     return rows.length;
   }
@@ -4288,11 +4137,7 @@ class LocalDb {
     int limit = 200,
   }) async {
     final db = await instance;
-    return db.query(
-      'imported_workout',
-      orderBy: 'start_ts DESC',
-      limit: limit,
-    );
+    return _ldbImportedWorkouts(db, limit);
   }
 
   /// Drop one imported workout AND its route. `deleteSession` cannot do this —
@@ -4303,10 +4148,7 @@ class LocalDb {
     // One transaction: a kill between the two deletes left the route behind
     // with nothing pointing at it.
     await db.scopedTransaction((txn) async {
-      await txn.delete('imported_workout',
-          where: 'uuid = ?', whereArgs: [uuid]);
-      await txn.delete('workout_route',
-          where: 'session_id = ?', whereArgs: [uuid]);
+      await _ldbDeleteImportedWorkout(txn, uuid);
     });
   }
 
@@ -4319,16 +4161,7 @@ class LocalDb {
   ) async {
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      // A session that already has its own route keeps it whole: moving only
-      // the non-colliding points would splice two routes into one.
-      await txn.rawUpdate(
-          'UPDATE workout_route SET session_id = ? WHERE session_id = ? '
-          'AND NOT EXISTS (SELECT 1 FROM workout_route WHERE session_id = ?)',
-          [sessionId, uuid, sessionId]);
-      await txn.delete('workout_route',
-          where: 'session_id = ?', whereArgs: [uuid]);
-      await txn.delete('imported_workout',
-          where: 'uuid = ?', whereArgs: [uuid]);
+      await _ldbSupersedeImportedWorkout(txn, uuid, sessionId);
     });
   }
 
@@ -4339,17 +4172,7 @@ class LocalDb {
     final db = await instance;
     final marks = List.filled(sources.length, '?').join(',');
     await db.scopedTransaction((txn) async {
-      await txn.delete(
-        'workout_route',
-        where: 'session_id IN (SELECT uuid FROM imported_workout '
-            'WHERE source IN ($marks))',
-        whereArgs: [...sources],
-      );
-      await txn.delete(
-        'imported_workout',
-        where: 'source IN ($marks)',
-        whereArgs: [...sources],
-      );
+      await _ldbDeleteImportedWorkoutsFrom(txn, sources, marks);
     });
   }
 
@@ -4368,23 +4191,7 @@ class LocalDb {
   ) async {
     final db = await instance;
     return db.scopedTransaction((txn) async {
-      final rows = await txn.query(
-        'imported_workout',
-        columns: ['uuid'],
-        where: 'start_ts >= ? AND start_ts <= ?',
-        whereArgs: [startSec, endSec],
-      );
-      final gone = [
-        for (final r in rows)
-          if (!present.contains(r['uuid'])) r['uuid'] as String,
-      ];
-      for (final u in gone) {
-        await txn.delete('imported_workout',
-            where: 'uuid = ?', whereArgs: [u]);
-        await txn.delete('workout_route',
-            where: 'session_id = ?', whereArgs: [u]);
-      }
-      return gone.length;
+      return _ldbDeleteImportedWorkoutsMissing(txn, startSec, endSec, present);
     });
   }
 
@@ -4417,15 +4224,7 @@ class LocalDb {
     if (rows.isEmpty) return;
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      final batch = txn.batch();
-      for (final r in rows) {
-        batch.insert(
-          'external_hr',
-          r,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      await batch.commit(noResult: true);
+      await _ldbAppendExternalHr(txn, rows);
     });
   }
 
@@ -4434,12 +4233,7 @@ class LocalDb {
     String sessionId,
   ) async {
     final db = await instance;
-    return db.query(
-      'external_hr',
-      where: 'session_id = ?',
-      whereArgs: [sessionId],
-      orderBy: 'ts ASC',
-    );
+    return _ldbExternalHrForSession(db, sessionId);
   }
 
   // ── 100 Hz STEP COVERAGE ────────────────────────────────────────────────────
@@ -5225,14 +5019,7 @@ class LocalDb {
   static Future<void> deleteOutOfRangeGarminObservations(
       [String? deviceId]) async {
     final db = await instance;
-    await db.delete('observation',
-        where: "${deviceId == null ? '1 = 1' : 'device_id = ?'} "
-            "AND source_kind = 'vendor' AND attribution = 'Garmin' AND ("
-            "(vendor_key = 'resting_hr' AND (value < 25 OR value > 230)) OR "
-            "(vendor_key = 'spo2_avg' AND (value < 1 OR value > 100)) OR "
-            "(vendor_key = 'respiration_avg' AND value > 60) OR "
-            "(vendor_key = 'stress_avg' AND value > 100))",
-        whereArgs: deviceId == null ? null : [deviceId]);
+    await _ldbDeleteOutOfRangeGarminObservations(db, deviceId);
   }
 
   /// Drop a sync-cursor row so a later [getCursor] sees it as unset again.
@@ -15218,6 +15005,95 @@ class LocalDb {
       ),
     );
   }
+}
+
+// Keep observation SQL in this file so the isolation guard can reject new
+// readers elsewhere. LocalDb supplies the active handle for every operation.
+Future<void> _ldbPutObservations(
+  Transaction txn,
+  List<Observation> rows,
+  String deviceId,
+  Map<String, String> cursors,
+) async {
+  for (final c in cursors.entries) {
+    await LocalDb.setCursor(c.key, c.value, txn: txn);
+  }
+  final batch = txn.batch();
+  for (final o in rows) {
+    batch.insert('observation', {
+      'device_id': deviceId,
+      'ts_ms': o.at.millisecondsSinceEpoch,
+      'date': o.date,
+      'source_kind': o.sourceKind.name,
+      'vendor_key': o.vendorKey,
+      'key': o.key,
+      'value': o.value.toDouble(),
+      'unit': o.unit,
+      'attribution': o.attribution,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+  await batch.commit(noResult: true);
+}
+
+Future<int?> _ldbDeviceDaySteps(
+  DatabaseExecutor db,
+  String deviceId,
+  String date,
+) async {
+  final rows = await db.query(
+    'observation',
+    columns: ['value'],
+    where: "device_id = ? AND date = ? AND key = 'steps' AND value > 0",
+    whereArgs: [deviceId, date],
+    orderBy: 'ts_ms DESC',
+    limit: 1,
+  );
+  final v = rows.isEmpty ? null : rows.first['value'];
+  return v is num ? v.round() : null;
+}
+
+Future<List<Map<String, Object?>>> _ldbObservationsForDay(
+  DatabaseExecutor db,
+  String date,
+) async {
+  return db.query(
+    'observation',
+    where: 'date = ?',
+    whereArgs: [date],
+    orderBy: 'attribution ASC, COALESCE(vendor_key, key) ASC',
+  );
+}
+
+Future<Map<int, num>> _ldbDeviceObservationValues(
+  DatabaseExecutor db,
+  String deviceId,
+  String key,
+  int fromMs,
+) async {
+  final rows = await db.query(
+    'observation',
+    columns: ['ts_ms', 'value'],
+    where: 'device_id = ? AND key = ? AND ts_ms >= ?',
+    whereArgs: [deviceId, key, fromMs],
+  );
+  return {
+    for (final r in rows)
+      if (r['value'] != null) r['ts_ms'] as int: r['value'] as num,
+  };
+}
+
+Future<void> _ldbDeleteOutOfRangeGarminObservations(
+  DatabaseExecutor db,
+  String? deviceId,
+) async {
+  await db.delete('observation',
+      where: "${deviceId == null ? '1 = 1' : 'device_id = ?'} "
+          "AND source_kind = 'vendor' AND attribution = 'Garmin' AND ("
+          "(vendor_key = 'resting_hr' AND (value < 25 OR value > 230)) OR "
+          "(vendor_key = 'spo2_avg' AND (value < 1 OR value > 100)) OR "
+          "(vendor_key = 'respiration_avg' AND value > 60) OR "
+          "(vendor_key = 'stress_avg' AND value > 100))",
+      whereArgs: deviceId == null ? null : [deviceId]);
 }
 
 /// One batch of curve re-encodes: for each input bundle, the compacted
