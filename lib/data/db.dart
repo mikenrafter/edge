@@ -98,6 +98,8 @@ part 'db_device_reads.dart';
 part 'db_device_writes.dart';
 part 'db_vendor_reads.dart';
 part 'db_vendor_writes.dart';
+part 'db_coverage_reads.dart';
+part 'db_coverage_writes.dart';
 part 'db_coach_views.dart';
 part 'db_schema_features.dart';
 
@@ -4445,133 +4447,16 @@ class LocalDb {
     Map<String, int>? toleranceSec,
     String? deviceFamily,
   }) async {
-    assert(samples.length == sampleSecs.length,
-        'sampleSecs must be parallel to samples');
-    final seen = <String, List<int>>{};
-    void observe(String signal, int sec) =>
-        (seen[signal] ??= <int>[]).add(sec);
-    for (var i = 0; i < samples.length; i++) {
-      final s = samples[i];
-      if (s == null) continue;
-      final sec = sampleSecs[i];
-      // A record with no usable timestamp describes no second, so it can
-      // found no interval. `_queueDecodedOneHz` refuses the same rows.
-      if (sec <= 0) continue;
-      // Gen4 R10-lite banks only its beats, no decoded_onehz row, so it may
-      // claim rrIntervals and nothing else.
-      if (rrOnly.contains(i)) {
-        if (s.rrIntervalsMs.isNotEmpty) observe('rrIntervals', sec);
-        continue;
-      }
-      if (s.hr > 0) observe('hr1Hz', sec);
-      if (s.ax != null && s.ay != null && s.az != null) {
-        observe('accel1Hz', sec);
-      }
-      if (s.spo2RedRaw != null || s.spo2IrRaw != null) {
-        observe('ppgRedIr', sec);
-      }
-      if (s.skinTempCand != null) observe('skinTempRaw', sec);
-      if (s.rrIntervalsMs.isNotEmpty) observe('rrIntervals', sec);
-    }
-    // A wearable storing HR a minute or more apart covers `hrSparse`, never
-    // `hr1Hz`: its rows must not be spliced into a 1 Hz substrate. Its spans
-    // tolerate two of its own gaps, or every reading would be its own row.
-    final sparseSec =
-        kAdapterSignals[deviceFamily]?[InputSignal.hrSparse]?.inSeconds ?? 0;
-    final hrSignal = sparseSec > 1 ? 'hrSparse' : 'hr1Hz';
-    if (sparseSec > 1) {
-      toleranceSec = {'hrSparse': 2 * sparseSec, ...?toleranceSec};
-    }
-    if (neutrals != null) {
-      for (final n in neutrals) {
-        if (n.tsEpoch <= 0) continue;
-        if (n.hr != null) observe(hrSignal, n.tsEpoch);
-        if (n.rrMs.isNotEmpty) observe('rrIntervals', n.tsEpoch);
-      }
-    }
-    if (seen.isEmpty) return;
-
-    const kBucket = 60; // seconds — the resolver's grid, same as the backfill
-    for (final e in seen.entries) {
-      final signal = e.key;
-      final tolerance = toleranceSec?[signal] ?? (2 * kBucket);
-      // ONE TOLERANCE, TWO JOBS: it splits this batch's seconds into spans AND
-      // decides whether the first span extends the stored open interval. The
-      // same number for both is what makes the result independent of where the
-      // batch boundaries happened to fall — the run of seconds a device was
-      // emitting is the same fact whether it arrived in one commit or five.
-      final secs = e.value..sort();
-      final spans = <(int, int)>[]; // [start, end) — end exclusive
-      var spanStart = secs.first;
-      var prev = secs.first;
-      for (final sec in secs.skip(1)) {
-        if (sec - prev > tolerance) {
-          spans.add((spanStart, prev + 1));
-          spanStart = sec;
-        }
-        prev = sec;
-      }
-      spans.add((spanStart, prev + 1));
-
-      for (var i = 0; i < spans.length; i++) {
-        final (firstSec, lastSec) = spans[i];
-        // THE INTERVAL THIS SPAN CAN EXTEND, not just the newest one. A live
-        // commit opens an interval at "now"; if only the newest-start row were
-        // a candidate, every older history-drain chunk would fail the extend
-        // test against it and insert a fresh row, one per signal per chunk,
-        // forever (nothing prunes this table). Looking up the row that starts
-        // at or before this span and ends within tolerance of it lets chunk
-        // N+1 extend chunk N.
-        final open = await txn.query(
-          'device_coverage',
-          columns: ['start_ts', 'end_ts'],
-          where: 'device_id = ? AND signal = ? AND start_ts <= ? '
-              'AND end_ts >= ?',
-          whereArgs: [deviceId, signal, firstSec, firstSec - tolerance],
-          orderBy: 'start_ts DESC',
-          limit: 1,
-        );
-        final startTs =
-            open.isEmpty ? null : (open.single['start_ts'] as num).toInt();
-        final endTs =
-            open.isEmpty ? null : (open.single['end_ts'] as num).toInt();
-        // EXTEND ONLY A SPAN THAT STARTS AT OR AFTER THE OPEN INTERVAL and is
-        // within tolerance of its end. `firstSec - endTs <= tolerance` on its
-        // own is also true when the whole span PREDATES the interval (the
-        // difference is negative), and the `lastSec > endTs` body then wrote
-        // nothing at all. That is the normal WHOOP path: a live commit opens an
-        // interval at "now", the historical drain then commits records from
-        // hours earlier, and those hours got no coverage row — after which
-        // `resolveOwnership` reports no owner for them and the substrate load
-        // can drop the matching rows. Same-device intervals may overlap (see
-        // `_createDeviceCoverage`) and every reader unions them, so the safe
-        // repair is a separate interval.
-        if (startTs != null &&
-            endTs != null &&
-            firstSec >= startTs &&
-            firstSec - endTs <= tolerance) {
-          if (lastSec > endTs) {
-            await txn.update(
-              'device_coverage',
-              {'end_ts': lastSec},
-              where: 'device_id = ? AND signal = ? AND start_ts = ?',
-              whereArgs: [deviceId, signal, startTs],
-            );
-          }
-        } else {
-          await txn.insert(
-            'device_coverage',
-            {
-              'device_id': deviceId,
-              'signal': signal,
-              'start_ts': firstSec,
-              'end_ts': lastSec,
-            },
-            conflictAlgorithm: ConflictAlgorithm.ignore,
-          );
-        }
-      }
-    }
+    await _ldbExtendCoverageVia(
+      txn,
+      deviceId: deviceId,
+      samples: samples,
+      sampleSecs: sampleSecs,
+      rrOnly: rrOnly,
+      neutrals: neutrals,
+      toleranceSec: toleranceSec,
+      deviceFamily: deviceFamily,
+    );
   }
 
   /// Ensure `live_coverage.source` exists (v27).
@@ -4629,14 +4514,14 @@ class LocalDb {
     await _withCommitGate(() async {
       _refuseAfterReset(generation);
       final db = await instance;
-      await db.insert('live_coverage', {
-        'start_ts': w.startTs,
-        'end_ts': w.endTs,
-        'steps': steps,
-        'day': day,
-        'source': source,
-        'device_id': deviceId,
-      });
+      await _ldbAddLiveCoverage(
+        db,
+        w: w,
+        steps: steps,
+        day: day,
+        source: source,
+        deviceId: deviceId,
+      );
     });
   }
 
@@ -4665,21 +4550,7 @@ class LocalDb {
       final db = await instance;
       if (stillValid != null && !stillValid()) return false;
       await db.scopedTransaction((txn) async {
-        await txn.delete(
-          'live_coverage',
-          where: 'day = ? AND source = ?',
-          whereArgs: [day, kStepSourcePhone],
-        );
-        for (final w in windows) {
-          if (w.steps < 0 || w.endTs <= w.startTs) continue;
-          await txn.insert('live_coverage', {
-            'start_ts': w.startTs,
-            'end_ts': w.endTs,
-            'steps': w.steps,
-            'day': day,
-            'source': kStepSourcePhone,
-          });
-        }
+        await _ldbReplacePhoneCoverageForDay(txn, day, windows);
       });
       return true;
     });
@@ -4694,11 +4565,7 @@ class LocalDb {
   /// checkpoint would otherwise re-add the same bout on the next launch.
   static Future<bool> hasLiveCoverageWindow(int startTs, int endTs) async {
     final db = await instance;
-    final r = await db.rawQuery(
-      'SELECT 1 FROM live_coverage WHERE start_ts = ? AND end_ts = ? LIMIT 1',
-      [startTs, endTs],
-    );
-    return r.isNotEmpty;
+    return _ldbHasLiveCoverageWindow(db, startTs, endTs);
   }
 
   /// Phone-sourced steps already banked for [day].
@@ -4714,12 +4581,7 @@ class LocalDb {
   /// the phone has no data, where the band still owns the day.
   static Future<int> phoneStepsForDay(String day) async {
     final db = await instance;
-    final r = await db.rawQuery(
-      'SELECT COALESCE(SUM(steps),0) s FROM live_coverage '
-      'WHERE day = ? AND source = ?',
-      [day, kStepSourcePhone],
-    );
-    return (r.first['s'] as num?)?.toInt() ?? 0;
+    return _ldbPhoneStepsForDay(db, day);
   }
 
   /// [day]'s banked phone windows, so a re-sync can keep the ones for an hour
@@ -4727,31 +4589,14 @@ class LocalDb {
   static Future<List<({int startTs, int endTs, int steps})>>
       phoneCoverageForDay(String day) async {
     final db = await instance;
-    final rows = await db.query(
-      'live_coverage',
-      columns: ['start_ts', 'end_ts', 'steps'],
-      where: 'day = ? AND source = ?',
-      whereArgs: [day, kStepSourcePhone],
-    );
-    return [
-      for (final r in rows)
-        (
-          startTs: (r['start_ts'] as num).toInt(),
-          endTs: (r['end_ts'] as num).toInt(),
-          steps: (r['steps'] as num).toInt(),
-        ),
-    ];
+    return _ldbPhoneCoverageForDay(db, day);
   }
 
   /// Drop every phone-sourced coverage row (the user turned phone steps off).
   /// Band rows are untouched, so days fall back to the band count.
   static Future<int> clearPhoneCoverage() async {
     final db = await instance;
-    return db.delete(
-      'live_coverage',
-      where: 'source = ?',
-      whereArgs: [kStepSourcePhone],
-    );
+    return _ldbClearPhoneCoverage(db);
   }
 
   /// [day]'s real pedometer steps, resolved PER WINDOW and split by sensor.
@@ -4770,29 +4615,7 @@ class LocalDb {
   /// doi:10.1371/journal.pone.0169616).
   static Future<ResolvedDaySteps> resolvedStepsForDay(String day) async {
     final db = await instance;
-    final rows = await db.query(
-      'live_coverage',
-      columns: ['start_ts', 'end_ts', 'steps', 'source', 'device_id'],
-      where: 'day = ?',
-      whereArgs: [day],
-    );
-    return resolveDaySteps([
-      for (final r in rows)
-        CoverageSpan(
-          startTs: (r['start_ts'] as num).toInt(),
-          endTs: (r['end_ts'] as num).toInt(),
-          steps: (r['steps'] as num).toInt(),
-          // Anything not explicitly 'phone' is band — pre-v27 rows default to
-          // it, and relabelling them would suppress a real band count.
-          fromBand: r['source'] != kStepSourcePhone,
-          // WHICH sensor, so two equal-ranked spans from two different straps
-          // compete instead of both being credited in full (see
-          // [_ensureLiveCoverageDeviceId]). Pre-v49 rows take the column
-          // default — the primary band — so a single-device install resolves
-          // exactly as it did before the column existed.
-          deviceId: (r['device_id'] as String?) ?? kPrimaryDeviceId,
-        ),
-    ]);
+    return _ldbResolvedStepsForDay(db, day);
   }
 
   /// [day]'s resolved step TOTAL. See [resolvedStepsForDay] for the split.
@@ -4823,10 +4646,8 @@ class LocalDb {
     String source = kStepSourceBand,
   }) async {
     final db = await instance;
-    final rows = await db.query(
-      'live_coverage',
-      where: 'end_ts >= ? AND start_ts < ? AND source = ?',
-      whereArgs: [loSec, hiSec, source],
+    final rows = await _ldbCoverageWindowsOverlapping(
+      db, loSec, hiSec, source,
     );
     await debugAfterCoverageRead?.call();
     return [
@@ -8938,14 +8759,7 @@ class LocalDb {
   /// live_coverage_policy.dart's steps resolver for the same lesson).
   static Future<List<String>> signalPriority(InputSignal signal) async {
     final db = await instance;
-    final rows = await db.query(
-      'signal_priority',
-      columns: ['device_id'],
-      where: 'signal = ?',
-      whereArgs: [signal.name],
-      orderBy: 'rank ASC, device_id ASC',
-    );
-    return [for (final r in rows) r['device_id'] as String];
+    return _ldbSignalPriority(db, signal);
   }
 
   /// THE USER'S OWN ORDER for one signal. Rewrites the whole signal's rows in
@@ -8972,15 +8786,7 @@ class LocalDb {
     final db = await instance;
     final name = signal.name;
     await db.scopedTransaction((txn) async {
-      await txn.delete('signal_priority', where: 'signal = ?', whereArgs: [name]);
-      for (var i = 0; i < order.length; i++) {
-        await txn.insert('signal_priority', {
-          'signal': name,
-          'device_id': order[i],
-          'rank': i,
-          'user_set': 1,
-        });
-      }
+      await _ldbSetSignalPriority(txn, name, order);
     });
     // AppState caches the hr1Hz order with the device rows.
     deviceRowChanged.add('');
@@ -8991,11 +8797,7 @@ class LocalDb {
   /// declarations it is derived from.
   static Future<void> clearSignalPriority(InputSignal signal) async {
     final db = await instance;
-    await db.delete(
-      'signal_priority',
-      where: 'signal = ? AND user_set = 1',
-      whereArgs: [signal.name],
-    );
+    await _ldbClearSignalPriority(db, signal);
     deviceRowChanged.add('');
   }
 
@@ -9006,25 +8808,14 @@ class LocalDb {
   /// has no reason to open.
   static Future<Set<String>> userSetSignals() async {
     final db = await instance;
-    final rows = await db.query(
-      'signal_priority',
-      columns: ['signal'],
-      where: 'user_set = 1',
-      distinct: true,
-    );
-    return {for (final r in rows) r['signal'] as String};
+    return _ldbUserSetSignals(db);
   }
 
   /// `{signal: [deviceId, …]}`, highest first, for every signal that has rows.
   /// Sparse: an absent signal falls through to `rankSources()` (§4.5's ladder).
   static Future<Map<String, List<String>>> signalPriorities() async {
     final db = await instance;
-    final rows = await db.query('signal_priority', orderBy: 'signal ASC, rank ASC, device_id ASC');
-    final out = <String, List<String>>{};
-    for (final r in rows) {
-      (out[r['signal'] as String] ??= []).add(r['device_id'] as String);
-    }
-    return out;
+    return _ldbSignalPriorities(db);
   }
 
   /// [signal]'s coverage intervals overlapping [from, to), every device.
@@ -9034,19 +8825,7 @@ class LocalDb {
     int to,
   ) async {
     final db = await instance;
-    final rows = await db.query(
-      'device_coverage',
-      where: 'signal = ? AND end_ts > ? AND start_ts < ?',
-      whereArgs: [signal.name, from, to], // rides idx_coverage_window
-    );
-    return [
-      for (final r in rows)
-        (
-          deviceId: r['device_id'] as String,
-          start: (r['start_ts'] as num).toInt(),
-          end: (r['end_ts'] as num).toInt(),
-        ),
-    ];
+    return _ldbCoverageIntervals(db, signal, from, to);
   }
 
   /// WHICH DEVICES WERE PHYSICALLY RECORDING each LOCAL day in a window, per
@@ -9071,35 +8850,12 @@ class LocalDb {
   }) async {
     if (signals.isEmpty || toSec <= fromSec) return const {};
     final db = executor ?? await instance;
-    final marks = List.filled(signals.length, '?').join(',');
-    final rows = await db.rawQuery(
-      'SELECT DISTINCT device_id, start_ts, end_ts FROM device_coverage '
-      'WHERE signal IN ($marks) AND end_ts > ? AND start_ts < ?',
-      [...signals, fromSec, toSec],
+    return _ldbCoverageDevicesByDay(
+      db,
+      signals: signals,
+      fromSec: fromSec,
+      toSec: toSec,
     );
-    // Interval -> LOCAL day labels. A night's span crosses midnight, so one
-    // row lands on two days; `dayLabelOf` is the only helper that gets the 23 h
-    // and 25 h days right, and walking with `DateTime(y, m, d + 1)` walks the
-    // calendar rather than adding 86400 s.
-    final out = <String, Set<String>>{};
-    for (final r in rows) {
-      final id = r['device_id'] as String? ?? kPrimaryDeviceId;
-      final a = ((r['start_ts'] as num).toInt()).clamp(fromSec, toSec);
-      // `end_ts` is EXCLUSIVE (see the table's doc), so the last second this
-      // row actually covers is one before it. Converted BEFORE the clamp: an
-      // interval ending exactly at local midnight otherwise walks into the
-      // next day and hands it a contributor it had no coverage in.
-      final b = ((r['end_ts'] as num).toInt() - 1).clamp(fromSec, toSec);
-      var d = DateTime.fromMillisecondsSinceEpoch(a * 1000);
-      final last = DateTime.fromMillisecondsSinceEpoch(b * 1000);
-      // Bounded by the clamp above: at most one iteration per day in the
-      // window, whatever the row claims.
-      while (!d.isAfter(last)) {
-        (out[dayLabelOf(d)] ??= <String>{}).add(id);
-        d = DateTime(d.year, d.month, d.day + 1);
-      }
-    }
-    return {for (final e in out.entries) e.key: e.value.toList()..sort()};
   }
 
   // ── VERSIONED DERIVED STORE I/O (day_result; main isolate only) ─────────────
