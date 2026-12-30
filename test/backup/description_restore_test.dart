@@ -7,7 +7,7 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/manual_export.dart';
 import 'package:openstrap_edge/data/recent_slice.dart';
 import 'package:openstrap_edge/store/core/restore_copy.dart';
-import 'package:openstrap_edge/store/core/tables.dart' show featureClaimTable;
+import 'package:openstrap_edge/store/core/tables.dart' show featureClaimTable, unreadableRowTable;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -35,6 +35,12 @@ Future<void> contaminate(Database db) async {
       await db.execute(featureClaimTable.create); // An older file has none.
       await db.insert(name, {'feature': 'private-feature_claim', 'key': 'a',
           'at_ms': 1, 'forget_after_ms': 2});
+      continue;
+    }
+    if (name == unreadableRowTable.name) {
+      await db.execute(unreadableRowTable.create);
+      await db.insert(name, {'table_name': 'private-unreadable_row', 'row_key': 'a',
+          'bytes': 1, 'first_seen_ms': 1, 'why': 'a'});
       continue;
     }
     await db.execute('CREATE TABLE $name (value TEXT)');
