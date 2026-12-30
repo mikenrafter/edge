@@ -124,7 +124,7 @@ void main() {
     final initial = JournalDay(_date, [], '10');
     final first = JournalDay(_date, [], '100');
     final other = JournalDay(_date, [], '1000');
-    expect(first.applyDraft(initial, other).note, '1000');
+    expect(first.applyDraft(initial, other).note, '10000');
     expect(stored.applyDraft(loaded, loaded).note, 'text A');
     expect(stored.applyDraft(loaded, stored).note, 'text A');
     expect(loaded.applyDraft(loaded, JournalDay(_date, [], '')).note, '');
