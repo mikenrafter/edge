@@ -12,6 +12,7 @@
 // it is tapped: a payload written by an older build must still land somewhere
 // deterministic after the tabs were rearranged.
 
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -557,7 +558,7 @@ void main() {
     testWidgets('the band goes, the phone stays, the pair affordance appears',
         (tester) async {
       _tallView(tester);
-      final app = AppState()
+      final app = AppState(journalDays: JournalDayStore())
         ..paired = PairedDevice('AA:BB:CC:DD:EE:FF', 'SER1')
         ..phoneStepsEnabled = true
         ..phoneStepsLastSyncedDays = 1

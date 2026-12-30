@@ -6,6 +6,7 @@
 // The real constructor is safe here with no band paired: start-up finds
 // nothing to open and the plugin calls it makes fail harmlessly.
 
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
 import 'dart:async';
 
 // ignore: depend_on_referenced_packages
@@ -41,7 +42,7 @@ RawRecord _raw(int ts) =>
 /// A real AppState, once its start-up has settled so nothing is mid-flight
 /// when the test ends.
 Future<AppState> _realApp() async {
-  final app = AppState();
+  final app = AppState(journalDays: JournalDayStore());
   await until(() => app.initialized || app.initError != null,
       what: 'start-up settled');
   // The unawaited tail of start-up (gesture bootstrap, status loads) must land

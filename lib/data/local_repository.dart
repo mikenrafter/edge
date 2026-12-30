@@ -12,6 +12,7 @@
 // run server-side. The screen DATA layer is therefore a clean, localized seam:
 // nothing above this file references HTTP, JWT, or a backend URL anymore.
 
+import '../journal/core/journal_days.dart';
 import '../models/activity_suggestion.dart';
 import '../days/core/manual_window.dart' show SessionSpan;
 import '../gps/route_models.dart';
@@ -327,6 +328,8 @@ abstract class LocalRepository {
   // ── journal + correlation engine ──────────────────────────────────────────────
   Future<List<Map<String, dynamic>>> getJournal({String range = '30d'}) =>
       throw UnimplementedError('re-layer: getJournal');
+  JournalDays get journalDays => const UnavailableJournalDays();
+
   Future<void> postJournal(String date, List<String> tags, String note) =>
       throw UnimplementedError('re-layer: postJournal');
   Future<Map<String, dynamic>> getJournalInsights({String range = '90d'}) =>

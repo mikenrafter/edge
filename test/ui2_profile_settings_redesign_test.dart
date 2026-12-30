@@ -2,6 +2,7 @@
 // and Connections, the Analytics page (Re-analyze, steps, sleep staging), the up-right
 // arrow on rows that leave the app, and the sex picker's tiles.
 
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,7 +123,7 @@ void main() {
 
   testWidgets('a re-analyze already running is not reported as a finished '
       'run', (t) async {
-    final app = AppState()..reanalyzing = true;
+    final app = AppState(journalDays: JournalDayStore())..reanalyzing = true;
     late BuildContext ctx;
     await _pump(t, Builder(builder: (c) {
       ctx = c;

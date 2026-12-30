@@ -1,3 +1,4 @@
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
 import 'dart:convert';
 import 'dart:io';
 
@@ -190,6 +191,6 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final path = '${dir.path}/export.csv';
     await File(path).writeAsBytes(latin1.encode('date,tags,note\n2026-10-01,alcohol,caf\u00e9\n'));
-    await expectLater(importJournalCsvFile(path), throwsA(isA<FormatException>()));
+    await expectLater(importJournalCsvFile(path, edit: JournalDayStore().capture()), throwsA(isA<FormatException>()));
   });
 }

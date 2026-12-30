@@ -1,3 +1,4 @@
+import '../journal/core/journal_days.dart';
 import 'transaction_hooks.dart';
 import 'open_schema.dart';
 import 'restore_classification.dart' show kRestoreClassification;
@@ -981,6 +982,12 @@ class LocalDb {
   /// It is local to this isolate; no cache survives a process restart.
   static int _storeGeneration = 0;
   static int get storeGeneration => _storeGeneration;
+
+  /// Capture before a draft or file read. A cold writer advances the generation
+  /// once in _open. A wipe or replacement advances it separately, so an edit
+  /// captured beforehand cannot follow the writer into a different store.
+  static int get generationForWrite =>
+      _db?.isOpen == true ? storeGeneration : storeGeneration + 1;
 
   static void _markStoreReplaced() => _storeGeneration++;
 
@@ -12662,7 +12669,16 @@ class LocalDb {
 
   // ── journal I/O ─────────────────────────────────────────────────────────────
 
-  /// Upsert one day's journal (tags JSON + note). Idempotent on date.
+  /// Transform the exact stored row on the caller's transaction. A null result
+  /// from [change] keeps the original bytes and timestamp.
+  static Future<bool> editJournalIn(
+    Transaction tx,
+    String dayId,
+    JournalDay? Function(JournalDay? stored) change,
+  ) => _ldbEditJournalIn(tx, dayId, change);
+
+  /// Seed legacy bytes, including malformed rows, in storage fixtures.
+  @visibleForTesting
   static Future<void> putJournal(
     String date,
     String tagsJson,

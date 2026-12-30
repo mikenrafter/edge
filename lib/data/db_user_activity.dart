@@ -63,6 +63,40 @@ Future<List<Map<String, dynamic>>> _ldbCycleSymptoms(DatabaseExecutor db) async 
   return db.query('cycle_symptom', orderBy: 'date DESC');
 }
 
+Future<bool> _ldbEditJournalIn(
+  Transaction tx,
+  String dayId,
+  JournalDay? Function(JournalDay? stored) change,
+) async {
+  final rows = await tx.query(
+    'journal',
+    columns: ['tags_json', 'note'],
+    where: 'date = ?',
+    whereArgs: [dayId],
+    limit: 1,
+  );
+  JournalDay? stored;
+  if (rows.isNotEmpty) {
+    final row = rows.single;
+    // Display reads tolerate damaged JSON. An edit must never replace it
+    // with an empty list or include the original text in an error report.
+    final Object? tags;
+    try {
+      tags = jsonDecode(row['tags_json'] as String);
+    } on FormatException {
+      throw const FormatException('Unreadable journal tags');
+    }
+    if (tags is! List || tags.any((tag) => tag is! String)) {
+      throw const FormatException('Unreadable journal tags');
+    }
+    stored = JournalDay(dayId, tags.cast<String>(), row['note'] as String);
+  }
+  final next = change(stored);
+  if (next == null) return false;
+  await _ldbPutJournal(tx, dayId, jsonEncode(next.tags), next.note);
+  return true;
+}
+
 Future<void> _ldbPutJournal(
   DatabaseExecutor db,
   String date,

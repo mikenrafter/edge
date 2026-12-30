@@ -18,13 +18,14 @@
 // The header signature is the one `csv_export.dart` writes for the `journal`
 // set: `date,tags,note`, with tags joined by "; ".
 
+import '../store/core/small_stores.dart' show StepFailed;
+import '../journal/core/journal_days.dart';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../data/day_label.dart' show dayLabelOf;
-import '../data/db.dart';
 import '../data/storage_operation.dart' show withStorageOperation;
 import '../sync/reset_gate.dart';
 
@@ -82,15 +83,7 @@ class JournalCsvFormatException implements Exception {
 /// because `DateTime` would happily roll it to March and store a day the user
 /// never wrote. Shared with `lab_csv_import.dart`, the other hand-entered CSV
 /// importer with the same date column.
-bool isValidDayLabel(String s) {
-  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s)) return false;
-  final y = int.parse(s.substring(0, 4));
-  final m = int.parse(s.substring(5, 7));
-  final d = int.parse(s.substring(8, 10));
-  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
-  final dt = DateTime(y, m, d);
-  return dt.year == y && dt.month == m && dt.day == d;
-}
+bool isValidDayLabel(String s) => isJournalDayId(s);
 
 /// Parse and validate a journal CSV.
 ///
@@ -227,6 +220,7 @@ class ImportWriteInterrupted implements Exception {
 
 Future<JournalImportResult> importJournalCsvFile(
   String path, {
+  required JournalEdit edit,
   DateTime? today,
   int? resetGeneration,
 }) async {
@@ -239,11 +233,16 @@ Future<JournalImportResult> importJournalCsvFile(
     }
     var written = 0;
     for (final row in parsed.rows) {
-      if (ResetGate.changedSince(gen)) {
-        throw StateError('The import was cancelled because app data was reset.');
-      }
       try {
-        await LocalDb.putJournal(row.date, jsonEncode(row.tags), row.note);
+        // A corrected sheet explicitly replaces only the dates it supplies.
+        // Recheck in the transaction too, after any wait behind other writes.
+        final result = await edit(row.date, (_) {
+          if (ResetGate.changedSince(gen)) {
+            throw StateError('The import was cancelled because app data was reset.');
+          }
+          return JournalDay(row.date, row.tags, row.note);
+        });
+        if (result case StepFailed(:final error)) throw error;
       } catch (e) {
         throw ImportWriteInterrupted(written, e);
       }

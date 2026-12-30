@@ -172,7 +172,7 @@ void main() {
     );
     expect(
       _compact(call),
-      'LocalRepositoryImpl(getProfileMap:getProfileMap,saveProfileFields:saveProfileFields,onActivitiesChanged:onActivitiesChanged,wearableClasses:wearableClassesFor,trainingZones:trainingZones,skinTempBaselineNights:skinTempBaselineNights,commands:_ManualActivityCommands.new)',
+      'LocalRepositoryImpl(journalDays:journalDays,getProfileMap:getProfileMap,saveProfileFields:saveProfileFields,onActivitiesChanged:onActivitiesChanged,wearableClasses:wearableClassesFor,trainingZones:trainingZones,skinTempBaselineNights:skinTempBaselineNights,commands:_ManualActivityCommands.new)',
     );
     final repo = _unit(_repo).declarations
         .whereType<ClassDeclaration>()
@@ -181,6 +181,7 @@ void main() {
         .whereType<ConstructorDeclaration>()
         .single;
     for (final name in [
+      'journalDays',
       'wearableClasses',
       'trainingZones',
       'skinTempBaselineNights',
@@ -195,7 +196,7 @@ void main() {
     expect(
       _calls(_state, 'createLocalRepository'),
       contains(
-        'createLocalRepository(getProfileMap:()=>user,saveProfileFields:updateProfile,onActivitiesChanged:refreshActivityReviews)',
+        'createLocalRepository(journalDays:journalDays,getProfileMap:()=>user,saveProfileFields:updateProfile,onActivitiesChanged:refreshActivityReviews)',
       ),
     );
     expect(

@@ -78,7 +78,10 @@ void main() {
     final before = await row();
     for (final error in [StateError('failed'), const MissingTransactionHook('journal')]) {
       final result = await days.edit(_date, (_) => throw error);
-      expect(result, isA<StepFailed>().having((s) => s.error, 'cause', same(error)));
+      expect(result, isA<StepFailed>().having((s) => s.error, 'cause',
+          error is MissingTransactionHook
+              ? isA<MissingTransactionHook>().having((e) => e.name, 'name', error.name)
+              : same(error)));
     }
     expect(await days.edit(_date, (_) => JournalDay(_other, [], 'oops')), isA<StepFailed>());
     var calls = 0;

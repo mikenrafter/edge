@@ -52,7 +52,16 @@ void _verify(Map<String, MethodDeclaration> before,
   expect(helpers.keys, unorderedEquals([
     for (final name in _methods) '_ldb${name[0].toUpperCase()}${name.substring(1)}',
     '_ldbSameNote', '_ldbPendingActivityReviews', '_ldbActivityReviewResult',
+    '_ldbEditJournalIn',
   ]));
+  // The D9 read-modify-write adds one keyed read on the caller's handle.
+  // It must use the existing writer without opening another transaction.
+  expect(after['editJournalIn']!.body.toSource(), '=> _ldbEditJournalIn(tx, dayId, change);');
+  final edit = helpers['_ldbEditJournalIn']!.body.toSource();
+  expect(edit, isNot(contains('instance')));
+  expect(edit, isNot(contains('Transaction(')));
+  expect(edit, isNot(contains('.transaction(')));
+  expect(edit, contains('_ldbPutJournal(tx, dayId, jsonEncode(next.tags), next.note)'));
   expect(after.containsKey('_sameNote'), isFalse);
   expect(helpers['_ldbSameNote']!.body.toSource(), before['_sameNote']!.body.toSource());
   expect(after['napOverlapsMainSleep']!.toSource(), before['napOverlapsMainSleep']!.toSource());

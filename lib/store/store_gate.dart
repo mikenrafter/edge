@@ -77,12 +77,15 @@ final class StoreGate {
   Future<Step> step(
     Future<bool> Function(Transaction) body, {
     Future<void> Function()? prepare,
+    int? generation,
   }) async {
     try {
-      await LocalDb.instance;
-      final generation = LocalDb.storeGeneration;
-      await prepare?.call();
-      return switch (await run(body, generation: generation)) {
+      // A caller with an earlier snapshot must reserve against that snapshot.
+      // Otherwise open before capturing, since a cold open advances the epoch.
+      if (generation == null) await LocalDb.instance;
+      final expected = generation ?? LocalDb.storeGeneration;
+      if (generation == null || prepare != null) await prepare?.call();
+      return switch (await run(body, generation: expected)) {
         StoreWriteDone(:final value) =>
           value ? const Done() : const AlreadyDone(),
         StoreWriteRefused(:final state) => StepFailed(StoreRefused(state)),

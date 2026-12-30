@@ -1,6 +1,7 @@
 // Everything the Export screen writes can be picked on Import, and every
 // older export shape still routes where it always did.
 
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -34,7 +35,7 @@ class _FakePathProvider extends PathProviderPlatform {
 /// Records backups and vendor files instead of importing them, and reads the
 /// settings database it is handed while it still exists.
 class _Spy extends AppState {
-  _Spy() : super.forTesting();
+  _Spy() : super.forTesting(journalDays: JournalDayStore());
   final backup = <String>[];
   final vendor = <String>[];
   final backupPrefs = <String, String>{};

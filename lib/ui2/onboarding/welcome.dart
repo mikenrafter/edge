@@ -869,7 +869,11 @@ Future<ImportOutcome> _runImport(
       continue;
     }
     try {
-      final r = await importJournalCsvFile(p, resetGeneration: resetGen);
+      final r = await importJournalCsvFile(
+        p,
+        edit: app.journalDays.capture(),
+        resetGeneration: resetGen,
+      );
       journalRows += r.imported;
       done(p, l?.welcomeJournalDaysWritten(r.imported) ??
           '${r.imported} journal day${r.imported == 1 ? '' : 's'} written');

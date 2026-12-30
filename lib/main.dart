@@ -1,3 +1,4 @@
+import 'journal/journal.dart' show JournalDayStore;
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:provider/provider.dart';
@@ -212,7 +213,10 @@ Future<void> main() async {
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AppState(), lazy: false),
+        ChangeNotifierProvider(
+          create: (_) => AppState(journalDays: JournalDayStore()),
+          lazy: false,
+        ),
         ChangeNotifierProvider<ThemeController>.value(value: theme),
         ChangeNotifierProvider<UnitsController>.value(value: units),
         ChangeNotifierProvider<ClockFormatController>.value(value: clockFormat),

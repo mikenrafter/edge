@@ -13,6 +13,8 @@
 // Honesty: a metric whose value is absent stays absent ("—"); we never fabricate.
 // Profile-gated metrics are null when the profile field is missing.
 
+import '../store/core/small_stores.dart' show StepFailed;
+import '../journal/core/journal_days.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
@@ -67,6 +69,7 @@ typedef TrainingZones = ana.HeartRateZoneSet? Function({
 class LocalRepositoryImpl extends LocalRepository {
   LocalRepositoryImpl({
     required this.getProfileMap,
+    required this.journalDays,
     this.saveProfileFields,
     this.onActivitiesChanged,
     required this.wearableClasses,
@@ -77,6 +80,8 @@ class LocalRepositoryImpl extends LocalRepository {
     _commands = commands(ManualSessionData._(this));
   }
 
+  @override
+  final JournalDays journalDays;
   late final ManualActivityCommands _commands;
 
   final WearableClasses wearableClasses;
@@ -3564,7 +3569,9 @@ class LocalRepositoryImpl extends LocalRepository {
 
   @override
   Future<void> postJournal(String date, List<String> tags, String note) async {
-    await LocalDb.putJournal(date, jsonEncode(tags), note);
+    final replacement = JournalDay(date, tags, note);
+    final result = await journalDays.edit(date, (_) => replacement);
+    if (result case StepFailed(:final error)) throw error;
   }
 
   @override

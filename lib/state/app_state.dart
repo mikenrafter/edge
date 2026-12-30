@@ -1,3 +1,4 @@
+import '../journal/core/journal_days.dart';
 import '../store/core/store_state.dart';
 // AppState — the single ChangeNotifier the UI listens to. Orchestrates the BLE
 // engine, local DB writes (raw-first), live telemetry, and the screen data SEAM.
@@ -199,10 +200,12 @@ bool isStorageRingRefusal(Object error) => error is StorageRingRefusal;
 /// Shared by the foreground app and the two iOS widget refresh paths.
 /// Only a foreground caller can supply the profile writer and review callback.
 LocalRepositoryImpl createLocalRepository({
+  JournalDays journalDays = const UnavailableJournalDays(),
   required Map<String, dynamic>? Function() getProfileMap,
   Future<Map<String, dynamic>> Function(Map<String, dynamic>)? saveProfileFields,
   Future<void> Function()? onActivitiesChanged,
 }) => LocalRepositoryImpl(
+  journalDays: journalDays,
   getProfileMap: getProfileMap,
   saveProfileFields: saveProfileFields,
   onActivitiesChanged: onActivitiesChanged,
@@ -2720,7 +2723,10 @@ class AppState extends ChangeNotifier {
     navRequest.value = t.tab;
   }
 
-  AppState() {
+  // Available during onboarding, before the foreground repository is ready.
+  final JournalDays journalDays;
+
+  AppState({required this.journalDays}) {
     final views = WidgetsBinding.instance.platformDispatcher.views;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     final isHeadless = views.isEmpty || 
@@ -2850,6 +2856,7 @@ class AppState extends ChangeNotifier {
     // lives here.
     PolarLoopLink.profile = () => user;
     repo = createLocalRepository(
+      journalDays: journalDays,
       getProfileMap: () => user,
       saveProfileFields: updateProfile,
       onActivitiesChanged: refreshActivityReviews,
@@ -2892,7 +2899,11 @@ class AppState extends ChangeNotifier {
   /// stream arming throws). When supplied it is used AS GIVEN — its callbacks
   /// are the test's responsibility, not wired back into this AppState.
   @visibleForTesting
-  AppState.forTesting({BleEngine? engine, EcgController? ecg}) {
+  AppState.forTesting({
+    BleEngine? engine,
+    EcgController? ecg,
+    this.journalDays = const UnavailableJournalDays(),
+  }) {
     _background = false;
     _ecg = ecg;
     _gestureController = GestureController(
