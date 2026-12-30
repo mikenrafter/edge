@@ -123,4 +123,111 @@ void main() {
     expect(forwards('txn'), isTrue);
     expect(forwards('db'), isFalse);
   });
+
+  test('vendor_io_keeps_generation_and_transaction', () {
+    const parent = '63a3ca3c5483a911636a5eb129706f9f99b99f3a';
+    final old = Process.runSync('git', ['show', '$parent:lib/data/db.dart']);
+    expect(old.exitCode, 0, reason: '${old.stderr}');
+    final before = _methods(old.stdout as String);
+    final source = File('lib/data/db.dart').readAsStringSync();
+    final after = _methods(source);
+    for (final name in [
+      'putObservations', 'putObservation', 'putVendorSleepEpochs', '_refuseAfterReset',
+    ]) {
+      expect(after[name]!.toSource(), before[name]!.toSource(), reason: name);
+    }
+
+    const reads = [
+      'lastVendorSleepEndTsByDevice', 'vendorSleepNights', 'importedMeasurements',
+      'importedMeasurementsOfKinds', 'importedWorkouts', 'externalHrForSession',
+    ];
+    const writes = [
+      '_putVendorSleepEpochs', 'putImportedMeasurements', 'deleteImportedMeasurementsMissing',
+      'putImportedWorkouts', 'deleteImportedWorkout', 'supersedeImportedWorkout',
+      'deleteImportedWorkoutsFrom', 'deleteImportedWorkoutsMissing', 'appendExternalHr',
+    ];
+    const observations = [
+      '_putObservations', 'deviceDaySteps', 'observationsForDay',
+      'deviceObservationValues', 'deleteOutOfRangeGarminObservations',
+    ];
+    for (final (file, names) in [
+      ('db_vendor_reads.dart', reads),
+      ('db_vendor_writes.dart', writes),
+      ('db.dart', observations),
+    ]) {
+      if (file != 'db.dart') {
+        expect(source.contains("part '$file';"), isTrue, reason: file);
+      }
+      final unit = parseString(content: File('lib/data/$file').readAsStringSync()).unit;
+      final functions = {
+        for (final f in unit.declarations.whereType<FunctionDeclaration>())
+          f.name.lexeme: f.functionExpression,
+      };
+      for (final name in names) {
+        final original = before[name]!;
+        final wrapper = after[name]!;
+        expect(wrapper.parameters!.toSource(), original.parameters!.toSource(), reason: name);
+        expect(wrapper.returnType!.toSource(), original.returnType!.toSource(), reason: name);
+        final stem = name.startsWith('_') ? name.substring(1) : name;
+        final helper = '_ldb${stem[0].toUpperCase()}${stem.substring(1)}';
+        final moved = functions[helper]!;
+        final calls = _Calls(helper);
+        wrapper.accept(calls);
+        final call = calls.calls.single;
+        final transaction = writes.contains(name) || name == '_putObservations';
+        final params = moved.parameters!.parameters;
+        final expected = [
+          transaction ? 'txn' : 'db',
+          if (name == '_putVendorSleepEpochs')
+            ...['sorted', 'spans', 'now', 'deviceId', 'source', 'wholeNights']
+          else
+            for (final p in original.parameters!.parameters) p.name!.lexeme,
+          if (name == 'deleteImportedWorkoutsFrom') 'marks',
+        ];
+        expect(params.map((p) => p.name!.lexeme), expected, reason: name);
+        final args = [
+          for (final p in params)
+            if (p.isNamed) '${p.name!.lexeme}: ${p.name!.lexeme}' else p.name!.lexeme,
+        ];
+        expect(_forwards(call, args), isTrue, reason: name);
+
+        // Check the whole method after inlining, including the cursor loop,
+        // flush before prior-night lookup and all no-op paths before open.
+        final body = (moved.body as BlockFunctionBody).block;
+        final statement = call.thisOrAncestorOfType<Statement>()!;
+        final returnsValue = transaction
+            ? name.endsWith('Missing')
+            : name != 'deleteOutOfRangeGarminObservations';
+        final prefix = returnsValue ? 'return' : 'await';
+        expect(statement.toSource(), '$prefix ${call.toSource()};', reason: name);
+        final sql = body.statements.map((s) => s.toSource()).join(' ');
+        final rebuilt = wrapper.body.toSource().replaceFirst(statement.toSource(), sql);
+        var prior = original.body.toSource()
+            .replaceAll('_kVendorNightChainSec', 'LocalDb._kVendorNightChainSec')
+            .replaceAll('await setCursor(', 'await LocalDb.setCursor(');
+        if (name == 'deviceDaySteps') {
+          prior = prior.replaceFirst('final rows = await (await instance).query(',
+              'final db = await instance; final rows = await db.query(');
+        }
+        expect(rebuilt, prior, reason: name);
+      }
+    }
+  });
+
+  test('vendor writes reject a batch dispatched on the outer database', () {
+    bool forwards(String handle) {
+      const method = '_ldbPutObservations';
+      final calls = _Calls(method);
+      parseString(content: '''
+        void f(dynamic db, dynamic rows, dynamic deviceId, dynamic cursors) {
+          db.scopedTransaction((txn) async {
+            await $method($handle, rows, deviceId, cursors);
+          });
+        }
+      ''').unit.accept(calls);
+      return _forwards(calls.calls.single, ['txn', 'rows', 'deviceId', 'cursors']);
+    }
+    expect(forwards('txn'), isTrue);
+    expect(forwards('db'), isFalse);
+  });
 }
