@@ -7,7 +7,7 @@ import 'dart:math' show min;
 import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart'
     show AnalysisContextCollectionImpl;
 import 'package:analyzer/src/dart/analysis/byte_store.dart'
-    show ByteStore, MemoryByteStore;
+    show MemoryByteStore;
 import 'package:analyzer/src/dart/analysis/file_byte_store.dart'
     show FileByteStore;
 import 'package:analyzer/dart/analysis/results.dart';
@@ -22,6 +22,7 @@ import 'package:analyzer/src/dart/resolver/scope.dart' show NamespaceBuilder;
 import 'package:analyzer/file_system/physical_file_system.dart';
 import 'package:path/path.dart' as p;
 import 'engine.dart';
+import 'summary_store.dart';
 
 String? _sdk() {
   final candidates = [
@@ -304,19 +305,23 @@ class ResolutionCache {
   // Use only a persistent directory controlled by this user, outside the
   // checkout. Analyzer validates its own versioned, content-derived keys.
   // Never store border decisions, Git history or resolved objects here.
-  factory ResolutionCache.forCheck(String worker) {
+  factory ResolutionCache.forCheck(String worker, {ResolutionCache? seed}) {
     final path = Platform.environment['BORDER_ANALYZER_CACHE'];
-    if (path == null || path.isEmpty) return ResolutionCache();
+    if (path == null || path.isEmpty) return seed ?? ResolutionCache();
     Directory(path).createSync(recursive: true);
-    return ResolutionCache._(FileByteStore(path, tempNameSuffix: worker));
+    final store = SummaryStore(FileByteStore(path, tempNameSuffix: worker));
+    if (seed != null) store.map.addAll(seed._bytes.map);
+    return ResolutionCache._(store);
   }
 
   ResolutionCache._(this._bytes);
-  final ByteStore _bytes;
+  final MemoryByteStore _bytes;
 
-  // Isolate.run copies in-memory bytes. A file store has pending writes and
-  // must instead be reopened by its worker with a distinct temp suffix.
-  ResolutionCache? get seed => _bytes is MemoryByteStore ? this : null;
+  // Only send a snapshot of analyzer summaries. A FileByteStore can have
+  // pending writes, so it must never be captured by an isolate closure.
+  ResolutionCache get seed => _bytes is SummaryStore
+      ? ResolutionCache._(MemoryByteStore()..map.addAll(_bytes.map))
+      : this;
 }
 
 // Namespace comparisons require identical Element objects. Keep directives in
@@ -455,14 +460,10 @@ Future<_Results> _batch(
 // Keep the closure outside the coordinator so it cannot capture the session.
 Future<_Results> _worker(
   String lib,
-  ResolutionCache? seed,
-  int index,
+  ResolutionCache seed,
   List<_Library> jobs,
 ) => Isolate.run(() async {
-  final contexts = _contexts(
-    lib,
-    seed ?? ResolutionCache.forCheck('live-$index'),
-  );
+  final contexts = _contexts(lib, seed);
   try {
     return await _batch(lib, contexts, jobs);
   } finally {
@@ -473,7 +474,7 @@ Future<_Results> _worker(
 Future<_Results> _bodies(
   String lib,
   AnalysisContextCollectionImpl contexts,
-  ResolutionCache? seed,
+  ResolutionCache seed,
   List<_Library> jobs,
   int count,
   void Function(String)? report,
@@ -494,7 +495,7 @@ Future<_Results> _bodies(
   }
   report?.call('body libraries=${jobs.length} shards=$count');
   final results = await Future.wait([
-    for (var i = 1; i < count; i++) _worker(lib, seed, i, batches[i]),
+    for (var i = 1; i < count; i++) _worker(lib, seed, batches[i]),
     _batch(lib, contexts, batches.first),
   ]);
   return {for (final result in results) ...result};
@@ -510,6 +511,7 @@ Future<Map<String, SourceFile>> resolveDirectory(
   void Function(String)? report,
 }) async {
   lib = p.normalize(p.absolute(lib));
+  cache ??= ResolutionCache();
   final collection = _contexts(lib, cache);
   final jobs = <_Library>[];
   final deferred = <String, (String, String)>{};
@@ -861,7 +863,7 @@ Future<Map<String, SourceFile>> resolveDirectory(
       final results = await _bodies(
         lib,
         collection,
-        cache?.seed,
+        cache.seed,
         jobs,
         shards,
         report,

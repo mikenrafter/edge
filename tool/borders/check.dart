@@ -296,7 +296,7 @@ Future<(List<Inventory>, BorderPin, List<String>)> _original(
   String? root,
   Inventory baseline,
   bool verbose,
-  ResolutionCache? seed,
+  ResolutionCache seed,
 ) => Isolate.run(() async {
   final progress = verbose ? BorderProgress() : null;
   progress?.start('history');
@@ -307,7 +307,7 @@ Future<(List<Inventory>, BorderPin, List<String>)> _original(
     gitRoot: root,
     requiredPairs: baseline.pairs,
     resolveTypes: baseline.typePairs.isNotEmpty,
-    cache: seed ?? ResolutionCache.forCheck('pin'),
+    cache: ResolutionCache.forCheck('pin', seed: seed),
     progress: progress,
   );
   progress?.complete('pairs=${original.pairs.length}');
@@ -354,8 +354,7 @@ Future<CheckReport> checkDirectory(
   Future<void> pin() async {
     // Two empty stores duplicate the expensive SDK/package linking. Fork
     // after the first relevant library is linked so body work can overlap.
-    // A persistent store already shares summaries between workers.
-    if (cache.seed != null) await linked.future;
+    await linked.future;
     final (snapshots, anchor, timings) = await _original(
       gitRoot,
       baseline,

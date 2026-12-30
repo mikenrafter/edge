@@ -24,6 +24,8 @@ jobs:
   # not the main suite.
   checks:
     runs-on: ubuntu-latest
+    env:
+      FLUTTER_VERSION: 3.41.6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,7 +71,7 @@ jobs:
       # dependency sorted out in the same change.
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.6
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
@@ -95,12 +97,25 @@ jobs:
         run: bash .github/scripts/time_check.sh sql-ownership dart test/guards/sql_ownership_probe.dart
       - name: Check physical preference openers against the shrinking inventory
         run: bash .github/scripts/time_check.sh preference-inventory dart test/guards/preference_inventory.dart
+      # The Flutter version pins Dart too. A lock change can change the
+      # analyzer format. Restore only exact matches and save only from main.
+      - uses: actions/cache/restore@v4
+        id: border-cache
+        with:
+          path: ${{ runner.temp }}/border-summaries
+          key: borders-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
       # Enforce the verdict. Keep timing advisory until fresh workers have
       # enough headroom for the 120-second gate.
       - name: Check module borders and import inventory
         env:
           BORDER_WORKER_TYPE: ubuntu-latest
+          BORDER_ANALYZER_CACHE: ${{ runner.temp }}/border-summaries
         run: bash .github/scripts/time_check.sh borders dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.border-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/border-summaries
+          key: ${{ steps.border-cache.outputs.cache-primary-key }}
       - name: Check folded main numbers
         run: bash .github/scripts/time_check.sh main-numbers dart run tool/check_main_numbers.dart --base "$BORDER_BASE"
 
