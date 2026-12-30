@@ -311,6 +311,10 @@ class ResolutionCache {
 
   ResolutionCache._(this._bytes);
   final ByteStore _bytes;
+
+  // Isolate.run copies in-memory bytes. A file store has pending writes and
+  // must instead be reopened by its worker with a distinct temp suffix.
+  ResolutionCache? get seed => _bytes is MemoryByteStore ? this : null;
 }
 
 Future<Map<String, SourceFile>> resolveDirectory(
@@ -318,6 +322,7 @@ Future<Map<String, SourceFile>> resolveDirectory(
   bool resolveReferences = true,
   ResolutionCache? cache,
   void Function(String)? progress,
+  void Function()? onFirstBody,
 }) async {
   lib = p.normalize(p.absolute(lib));
   final resources = _resources(lib);
@@ -368,6 +373,30 @@ Future<Map<String, SourceFile>> resolveDirectory(
         .source
         .fullName,
   );
+  // Body evidence can only come from an owner or the canonical board. Follow
+  // analyzer's selected libraries, including external packages, private imports,
+  // parts and re-exports. A facade can expose types it never exports by name.
+  // Conditional alternatives are still checked separately by directive().
+  final independent = <LibraryElement>{};
+  bool needsBody(LibraryElement root) {
+    final seen = <LibraryElement>{};
+    final pending = [root];
+    while (pending.isNotEmpty) {
+      final library = pending.removeLast();
+      if (independent.contains(library) || !seen.add(library)) continue;
+      final path = elementPath(library);
+      if (Area(path).owner || path == boardFile) return true;
+      pending.addAll(library.exportedLibraries);
+      for (final fragment in library.fragments) {
+        pending.addAll(fragment.importedLibraries);
+      }
+    }
+    // Only cache a negative after exhausting the entire reachable graph.
+    // In particular a back edge inside a cycle proves nothing by itself.
+    independent.addAll(seen);
+    return false;
+  }
+
   final visited = <String>{};
   try {
     for (var index = 0; index < queue.length; index++) {
@@ -399,9 +428,10 @@ Future<Map<String, SourceFile>> resolveDirectory(
         continue;
       }
       library = elementResult.fragment.element;
-      // Every live library is resolved: facade-owned signatures can expose owners.
-      final bodies = resolveReferences;
+      final bodies = resolveReferences && needsBody(library);
       if (bodies) {
+        onFirstBody?.call();
+        onFirstBody = null;
         final result = await session.getResolvedLibraryByElement(library);
         if (result is! ResolvedLibraryResult) {
           throw FileSystemException('cannot resolve references: $result', path);
@@ -613,7 +643,9 @@ Future<Map<String, SourceFile>> resolveDirectory(
           final parent = local(library.firstFragment.source.fullName);
           edges.add(BorderEdge(from, parent, 'part-of'));
         }
-        if (bodies) {
+        // Direct and conditional import evidence and library/part grouping
+        // apply even when there was no reason to resolve a body.
+        if (resolveReferences) {
           unitUses[from] = (
             local(library.firstFragment.source.fullName),
             references,

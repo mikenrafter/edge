@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -294,6 +295,7 @@ Future<(List<Inventory>, BorderPin, List<String>)> _original(
   String? root,
   Inventory baseline,
   bool verbose,
+  ResolutionCache? seed,
 ) => Isolate.run(() async {
   final progress = verbose ? BorderProgress() : null;
   progress?.start('history');
@@ -304,7 +306,7 @@ Future<(List<Inventory>, BorderPin, List<String>)> _original(
     gitRoot: root,
     requiredPairs: baseline.pairs,
     resolveTypes: baseline.typePairs.isNotEmpty,
-    cache: ResolutionCache.forCheck('pin'),
+    cache: seed ?? ResolutionCache.forCheck('pin'),
     progress: progress,
   );
   progress?.complete('pairs=${original.pairs.length}');
@@ -329,21 +331,33 @@ Future<CheckReport> checkDirectory(
   late final List<Inventory> history;
   late final BorderPin original;
 
+  final cache = ResolutionCache.forCheck('live');
+  final linked = Completer<void>();
+  void ready() {
+    if (!linked.isCompleted) linked.complete();
+  }
+
   Future<void> live() async {
     progress?.start('live');
     files = await resolveDirectory(
       lib,
-      cache: ResolutionCache.forCheck('live'),
+      cache: cache,
       progress: progress?.unit,
-    );
+      onFirstBody: ready,
+    ).whenComplete(ready);
     progress?.complete('files=${files.length}');
   }
 
   Future<void> pin() async {
+    // Two empty stores duplicate the expensive SDK/package linking. Fork
+    // after the first relevant library is linked so body work can overlap.
+    // A persistent store already shares summaries between workers.
+    if (cache.seed != null) await linked.future;
     final (snapshots, anchor, timings) = await _original(
       gitRoot,
       baseline,
       progress != null,
+      cache.seed,
     );
     history = snapshots;
     original = anchor;
