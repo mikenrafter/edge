@@ -186,4 +186,56 @@ void main() {
     await db.transaction((txn) => repairFeatureTables(txn, dev: true));
     expect(await _tables(db), contains('dev_log'));
   });
+
+  // why: zone history travels with a full copy and nothing else does; a claim
+  //      from another phone would suppress this one's action (data spec, D7/D8).
+  // catches: a claim described as a record; either table in a report, a slice
+  //      or the coach; zone history lost when a damaged file is rebuilt.
+  test('claims_stay_here_and_zones_travel_in_full_copies', () async {
+    final db = await LocalDb.instance;
+    const span = {'start_ms': 1790000000000, 'zone_id': 'Asia/Tokyo', 'offset_min': 540};
+    const claim = {'feature': 'journal', 'key': 'a', 'at_ms': 1,
+        'forget_after_ms': 1790000000000};
+    await db.insert('zone_span', span);
+    await db.insert('feature_claim', claim);
+    for (final name in ['zone_span', 'feature_claim']) {
+      final table = storedTables.singleWhere((t) => t.name == name);
+      expect(table.privateWords, isTrue, reason: name);
+      expect(jsonDecode(await CoachDb.runCoachSql('SELECT * FROM $name'))['error'],
+          isNotNull, reason: name);
+      expect(kSliceTables[name]!.$1, SliceKeep.none);
+    }
+    expect((storedTables.singleWhere((t) => t.name == 'feature_claim').growth
+        as KeptFor).age, const Duration(days: 14));
+    expect(LocalDb.salvageTablesForTest, contains('zone_span'));
+    expect(LocalDb.salvageTablesForTest, isNot(contains('feature_claim')));
+
+    Future<Set<String>> tablesIn(String path) async {
+      final copy = await databaseFactory.openDatabase(path,
+          options: OpenDatabaseOptions(readOnly: true, singleInstance: false));
+      try {
+        return await _tables(copy);
+      } finally {
+        await copy.close();
+      }
+    }
+    expect((await tablesIn(await exportRecentSlice()))
+        .intersection({'zone_span', 'feature_claim'}), isEmpty);
+    final backup = await LocalDb.exportCopy(includePrefs: true);
+    expect((await tablesIn(backup)).intersection({'zone_span', 'feature_claim'}),
+        {'zone_span'});
+
+    // An older or edited file may still carry claims. They are refused.
+    final edited = await databaseFactory.openDatabase(backup,
+        options: OpenDatabaseOptions(singleInstance: false));
+    await edited.execute('CREATE TABLE feature_claim (feature TEXT, key TEXT, '
+        'at_ms INTEGER, forget_after_ms INTEGER)');
+    await edited.insert('feature_claim', claim);
+    await edited.close();
+    await LocalDb.wipeAll();
+    expect(await (await LocalDb.instance).query('zone_span'), isEmpty);
+    await LocalDb.importFromDbFile(backup);
+    expect(await (await LocalDb.instance).query('zone_span'), [span]);
+    expect(await (await LocalDb.instance).query('feature_claim'), isEmpty);
+  });
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/app_owners.dart';
 import 'package:openstrap_edge/band/core/band_board.dart';
@@ -8,6 +9,15 @@ import 'package:openstrap_edge/sync/background_sync.dart';
 import 'package:openstrap_edge/sync/headless_gate.dart';
 
 void main() {
+  // why: only the app's own start watches the zone, and never before the first
+  //      frame can ship. A wake borrows owners without starting that work.
+  test('D8 main starts the foreground owners once, after runApp', () {
+    String code(String path) => File(path).readAsStringSync();
+    final main = code('lib/main.dart');
+    expect('.startForeground()'.allMatches(main), hasLength(1));
+    expect(main.indexOf('.startForeground()'), greaterThan(main.indexOf('runApp(')));
+    expect(code('lib/sync/background_sync.dart'), isNot(contains('startForeground')));
+  });
   test('R9 repeated skipped wakes retain the app startup lifetime', () async {
     final app = buildOwners();
     bandBoard.mainAlarmOn = true;
