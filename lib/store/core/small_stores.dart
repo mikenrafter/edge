@@ -1,5 +1,8 @@
 // What features see of the small stores. The owners sit beside this folder and
 // are built by `buildSmallStores`, which main calls.
+import 'package:sqflite/sqflite.dart' show Transaction;
+
+import 'tables.dart' show EraseKind;
 
 /// What a small write did. The caller must look at it.
 sealed class Step {
@@ -57,4 +60,76 @@ abstract interface class ZoneLog {
   /// [saw] for a zone that must first be read. A store replaced while [sample]
   /// runs refuses the result.
   Future<Step> observe(Future<ZoneSample> Function() sample);
+}
+
+/// Deletes one item and marks it as deleted, so no backup brings it back. The
+/// item's own table must have registered an `EraseOwner`. A reset clears the
+/// marks and makes none.
+abstract interface class EraseLog {
+  /// AlreadyDone when there is no such item; that leaves no mark. On
+  /// [StepFailed] the item is still there.
+  Future<Step> delete(EraseKind kind, String id);
+
+  /// [delete] for a caller that is already writing: true if it deleted the
+  /// item. It throws on failure, so the caller's write rolls back too.
+  Future<bool> deleteIn(Transaction txn, EraseKind kind, String id);
+
+  /// When this id was last deleted, or null. An item made again under the same
+  /// id needs a later edit stamp, or the next restore removes it.
+  Future<int?> erasedAt(Transaction txn, EraseKind kind, String id);
+}
+
+/// One listed row. [bytes] and [why] are from when it was first seen.
+final class UnreadableRow {
+  const UnreadableRow({
+    required this.table, required this.rowKey, required this.bytes,
+    required this.firstSeenMs, required this.why,
+  });
+  final String table, why;
+
+  /// The full key as a JSON list.
+  final String rowKey;
+  final int bytes, firstSeenMs;
+}
+
+enum SourceState { unreadable, readable, missing }
+
+/// What a listed row holds now. [contents] can be private and is only for
+/// comparing on erase: never show, log or store it.
+final class InspectedRow {
+  const InspectedRow(this.row, this.state, {this.bytes, this.contents});
+  final UnreadableRow row;
+  final SourceState state;
+
+  /// The size now, when it is unreadable.
+  final int? bytes;
+  final Map<String, Object?>? contents;
+}
+
+/// Rows that could not be read. They stay where they are, and listed, until
+/// the wearer erases them one at a time. Raw band records are never listed.
+abstract interface class UnreadableRows {
+  /// Report a row whose own contents cannot be decoded, never a read that
+  /// failed. [key] is its full key in the order of the table's `mergeKey`,
+  /// [bytes] the encoded size, and [why] a short code such as `bad_json`,
+  /// without anything from the row. AlreadyDone keeps the first report. On
+  /// [StepFailed] carry on with the other rows; the next read reports again.
+  Future<Step> saw(String table, List<Object> key,
+      {required int bytes, required String why});
+
+  Future<({int count, int bytes})> total();
+
+  /// At most 400 rows in a fixed order, starting after [after].
+  Future<List<UnreadableRow>> page({UnreadableRow? after});
+
+  /// Looks at the row itself. Throws if no owner can verify it.
+  Future<InspectedRow> inspect(UnreadableRow row);
+
+  /// Deletes the inspected row and its listing together. Fails, and deletes
+  /// nothing, if the row is no longer the same. This leaves no deletion mark,
+  /// so a restore may bring back an older copy.
+  Future<Step> erase(InspectedRow target);
+
+  /// Drops only the listing, and only if the row is readable again or gone.
+  Future<Step> dismiss(UnreadableRow row);
 }

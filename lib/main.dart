@@ -222,8 +222,8 @@ Future<void> main() async {
       child: const OpenStrapApp(),
     ),
   );
-  final (:claims, :zones) = buildSmallStores();
-  owners.startForeground(claims: claims, zones: zones);
+  final stores = buildSmallStores();
+  owners.startForeground(claims: stores.claims, zones: stores.zones);
 }
 
 /// Run an optional startup init, swallowing (but logging) any failure so it can

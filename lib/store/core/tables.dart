@@ -34,6 +34,7 @@ final class StoredTable {
     this.additions = const {},
     this.editStamp,
     this.eraseOwner,
+    this.unreadableOwner,
     this.selectedBy = const [],
     this.privateWords = false,
     this.devOnly = false,
@@ -49,6 +50,8 @@ final class StoredTable {
   // stores that same opaque ID, never the private row or its file path.
   final EraseOwner? eraseOwner;
   EraseKind? get eraseKind => eraseOwner?.kind;
+  // Lets rows that cannot be read be listed and erased one at a time.
+  final UnreadableOwner? unreadableOwner;
   final List<String> selectedBy;
   final bool privateWords;
   final bool devOnly;
@@ -97,6 +100,17 @@ abstract interface class EraseOwner {
   Future<List<Map<String, Object?>>> inspect(Database stage, String id);
   Future<List<Map<String, Object?>>> read(Transaction txn, String id);
   Future<int> remove(Transaction txn, String id);
+}
+
+/// Each owner supplies its own fixed SQL for one table. A key has the values
+/// of the table's `mergeKey`, in that order.
+abstract interface class UnreadableOwner {
+  /// The whole row, or up to two if the key is not unique.
+  Future<List<Map<String, Object?>>> read(Transaction txn, List<Object> key);
+
+  /// The encoded size of a row that cannot be decoded, or null if it can.
+  int? unreadableBytes(Map<String, Object?> row);
+  Future<int> remove(Transaction txn, List<Object> key);
 }
 
 /// The source supplies values only. Only a local description can name a
@@ -230,6 +244,19 @@ const zoneSpanTable = StoredTable(
   privateWords: true,
 );
 
+const unreadableRowTable = StoredTable(
+  'unreadable_row', StoredKind.running,
+  create: 'CREATE TABLE IF NOT EXISTS unreadable_row ('
+      'table_name TEXT NOT NULL, row_key TEXT NOT NULL, '
+      'bytes INTEGER NOT NULL, first_seen_ms INTEGER NOT NULL, '
+      'why TEXT NOT NULL, PRIMARY KEY (table_name, row_key))',
+  mergeKey: ['table_name', 'row_key'],
+  // Kept until erased. Up to a hundred new faults a year at about 200 bytes
+  // with the index.
+  growth: KeptForever(bytesPerYear: 20000),
+  privateWords: true,
+);
+
 const devLogTable = StoredTable(
   'dev_log', StoredKind.running,
   create: 'CREATE TABLE IF NOT EXISTS dev_log ('
@@ -245,6 +272,7 @@ const devLogTable = StoredTable(
 final kFeatureStores = List<FeatureStore>.unmodifiable([
   const FeatureStore('store', tables: [
     buildLineTable, devLogTable, erasedTable, featureClaimTable, zoneSpanTable,
+    unreadableRowTable,
   ], files: storedFolders),
   for (final entry in settingsByFeature.entries)
     FeatureStore(entry.key, settings: entry.value),

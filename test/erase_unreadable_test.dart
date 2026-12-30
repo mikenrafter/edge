@@ -176,10 +176,10 @@ void main() {
     }
     expect(await scan(), [2]);
     expect(await listed(), [
-      {'table_name': 'fixture_damaged', 'row_key': r'["a\",\"1",2]',
-        'bytes': 2, 'first_seen_ms': 1000, 'why': 'bad_json'},
       {'table_name': 'fixture_damaged', 'row_key': '["a",1]',
         'bytes': 8, 'first_seen_ms': 1000, 'why': 'bad_json'},
+      {'table_name': 'fixture_damaged', 'row_key': r'["a\",\"1",2]',
+        'bytes': 2, 'first_seen_ms': 1000, 'why': 'bad_json'},
     ]);
     final first = await listed();
     now = 5000;
@@ -298,6 +298,7 @@ void main() {
     await db.execute('CREATE VIEW fixture_damaged AS SELECT * FROM moved');
     await db.execute('CREATE TRIGGER through INSTEAD OF DELETE ON fixture_damaged '
         'BEGIN DELETE FROM moved WHERE slot = OLD.slot; END');
+    await expectLater(list.inspect(rows['["a",5]']!), throwsStateError);
     expect(await list.erase(targets[5]!), failed<StateError>());
     expect(await db.query('moved'), hasLength(4));
   });

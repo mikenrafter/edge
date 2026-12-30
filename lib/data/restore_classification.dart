@@ -46,6 +46,7 @@ const kRestoreClassification = <String, RestoreClass>{
   'dev_log': RestoreClass.localOnly,
   'feature_claim': RestoreClass.localOnly,
   'zone_span': RestoreClass.merge,
+  'unreadable_row': RestoreClass.localOnly,
   'session_ceiling_rev': RestoreClass.rebuildable,
   'sleep_nap': RestoreClass.merge,
   'sleep_override': RestoreClass.merge,

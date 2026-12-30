@@ -26,3 +26,5 @@
 - Step: what a small write did. Done, already done or failed. A failure is never reported as already done.
 - Claim: the right to do one thing once, held under a feature and a key until its own end time, at most 14 days. It never leaves the phone.
 - Zone span: the time from one recorded change of the phone's time zone or offset to the next. Its row holds the start.
+- Erase mark: the record that one alarm, note or moment was deleted, with the time. It travels in backups, so a restore cannot bring the item back.
+- Unreadable row: a stored row whose own contents cannot be decoded. It stays in its table and is listed until the wearer erases it.
