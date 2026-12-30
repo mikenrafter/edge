@@ -8,11 +8,13 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/export_retention.dart';
 import 'package:openstrap_edge/data/models.dart' show kGateDroppedReason;
 import 'package:openstrap_edge/data/storage_operation.dart';
+import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/store/core/tables.dart';
 import 'package:openstrap_edge/store/store_gate.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../import_bulk_restore_test.dart' show archiveRow, archiveSecond;
 import 'backup_support.dart';
 import 'description_merge_test.dart' show sample;
 
@@ -87,6 +89,11 @@ void main() {
     }
     await env.seedData();
     await archiveDroppedFrame();
+    // Catches: reset deletes live samples but skips the compressed history.
+    await db.insert(
+      'substrate_archive',
+      archiveRow([archiveSecond(1790000000, 65)]),
+    );
     await db.insert('dev_log', {'id': 3, 'at_ms': 21});
     await db.insert('erased', {'kind': 'note', 'id': 'n', 'at_ms': 42});
     await db.insert('sessions', {
@@ -219,6 +226,22 @@ void main() {
       expect(await (await LocalDb.instance).query('decoded_onehz'), isEmpty);
     },
   );
+
+  // Why: a successful row wipe can leave a private copy on disk.
+  // Catches: resetAllData logs the listing failure but returns success.
+  test('AppState reports a set-aside left behind by reset', () async {
+    final saved = await File('$live.newer-1-2').writeAsString('private');
+    final app = AppState.forTesting();
+    addTearDown(app.dispose);
+    final result = await IOOverrides.runZoned(
+      app.resetAllData,
+      createDirectory: (path) => path == env.root.path
+          ? _InterruptedListing(const [])
+          : Zone.root.run(() => Directory(path)),
+    );
+    expect(await saved.readAsString(), 'private');
+    expect(result, contains('set-aside'));
+  });
 
   test(
     'interrupted cleanup reports leftovers and retries orphan sidecars',

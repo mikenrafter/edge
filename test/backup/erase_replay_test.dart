@@ -192,7 +192,8 @@ void main() {
     expect(result.report.mayShowPrivateWords(), isFalse);
   });
 
-  test('salvage reports the first durable marker page when the second fails', () async {
+  Future<void> seedTwoMarkerPages() async {
+    await Directory(env.dbDir).create(recursive: true);
     final path = await sourceFile(env, [
       for (var i = 0; i < 401; i++) marker('note', 'n$i', 30),
     ]);
@@ -201,11 +202,26 @@ void main() {
     await seed.execute('CREATE TABLE metric_series (bogus INTEGER)');
     await seed.close();
     await File(path).copy('${env.dbDir}/${LocalDb.dbName}');
+    LocalDb.lastRebuild = null;
+  }
+
+  // Why: an older backup must not revive deletions beyond the first page.
+  // Catches: salvage stops after 400 even when the final marker is readable.
+  test('salvage retains and reports all 401 markers across pages', () async {
+    await seedTwoMarkerPages();
+    final db = await LocalDb.instance;
+    final rebuild = LocalDb.lastRebuild!;
+    addTearDown(() => deleteDatabase(rebuild.quarantinePath));
+    expect(await db.query('erased'), hasLength(401));
+    expect(rebuild.salvaged['erased'], 401);
+  });
+
+  test('salvage reports the first durable marker page when the second fails', () async {
+    await seedTwoMarkerPages();
     var page = 0;
     LocalDb.debugBeforePageCommit = (_) async {
       if (++page == 2) throw StateError('second page failed');
     };
-    LocalDb.lastRebuild = null;
     final db = await LocalDb.instance;
     final rebuild = LocalDb.lastRebuild!;
     addTearDown(() => deleteDatabase(rebuild.quarantinePath));

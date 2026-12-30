@@ -78,6 +78,10 @@ void main() {
   group('t_18_d7', () {
     for (final mode in ['attached', 'row', 'archive']) {
       test('failed_paged_merge_invalidates_generation $mode', () async {
+        // Catches: without the barrier, a foreground WAL reader can see page
+        // one while page two holds the writer. A writer-only read always waits.
+        await LocalDb.setForeground(true);
+        addTearDown(() => LocalDb.setForeground(false));
         final table = await source(mode);
         final before = LocalDb.storeGeneration;
         final identity = await LocalDb.storeIdentity();
@@ -85,7 +89,10 @@ void main() {
         final atSecond = Completer<void>(), release = Completer<void>();
         final finished = Completer<void>();
         Future<int> read() => LocalDb.withReadExecutor(
-          (x) async => (await x.query(table, limit: 1)).length,
+          (x) async {
+            expect(x, isNot(same(db)), reason: 'must use the WAL reader');
+            return (await x.query(table, limit: 1)).length;
+          },
         );
         // Delay delivery, never the read lease. A held lease would block
         // retirement before the first page could start.
@@ -112,11 +119,16 @@ void main() {
         await Future.any([atSecond.future, failed]);
         final mid = LocalDb.storeGeneration;
         final committed = progress.committed;
-        var admitted = false;
-        final queued = read().whenComplete(() => admitted = true);
-        await Future<void>.delayed(Duration.zero);
-        final blocked = !admitted;
-        release.complete();
+        final queued = read();
+        final bool blocked;
+        try {
+          blocked = await queued.then((_) => false).timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () => true,
+          );
+        } finally {
+          release.complete();
+        }
         await failed;
         finished.complete();
         await stamp;

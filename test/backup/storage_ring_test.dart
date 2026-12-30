@@ -10,6 +10,7 @@ import 'package:openstrap_edge/data/backup_storage.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/data/substrate_archive.dart';
+import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/state/alarm_schedule.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/sync/background_sync.dart';
@@ -95,6 +96,45 @@ void main() {
       },
     );
   }
+
+  // Why: a deferred re-encode alone says nothing about the raw prune.
+  // Catches: the heavy pass drops the alarm check before and inside pruning.
+  test('a heavy pass defers the decoded prune until the alarm clears', () async {
+    final db = await LocalDb.instance;
+    const edge = 1790000000;
+    final old = edge - const Duration(days: 20).inSeconds;
+    final batch = db.batch();
+    for (final start in [old, edge]) {
+      for (var i = 0; i < 120; i++) {
+        final ts = start + i;
+        batch.insert('decoded_onehz', {
+          'device_id': '',
+          'rec_ts': ts,
+          'counter': ts,
+          'ts_ms': ts * 1000,
+          'hr': 60,
+        });
+      }
+    }
+    await batch.commit(noResult: true);
+    Future<int> rowsBeforeEdge() async => (await db.query(
+      'decoded_onehz',
+      columns: ['rec_ts'],
+      where: 'rec_ts < ?',
+      whereArgs: [edge],
+    )).length;
+
+    Future<int> pass(StorageRingWindow window) => DerivationEngine.scheduled(
+      background: true,
+      ringWindow: () => window,
+    ).run(const Profile(), heavy: true);
+
+    await pass(const StorageRingWindow(untilRing: Duration(minutes: 1)));
+    expect(await rowsBeforeEdge(), 120);
+    await pass(const StorageRingWindow());
+    expect(await rowsBeforeEdge(), 0);
+    expect(await db.query('decoded_onehz'), hasLength(120));
+  });
 
   test(
     'headless cleanup sees a deadline beyond the first alarm page',
@@ -286,6 +326,26 @@ void main() {
     const ended = StorageRingWindow(ringing: false);
     expect(ended.shouldYield, isFalse);
     expect(ended.shouldRefuse, isFalse);
+  });
+
+  // Why: a deferred scheduled backup must still be due after the alarm.
+  // Catches: AppState stops forwarding the alarm window to the exporter.
+  test('AppState defers a due backup until the alarm clears', () async {
+    await Prefs.reload();
+    Prefs.setString(Prefs.backupCadence, BackupCadence.daily.name);
+    final app = _App()..due = true;
+    addTearDown(app.dispose);
+    final folder = await backupDirectory();
+    expect(app.backupCadence, BackupCadence.daily);
+    await app.runBackupIfDue();
+    expect(folder.listSync(), isEmpty);
+    expect(app.lastBackupAt, isNull);
+
+    app.due = false;
+    await app.runBackupIfDue();
+    expect(app.lastBackupError, isNull);
+    expect(folder.listSync().whereType<File>(), hasLength(1));
+    expect(app.lastBackupAt, isNotNull);
   });
 
   for (final boundary in ['queued', 'snapshot', 'write', 'rename', 'delete']) {
