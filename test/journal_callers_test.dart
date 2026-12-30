@@ -69,6 +69,18 @@ void main() {
     expect(find.text('home'), findsOneWidget);
   });
 
+  testWidgets('one tag removal preserves other occurrences and old taps', (t) async {
+    final repo = _Repo();
+    repo.rows[date] = JournalDay(date, ['sick', 'sick', old, old], 'note');
+    await show(t, const JournalCompose(date: date), repo);
+    await t.tap(find.text('sick').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save').first);
+    await t.pumpAndSettle();
+    expect(repo.rows[date]!.tags, ['sick', old, old]);
+    expect(repo.rows[date]!.note, 'note');
+  });
+
   testWidgets('failed_save_keeps_text_and_says_unsaved', (t) async {
     final repo = _Repo();
     final app = await show(t, const JournalCompose(date: date), repo);

@@ -120,9 +120,9 @@ void main() {
       expect(p.rejected.single.reason, contains('nothing to import'));
     });
 
-    test('duplicate tags on one day collapse', () {
-      final p = parse('date,tags,note\n2026-01-01,"a; a; b",\n');
-      expect(p.rows.single.tags, ['a', 'b']);
+    test('duplicate tags retain their order and count', () {
+      final p = parse('date,tags,note\n2026-01-01,"moment 12:30; b; moment 12:30",\n');
+      expect(p.rows.single.tags, ['moment 12:30', 'b', 'moment 12:30']);
     });
 
     test('blank lines are skipped, not rejected', () {

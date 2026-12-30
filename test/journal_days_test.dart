@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/journal_fields.dart';
@@ -136,6 +137,99 @@ void main() {
     final actual = await LocalDb.journalRows();
     expect(jsonDecode(actual.single['tags_json'] as String), [tag, tag],
       reason: 'Compatibility replacement preserves repeated historical tags');
+  });
+
+  test('a loaded journal capture survives reopening the same store', () async {
+    final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+    final edit = days.capture();
+    final save = repo.captureJournalSave();
+    final identity = await LocalDb.storeIdentity();
+    await LocalDb.close();
+    db = await LocalDb.instance;
+    expect(await LocalDb.storeIdentity(), identity);
+    expect(await edit(_date, (_) => JournalDay(_date, [], 'reopened')), isA<Done>());
+    var called = false;
+    await save(() async { called = true; });
+    expect(called, isTrue);
+    expect((await row())['note'], 'reopened');
+  });
+
+  test('a sheet continues after a closed handle between rows', () async {
+    final file = await sheet();
+    await file.writeAsString('$_other,,third\n', mode: FileMode.append);
+    final edit = days.capture();
+    final result = await importJournalCsvFile(file.path, edit: (day, change) async {
+      if (day == _second) await LocalDb.close();
+      return edit(day, change);
+    });
+    expect(result.imported, 3);
+    db = await LocalDb.instance;
+    expect((await row(_other))['note'], 'third');
+  });
+
+  test('wipe, merge and installing a copy invalidate both save paths', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await LocalDb.putJournal(_date, '[]', 'copy');
+    final original = await LocalDb.storeIdentity();
+    final copy = await LocalDb.exportCopy();
+    // A legacy or raw copy can carry this very store's identity.
+    final stage = await openDatabase(copy, singleInstance: false);
+    try {
+      await stage.execute('CREATE TABLE IF NOT EXISTS store_identity ('
+          'singleton INTEGER PRIMARY KEY, id TEXT NOT NULL)');
+      await stage.insert('store_identity', {'singleton': 1, 'id': original},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    } finally {
+      await stage.close();
+    }
+    final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+    Future<void> check(Future<void> Function() replace) async {
+      final before = await LocalDb.storeIdentity();
+      final edit = days.capture();
+      final save = repo.captureJournalSave();
+      var called = false;
+      await replace();
+      db = await LocalDb.instance;
+      expect(await LocalDb.storeIdentity(), isNot(before));
+      expect(await edit(_date, (d) { called = true; return d; }), isA<StepFailed>());
+      await expectLater(save(() async { called = true; }), throwsStateError);
+      expect(called, isFalse);
+    }
+    await check(() => LocalDb.restoreStoreCopy(copy, freeBytes: () async => 1 << 30));
+    await check(() async { await LocalDb.wipeAll(); });
+    await check(() async { await LocalDb.importFromDbFile(copy); });
+    expect((await row())['note'], 'copy');
+  });
+
+  test('only explicit replacement repairs damaged tags', () async {
+    final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+    await LocalDb.putJournal(_date, '[', 'keep');
+    expect(await days.edit(_date, (day) => day), isA<StepFailed>());
+    expect((await row())['tags_json'], '[');
+    await repo.postJournal(_date, [tag, tag], 'repaired');
+    expect(jsonDecode((await row())['tags_json'] as String), [tag, tag]);
+    await LocalDb.putJournal(_date, '[1]', 'keep');
+    final file = await sheet();
+    expect((await importJournalCsvFile(file.path, edit: days.capture())).imported, 2);
+    expect((await row())['note'], 'replacement');
+  });
+
+  test('draft tag additions and removals count occurrences', () {
+    final one = JournalDay(_date, [tag], '');
+    final two = JournalDay(_date, [tag, tag], '');
+    expect(one.applyDraft(one, two).tags, two.tags);
+    expect(two.applyDraft(two, one).tags, one.tags);
+    final current = JournalDay(_date, ['other', tag, tag, 'new'], '');
+    expect(current.applyDraft(two, one).tags, ['other', tag, 'new']);
+    expect(current.applyDraft(one, two).tags, current.tags);
+    expect(current.applyDraft(two, two).tags, current.tags);
+  });
+
+  test('independent notes on an empty day start on separate lines', () {
+    final empty = JournalDay(_date, [], '');
+    final first = JournalDay(_date, [], 'Had coffee');
+    final next = JournalDay(_date, [], 'Slept badly');
+    expect(first.applyDraft(empty, next).note, 'Had coffee\nSlept badly');
   });
 
   test('only the same submitted draft is a replay', () async {
