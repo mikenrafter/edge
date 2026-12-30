@@ -33,6 +33,7 @@ import 'package:openstrap_edge/ui2/activity/live.dart';
 import 'package:openstrap_edge/sync/paired_device.dart';
 import 'package:openstrap_edge/sync/sync_policy.dart' show ClockRef;
 
+import 'support/app_state_sync_harness.dart' show SyncTimers;
 import 'support/app_state_workout_harness.dart' show backdate;
 
 void main() {
@@ -896,19 +897,29 @@ void main() {
       final app = connected(150);
       addTearDown(app.dispose);
       addTearDown(LiveDraft.clear);
+      // The stop awaits real storage, so a short real tail can end inside it.
+      // Hold the tail's timer until the test ends it.
+      final timers = SyncTimers();
+      final banked = Completer<void>();
       var derives = 0;
-      app
-        ..strapTailFor = const Duration(milliseconds: 20)
-        ..onStrapTailBanked = () => derives++;
-      app.startWorkout(type: 'other');
-      backdate(app, const Duration(minutes: 2));
-      await app.stopWorkout();
+      app.onStrapTailBanked = () {
+        derives++;
+        if (!banked.isCompleted) banked.complete();
+      };
+      await runZoned(() async {
+        app.startWorkout(type: 'other');
+        backdate(app, const Duration(minutes: 2));
+        await app.stopWorkout();
+      }, zoneSpecification: timers.spec);
       expect(derives, 0, reason: 'the tail is not recorded yet');
-      for (var i = 0; i < 100 && derives == 0; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      expect(app.strapTailRunning, isTrue);
+      timers.activeOneShot(app.strapTailFor).single.fire();
       expect(app.strapTailRunning, isFalse, reason: 'disarmed at its end');
+      await banked.future.timeout(const Duration(seconds: 10));
+      await pumpEventQueue();
       expect(derives, 1, reason: 'HRR is read off the tail once it is banked');
+      expect(timers.activeOneShot(app.strapTailFor), isEmpty,
+          reason: 'one stop records one tail');
     });
 
     test('a workout deleted inside its tail disarms at once', () async {
