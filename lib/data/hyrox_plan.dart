@@ -27,6 +27,11 @@
 //    indoor/outdoor choice (unlike triathlon): the runs happen on an indoor
 //    track and no segment arms GPS.
 
+import 'package:openstrap_protocol/openstrap_protocol.dart' show EventId;
+
+/// Double-tap event id, the only gesture the firmware emits today.
+const int kHyroxDoubleTapEventId = EventId.doubleTap;
+
 /// Current serialization version of [HyroxPlan.toJson]. Readers refuse a
 /// newer major version instead of silently dropping fields they do not know.
 const int kHyroxPlanVersion = 1;

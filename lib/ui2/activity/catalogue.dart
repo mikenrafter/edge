@@ -1,116 +1,35 @@
-// The activity vocabulary — ~70 things a person actually does, in eight
-// groups, each carrying a published MET value except the one row that names
-// no activity at all.
-//
-// Why MET and not a made-up "intensity": a calorie figure has to come from
-// somewhere, and "somewhere" is Ainsworth et al., Compendium of Physical
-// Activities (2011 update, Med Sci Sports Exerc 43(8):1575-81). The arithmetic
-// is one line — kcal = MET × 3.5 × kg / 200 × minutes — and it needs body
-// weight, which the app may not have. So [Activity.kcal] returns null rather
-// than a number, and the screens say so. A fabricated calorie count is worse
-// than no calorie count, because it looks the same as a measured one.
-//
-// The app's stored workout vocabulary is the free-form `sessions.type` TEXT
-// column, so this table needs no schema of its own: [byName] maps a stored
-// type back to its entry, and an unknown type simply falls through to null.
+// Presentation for the activity catalogue, plus the exercise picker data.
 
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../days/core/activity_catalogue.dart' as facts;
 import '../../l10n/app_localizations.dart';
 import '../theme.dart';
 
+export '../../days/core/activity_catalogue.dart'
+    show Track, loadCarried, distanceEntered;
+
 part 'wger_exercises.g.dart';
 
-/// How a session is tracked — which decides which live screen it opens, and
-/// therefore which parameters the user is asked for.
-enum Track {
-  /// Strength — reps, load, rest. Entered, never measured.
-  sets,
-
-  /// Running, cycling, swimming, rowing — distance and pace.
-  distance,
-
-  /// Sports and classes — anything simply timed.
-  duration,
-
-  /// HIIT, circuits, tabata — work/rest rounds.
-  interval,
-
-  /// Yoga, stretching, breathwork — time, breath, stillness.
-  stillness,
-}
-
-class Activity {
-  final String name;
+class Activity extends facts.ActivityFacts {
   final IconData icon;
   final Color color;
-  final Track track;
 
-  /// Metabolic equivalent of task — the honest basis for a calorie estimate.
-  /// Compendium of Physical Activities, Ainsworth et al.
-  ///
-  /// NULL for a row the compendium cannot price. 'General workout' means the
-  /// user did not say what they did, and the compendium prices named
-  /// activities; 'Padel' is named but has no compendium row at all. Every number that could go here
-  /// would be a stand-in — which is the 'Custom activity' mistake below,
-  /// whose MET of 4.0 was invented. So [kcal] returns null, the picker and
-  /// the setup screen show no estimate, and the session still gets a REAL
-  /// calorie figure afterwards: the post-session estimator in
-  /// `compute/manual_session.dart` works from heart rate and never reads a
-  /// MET. The guess is what is missing, not the calories.
-  final double? met;
+  const Activity(super.name, this.icon, this.color, super.track, super.met,
+      {super.gps, super.private, super.gait});
 
-  /// Whether a route is worth recording. GPS activities get the map.
-  final bool gps;
-
-  /// Defaults the session's privacy toggle on. Not a different kind of
-  /// activity — a different default, which the user can flip either way.
-  final bool private;
-
-  /// Locomotion on foot, so the strap's 100 Hz pedometer may count its steps.
-  ///
-  /// NOT the same question as [gps] — cycling records a route and takes no
-  /// steps; a treadmill takes steps and records nothing. Default false: an
-  /// activity is only gait when someone has said so, because the failure is
-  /// silent and expensive. Wrist step error is UNBOUNDED ABOVE on rhythmic arm
-  /// work (OxWalk: +199.5% worst case at the wrist against +5.3% at the hip),
-  /// so rowing or boxing admitted here would bank hundreds of steps nobody
-  /// took. `kGaitStepTypeKeys` is derived from this flag and pinned to it in
-  /// both directions by test/gait_step_types_test.dart.
-  final bool gait;
-
-  const Activity(this.name, this.icon, this.color, this.track, this.met,
-      {this.gps = false, this.private = false, this.gait = false});
-
-  /// kcal = MET × 3.5 × kg / 200 × minutes.
-  ///
-  /// Null when body weight is unknown, and null when the activity carries no
-  /// MET. There is no default for either: both numbers would be
-  /// indistinguishable from a real one on screen.
-  int? kcal(double? kg, int minutes) => kg == null || kg <= 0 || met == null
-      ? null
-      : (met! * 3.5 * kg / 200 * minutes).round();
-
-  /// The stored `sessions.type` for this activity.
-  String get typeKey => name.toLowerCase().replaceAll(' ', '_');
+  factory Activity._from(facts.ActivityFacts row) {
+    final (icon, color) = _styles[row.name]!;
+    return Activity(row.name, icon, color, row.track, row.met,
+        gps: row.gps, private: row.private, gait: row.gait);
+  }
 
   /// Localized display only; stored names and keys remain unchanged.
   String displayName(BuildContext c) => localizedName(AppLocalizations.of(c));
 
   String localizedName(AppLocalizations? l) => catalogueName(l, name);
 }
-
-/// Activities whose point is the weight carried. The setup screen asks for it
-/// and the session keeps it (`sessions.load_kg`), because it changes from one
-/// outing to the next and nothing can measure it.
-const loadCarried = {'Rucking', 'Treadmill ruck'};
-
-/// Activities done on a machine that shows its own distance. Nothing in this
-/// app can measure it, so the summary takes what the machine said, typed by
-/// the user, and keeps it apart from any measured distance
-/// (`sessions.entered_distance_m`).
-const distanceEntered = {'Treadmill ruck'};
 
 class ActGroup {
   final String name;
@@ -130,174 +49,118 @@ String catalogueName(AppLocalizations? l, String name) =>
     ) ??
     name;
 
-const activityLibrary = <ActGroup>[
-  ActGroup('Cardio', LucideIcons.heartPulse, [
-    Activity('Running', LucideIcons.footprints, C.green, Track.distance, 9.8,
-        gps: true, gait: true),
-    Activity(
-        'Trail running', LucideIcons.mountain, C.green, Track.distance, 10.5,
-        gps: true, gait: true),
-    Activity('Walking', LucideIcons.footprints, C.teal, Track.distance, 3.5,
-        gps: true, gait: true),
-    // No MET: no compendium row is confirmable from this repo, and a number
-    // borrowed from plain walking would be a stand-in. HR-based estimate applies.
-    // No gait flag: poles change the arm swing the step counter relies on.
-    Activity('Nordic walking', LucideIcons.footprints, C.teal, Track.distance,
-        null,
-        gps: true),
-    Activity('Hiking', LucideIcons.mountainSnow, C.green, Track.distance, 6.0,
-        gps: true, gait: true),
-    // Compendium 17010, backpacking. One flat rate, so it reads the same for
-    // a light pack and a heavy one: the pack weight is stored on the session
-    // ([loadCarried]) and is not yet part of any estimate.
-    Activity('Rucking', LucideIcons.backpack, C.green, Track.distance, 7.0,
-        gps: true, gait: true),
-    Activity('Cycling', LucideIcons.bike, C.blue, Track.distance, 8.0,
-        gps: true),
-    Activity('Indoor bike', LucideIcons.bike, C.blue, Track.duration, 7.0),
-    Activity('Rowing', LucideIcons.sailboat, C.teal, Track.distance, 7.0),
-    Activity('Swimming', LucideIcons.waves, C.blue, Track.distance, 8.3),
-    Activity('Elliptical', LucideIcons.activity, C.purple, Track.duration, 5.0),
-    Activity(
-        'Stair climber', LucideIcons.trendingUp, C.orange, Track.duration, 9.0),
-    // Tracked by duration, not distance: a treadmill belt reports nothing to
-    // this app and a wrist cannot measure indoor distance, so the session is
-    // its heart rate and its clock.
-    Activity('Treadmill', LucideIcons.footprints, C.green, Track.duration, 8.3, gait: true),
-    // The indoor ruck, split off the way Treadmill is from Running: no route,
-    // so its distance is what the belt's display said ([distanceEntered]).
-    Activity(
-        'Treadmill ruck', LucideIcons.backpack, C.green, Track.duration, 7.0,
-        gait: true),
-    Activity('Jump rope', LucideIcons.circleDashed, C.red, Track.interval, 12.3),
-  ]),
-  ActGroup('Strength', LucideIcons.dumbbell, [
-    Activity('Weight training', LucideIcons.dumbbell, C.purple, Track.sets, 6.0),
-    Activity('Powerlifting', LucideIcons.dumbbell, C.purple, Track.sets, 6.0),
-    Activity(
-        'Bodyweight', LucideIcons.personStanding, C.purple, Track.sets, 4.5),
-    Activity(
-        'Calisthenics', LucideIcons.personStanding, C.purple, Track.sets, 5.0),
-    Activity('Kettlebell', LucideIcons.dumbbell, C.orange, Track.interval, 8.0),
-    Activity('CrossFit', LucideIcons.flame, C.red, Track.interval, 9.0),
-    Activity('HIIT', LucideIcons.zap, C.red, Track.interval, 10.0),
-    Activity(
-        'Circuit training', LucideIcons.repeat2, C.orange, Track.interval, 7.5),
-    Activity('Functional', LucideIcons.boxes, C.purple, Track.sets, 5.5),
-  ]),
-  ActGroup('Sports', LucideIcons.trophy, [
-    Activity('Football', LucideIcons.volleyball, C.green, Track.duration, 8.0),
-    Activity('Soccer', LucideIcons.volleyball, C.green, Track.duration, 8.0),
-    Activity('Basketball', LucideIcons.volleyball, C.orange, Track.duration, 8.0),
-    Activity('Cricket', LucideIcons.target, C.green, Track.duration, 5.0),
-    Activity('Tennis', LucideIcons.volleyball, C.yellow, Track.duration, 7.3),
-    Activity('Badminton', LucideIcons.volleyball, C.teal, Track.duration, 5.5),
-    Activity(
-        'Table tennis', LucideIcons.volleyball, C.blue, Track.duration, 4.0),
-    Activity('Squash', LucideIcons.volleyball, C.red, Track.duration, 12.0),
-    // No MET: the compendium has no padel row. Tennis doubles and paddleball
-    // are different games, and borrowing either would be a stand-in. The
-    // post-session estimate still works from heart rate.
-    Activity('Padel', LucideIcons.volleyball, C.yellow, Track.duration, null),
-    // No MET for the same reason: the 2011 compendium predates pickleball as
-    // a listed activity, and paddleball or tennis doubles would be a guess.
-    Activity(
-        'Pickleball', LucideIcons.volleyball, C.green, Track.duration, null),
-    Activity('Volleyball', LucideIcons.volleyball, C.orange, Track.duration, 6.0),
-    Activity('Hockey', LucideIcons.target, C.blue, Track.duration, 8.0),
-    Activity('Baseball', LucideIcons.target, C.red, Track.duration, 5.0),
-    Activity('Rugby', LucideIcons.volleyball, C.green, Track.duration, 8.3),
-    Activity('Golf', LucideIcons.flag, C.green, Track.duration, 4.8),
-    // Compendium 15092, "bowling, indoor, bowling alley". This row IS the
-    // alley — that assumption is the choice being made here, not a fact about
-    // what users do — because the alternative is two near-identical rows. The
-    // bare 15090 "bowling" is 3.0, and neither number is the measured one.
-    Activity('Bowling', LucideIcons.circleDot, C.indigo, Track.duration, 3.8),
-    Activity('Boxing', LucideIcons.hand, C.red, Track.interval, 12.8),
-    Activity('Martial arts', LucideIcons.hand, C.red, Track.duration, 10.3),
-    Activity('Wrestling', LucideIcons.users, C.orange, Track.duration, 6.0),
-    Activity('Climbing', LucideIcons.mountain, C.orange, Track.duration, 8.0),
-  ]),
-  ActGroup('Athletics', LucideIcons.medal, [
-    Activity('Sprinting', LucideIcons.zap, C.red, Track.interval, 23.0),
-    Activity('Track intervals', LucideIcons.timer, C.red, Track.interval, 11.8),
-    Activity(
-        'Cross country', LucideIcons.mountain, C.green, Track.distance, 9.0,
-        gps: true, gait: true),
-    Activity('Hurdles', LucideIcons.zap, C.orange, Track.interval, 10.0),
-    Activity('Long jump', LucideIcons.moveUpRight, C.orange, Track.duration, 6.0),
-    Activity('Shot put', LucideIcons.circle, C.purple, Track.duration, 4.0),
-    Activity('Javelin', LucideIcons.moveUpRight, C.purple, Track.duration, 4.0),
-    Activity('Pole vault', LucideIcons.moveUp, C.orange, Track.duration, 6.0),
-  ]),
-  ActGroup('Outdoor', LucideIcons.trees, [
-    Activity('Mountain biking', LucideIcons.bike, C.green, Track.distance, 8.5,
-        gps: true),
-    Activity('Kayaking', LucideIcons.sailboat, C.blue, Track.distance, 5.0,
-        gps: true),
-    Activity('Surfing', LucideIcons.waves, C.blue, Track.duration, 5.0),
-    Activity('Paddleboard', LucideIcons.sailboat, C.teal, Track.distance, 6.0,
-        gps: true),
-    Activity('Skiing', LucideIcons.snowflake, C.blue, Track.distance, 7.0,
-        gps: true),
-    Activity(
-        'Snowboarding', LucideIcons.snowflake, C.indigo, Track.distance, 5.3,
-        gps: true),
-    Activity('Skating', LucideIcons.circleDashed, C.purple, Track.distance, 7.0,
-        gps: true),
-    // Compendium 15580, "skateboarding, general, moderate effort". Timed, not
-    // a route: a park session goes nowhere, and cruising is the longboard rows.
-    Activity(
-        'Skateboarding', LucideIcons.circleDashed, C.orange, Track.duration, 5.0),
-    Activity('Horse riding', LucideIcons.rabbit, C.orange, Track.duration, 5.5),
-  ]),
-  ActGroup('Mind & body', LucideIcons.leaf, [
-    Activity('Yoga', LucideIcons.personStanding, C.teal, Track.stillness, 3.0),
-    Activity('Pilates', LucideIcons.personStanding, C.teal, Track.stillness, 3.8),
-    Activity(
-        'Stretching', LucideIcons.personStanding, C.green, Track.stillness, 2.3),
-    Activity(
-        'Mobility', LucideIcons.personStanding, C.green, Track.stillness, 3.0),
-    Activity('Tai chi', LucideIcons.wind, C.teal, Track.stillness, 3.0),
-    Activity('Breathwork', LucideIcons.wind, C.teal, Track.stillness, 1.5),
-    Activity('Meditation', LucideIcons.brain, C.purple, Track.stillness, 1.3),
-  ]),
-  ActGroup('Everyday', LucideIcons.house, [
-    Activity('Housework', LucideIcons.house, C.n500, Track.duration, 3.3),
-    Activity('Gardening', LucideIcons.sprout, C.green, Track.duration, 3.8),
-    Activity('Dog walking', LucideIcons.dog, C.teal, Track.distance, 3.0,
-        gps: true, gait: true),
-    Activity('Childcare', LucideIcons.baby, C.pink, Track.duration, 3.0),
-    Activity('DIY', LucideIcons.hammer, C.orange, Track.duration, 4.5),
-    Activity('Shopping', LucideIcons.shoppingBag, C.n500, Track.duration, 2.3),
-    Activity('Stairs', LucideIcons.trendingUp, C.orange, Track.duration, 8.0),
-  ]),
-  ActGroup('Other', LucideIcons.ellipsis, [
-    // The catch-all: nothing in the catalogue matched, or hunting for the
-    // match was not worth it. NO MET, and that is the whole design of the row
-    // — see [Activity.met]. 02060 "health club exercise, general" was the
-    // near miss, and it prices a gym session, which is not what this row
-    // means. Tracked by duration because the clock and the heart-rate trace
-    // are everything the app knows about a workout nobody named.
-    Activity('General workout', LucideIcons.activity, C.purple,
-        Track.duration, null),
-    Activity('Dancing', LucideIcons.music, C.pink, Track.duration, 7.8),
-    // A normal entry with a real MET and a privacy default, exactly as Apple
-    // Health carries it. Coyness here would be its own kind of judgement.
-    Activity('Intimacy', LucideIcons.heart, C.pink, Track.duration, 5.8,
-        private: true),
-    Activity(
-        'Physiotherapy', LucideIcons.stethoscope, C.blue, Track.duration, 3.0),
-    Activity('Sauna', LucideIcons.thermometer, C.orange, Track.stillness, 1.5),
-    Activity('Cold plunge', LucideIcons.snowflake, C.blue, Track.stillness, 2.0),
-    // There is no 'Custom activity' row. It carried a MET of 4.0, which is not
-    // in the compendium and could not be — the whole point of a custom entry
-    // is that the app does not know what it is — and every session made with
-    // it banked a specific-looking calorie figure derived from nothing about
-    // what the user did, under one shared type key, with no name field
-    // anywhere to say what it had been.
-  ]),
-];
+const _groupIcons = {
+  'Cardio': LucideIcons.heartPulse,
+  'Strength': LucideIcons.dumbbell,
+  'Sports': LucideIcons.trophy,
+  'Athletics': LucideIcons.medal,
+  'Outdoor': LucideIcons.trees,
+  'Mind & body': LucideIcons.leaf,
+  'Everyday': LucideIcons.house,
+  'Other': LucideIcons.ellipsis,
+};
+
+const _styles = {
+  'Running': (LucideIcons.footprints, C.green),
+  'Trail running': (LucideIcons.mountain, C.green),
+  'Walking': (LucideIcons.footprints, C.teal),
+  'Nordic walking': (LucideIcons.footprints, C.teal),
+  'Hiking': (LucideIcons.mountainSnow, C.green),
+  'Rucking': (LucideIcons.backpack, C.green),
+  'Cycling': (LucideIcons.bike, C.blue),
+  'Indoor bike': (LucideIcons.bike, C.blue),
+  'Rowing': (LucideIcons.sailboat, C.teal),
+  'Swimming': (LucideIcons.waves, C.blue),
+  'Elliptical': (LucideIcons.activity, C.purple),
+  'Stair climber': (LucideIcons.trendingUp, C.orange),
+  'Treadmill': (LucideIcons.footprints, C.green),
+  'Treadmill ruck': (LucideIcons.backpack, C.green),
+  'Jump rope': (LucideIcons.circleDashed, C.red),
+  'Weight training': (LucideIcons.dumbbell, C.purple),
+  'Powerlifting': (LucideIcons.dumbbell, C.purple),
+  'Bodyweight': (LucideIcons.personStanding, C.purple),
+  'Calisthenics': (LucideIcons.personStanding, C.purple),
+  'Kettlebell': (LucideIcons.dumbbell, C.orange),
+  'CrossFit': (LucideIcons.flame, C.red),
+  'HIIT': (LucideIcons.zap, C.red),
+  'Circuit training': (LucideIcons.repeat2, C.orange),
+  'Functional': (LucideIcons.boxes, C.purple),
+  'Football': (LucideIcons.volleyball, C.green),
+  'Soccer': (LucideIcons.volleyball, C.green),
+  'Basketball': (LucideIcons.volleyball, C.orange),
+  'Cricket': (LucideIcons.target, C.green),
+  'Tennis': (LucideIcons.volleyball, C.yellow),
+  'Badminton': (LucideIcons.volleyball, C.teal),
+  'Table tennis': (LucideIcons.volleyball, C.blue),
+  'Squash': (LucideIcons.volleyball, C.red),
+  'Padel': (LucideIcons.volleyball, C.yellow),
+  'Pickleball': (LucideIcons.volleyball, C.green),
+  'Volleyball': (LucideIcons.volleyball, C.orange),
+  'Hockey': (LucideIcons.target, C.blue),
+  'Baseball': (LucideIcons.target, C.red),
+  'Rugby': (LucideIcons.volleyball, C.green),
+  'Golf': (LucideIcons.flag, C.green),
+  'Bowling': (LucideIcons.circleDot, C.indigo),
+  'Boxing': (LucideIcons.hand, C.red),
+  'Martial arts': (LucideIcons.hand, C.red),
+  'Wrestling': (LucideIcons.users, C.orange),
+  'Climbing': (LucideIcons.mountain, C.orange),
+  'Sprinting': (LucideIcons.zap, C.red),
+  'Track intervals': (LucideIcons.timer, C.red),
+  'Cross country': (LucideIcons.mountain, C.green),
+  'Hurdles': (LucideIcons.zap, C.orange),
+  'Long jump': (LucideIcons.moveUpRight, C.orange),
+  'Shot put': (LucideIcons.circle, C.purple),
+  'Javelin': (LucideIcons.moveUpRight, C.purple),
+  'Pole vault': (LucideIcons.moveUp, C.orange),
+  'Mountain biking': (LucideIcons.bike, C.green),
+  'Kayaking': (LucideIcons.sailboat, C.blue),
+  'Surfing': (LucideIcons.waves, C.blue),
+  'Paddleboard': (LucideIcons.sailboat, C.teal),
+  'Skiing': (LucideIcons.snowflake, C.blue),
+  'Snowboarding': (LucideIcons.snowflake, C.indigo),
+  'Skating': (LucideIcons.circleDashed, C.purple),
+  'Skateboarding': (LucideIcons.circleDashed, C.orange),
+  'Horse riding': (LucideIcons.rabbit, C.orange),
+  'Yoga': (LucideIcons.personStanding, C.teal),
+  'Pilates': (LucideIcons.personStanding, C.teal),
+  'Stretching': (LucideIcons.personStanding, C.green),
+  'Mobility': (LucideIcons.personStanding, C.green),
+  'Tai chi': (LucideIcons.wind, C.teal),
+  'Breathwork': (LucideIcons.wind, C.teal),
+  'Meditation': (LucideIcons.brain, C.purple),
+  'Housework': (LucideIcons.house, C.n500),
+  'Gardening': (LucideIcons.sprout, C.green),
+  'Dog walking': (LucideIcons.dog, C.teal),
+  'Childcare': (LucideIcons.baby, C.pink),
+  'DIY': (LucideIcons.hammer, C.orange),
+  'Shopping': (LucideIcons.shoppingBag, C.n500),
+  'Stairs': (LucideIcons.trendingUp, C.orange),
+  'General workout': (LucideIcons.activity, C.purple),
+  'Dancing': (LucideIcons.music, C.pink),
+  'Intimacy': (LucideIcons.heart, C.pink),
+  'Physiotherapy': (LucideIcons.stethoscope, C.blue),
+  'Sauna': (LucideIcons.thermometer, C.orange),
+  'Cold plunge': (LucideIcons.snowflake, C.blue),
+};
+
+final _activities = {
+  for (final row in facts.allActivities) row: Activity._from(row),
+};
+
+final activityLibrary = List<ActGroup>.unmodifiable([
+  for (final group in facts.activityLibrary)
+    ActGroup(group.name, _groupIcons[group.name]!,
+        List<Activity>.unmodifiable(group.items.map((row) => _activities[row]!))),
+]);
+
+final allActivities = _activities.values.toList();
+
+final quickStart = List<Activity>.unmodifiable(
+    facts.quickStart.map((row) => _activities[row]!));
+
+Activity? activityByName(String? type) =>
+    _activities[facts.activityByName(type)];
 
 /// What the app has to say about a calorie figure, in one place because it was
 /// said in four and drifted: one site kept quoting a "±15%" error bar that no
@@ -369,32 +232,6 @@ String zonesWhy(String? source, num? maxHr, [AppLocalizations? l]) => source ==
                   '(${maxHr.round()} bpm) — measured, not estimated.',
         _ => zonesWhyFootnote(l),
       };
-
-/// The row that means most people never open the catalogue.
-const quickStart = <Activity>[
-  Activity('Running', LucideIcons.footprints, C.green, Track.distance, 9.8,
-      gps: true, gait: true),
-  Activity('Weight training', LucideIcons.dumbbell, C.purple, Track.sets, 6.0),
-  Activity('Cycling', LucideIcons.bike, C.blue, Track.distance, 8.0, gps: true),
-  Activity('Walking', LucideIcons.footprints, C.teal, Track.distance, 3.5,
-      gps: true, gait: true),
-  Activity('Football', LucideIcons.volleyball, C.green, Track.duration, 8.0),
-  Activity('Yoga', LucideIcons.personStanding, C.teal, Track.stillness, 3.0),
-];
-
-final List<Activity> allActivities = [
-  for (final g in activityLibrary) ...g.items,
-];
-
-final Map<String, Activity> _byKey = {
-  for (final a in allActivities) a.typeKey: a,
-};
-
-/// Resolve a stored `sessions.type` (or a display name) back to its entry.
-/// Null for a type this build does not know — the caller renders the row with
-/// what it has rather than guessing an icon and a MET.
-Activity? activityByName(String? type) =>
-    type == null ? null : _byKey[type.toLowerCase().replaceAll(' ', '_')];
 
 // ── EXERCISES ──────────────────────────────────────────────────────────────
 // The strength catalogue. The hand-written list keeps the strength_set keys

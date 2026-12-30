@@ -35,7 +35,6 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import 'hyrox_plan.dart';
-import '../state/hyrox_reconciler.dart' show kHyroxDoubleTapEventId;
 
 /// schemaVersion 62. Parent before child on every create. (Rung 60 belongs to
 /// the triathlon storage PR; rung 61 created these tables, rung 62 adds the

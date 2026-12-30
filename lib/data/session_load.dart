@@ -1,4 +1,4 @@
-import '../ui2/activity/catalogue.dart' show activityByName, loadCarried;
+import '../days/core/activity_catalogue.dart' show activityByName, loadCarried;
 
 /// A session walked under a pack: a ruck by type, or any row holding a weight.
 /// The VO2max estimate reads the split's speed as unloaded, so it is neither
