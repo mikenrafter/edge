@@ -320,10 +320,14 @@ void main() {
 
     setUpAll(() async {
       tmp = await Directory.systemTemp.createTemp('openstrap_csv_files_');
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      LocalDb.dbName = p.join(tmp.path, 'csv.sqlite');
       PathProviderPlatform.instance = _FakePathProvider(tmp.path);
     });
 
     tearDownAll(() async {
+      await LocalDb.close();
       if (await tmp.exists()) await tmp.delete(recursive: true);
     });
 

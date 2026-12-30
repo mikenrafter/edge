@@ -25,6 +25,7 @@ Matcher _refusal(String reason) =>
     throwsA(isA<StateError>().having((e) => e.message, 'message', contains(reason)));
 
 void main() {
+  const cleanup = 'Delete lib/ui2/activity/wger_exercises.g.dart';
   late Directory root;
   late File core;
   late File ui;
@@ -56,7 +57,6 @@ void main() {
   });
 
   test('refresh_cannot_orphan_a_moved_uuid', () {
-    const cleanup = 'Delete lib/ui2/activity/wger_exercises.g.dart';
     ui.writeAsStringSync(_snapshot([_b]));
     expect(() => checkWgerRefresh(root, {_a}), _refusal(_b));
     expect(() => checkWgerRefresh(root, {_a, _b}), _refusal(cleanup));
@@ -88,6 +88,8 @@ void main() {
     }
     ui.writeAsStringSync(_snapshot([_a]));
     core.writeAsStringSync(_snapshot([_a]));
-    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal('Duplicate'));
+    expect(() => checkWgerRefresh(root, {_a, _b}),
+        _refusal('Duplicate existing wger UUID: $_a'));
+    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal(cleanup));
   });
 }

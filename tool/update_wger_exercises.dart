@@ -223,6 +223,7 @@ Future<void> writeWgerSnapshot(Directory root, List<WgerExercise> rows) async {
 /// Read both parts before replacing any rows. A stored strength_set keeps only
 /// the key, so losing a UUID would leave old workouts without a display name.
 void checkWgerRefresh(Directory root, Set<String> currentIds) {
+  const cleanup = 'Delete $_oldOutput before refreshing the core snapshot.';
   final ui = File.fromUri(root.uri.resolve(_oldOutput));
   final core = File.fromUri(root.uri.resolve(_output));
   final previousIds = <String>{};
@@ -230,7 +231,8 @@ void checkWgerRefresh(Directory root, Set<String> currentIds) {
     if (!file.existsSync()) continue;
     for (final id in _existingSourceIds(file)) {
       if (!previousIds.add(id)) {
-        throw StateError('Duplicate existing wger UUID: $id');
+        final hint = ui.existsSync() ? '. $cleanup' : '';
+        throw StateError('Duplicate existing wger UUID: $id$hint');
       }
     }
   }
@@ -245,7 +247,7 @@ void checkWgerRefresh(Directory root, Set<String> currentIds) {
   // The core writer owns the full list. Writing while a legacy UI part
   // remains would give the same keys two definitions.
   if (ui.existsSync()) {
-    throw StateError('Delete $_oldOutput before refreshing the core snapshot.');
+    throw StateError(cleanup);
   }
 }
 
