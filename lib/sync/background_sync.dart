@@ -49,7 +49,7 @@ import 'high_freq_wake_window.dart';
 import 'legacy_alarm_sync.dart';
 import '../store/core/reset_gate.dart';
 import 'paired_device.dart';
-import 'sync_policy.dart';
+import '../band/core/link_policy.dart';
 
 /// Headless mirror of the foreground `AlarmConfirmation` self-heal: an
 /// ALARM_SET event (56) means the strap has this arm latched, independent of
@@ -708,7 +708,7 @@ Future<void> syncPairedSensors() async {
 }
 
 // ── staleness escalation (meta-layer over the whole reconnect/sync ladder) ──
-// See sync_policy.dart's stalenessTierFor doc. Evaluated at the end of every
+// See link_health.dart's stalenessTierFor doc. Evaluated at the end of every
 // headless cycle (success OR a failed connect attempt — both are meaningful
 // signals here), independent of THIS cycle's outcome: it reads the durable
 // `rec_ts_hw` cursor, which reflects the full sync history, not just this run.

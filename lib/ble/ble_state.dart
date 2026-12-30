@@ -638,7 +638,7 @@ class RecordGate {
   /// Worth reporting apart from a transient clock problem because no retry,
   /// reconnect or SET_CLOCK makes those records plausible: they are archived
   /// and trimmed, never decoded (see [TrimAckPolicy]). See the
-  /// `kMinPlausibleUnix` assumption block in `sync_policy.dart` for the
+  /// `kMinPlausibleUnix` assumption block in `record_clock.dart` for the
   /// upgrade path.
   bool get timeBaseNotWallClock => dropped > 0 && dropped == droppedBelowFloor;
 
@@ -1931,7 +1931,7 @@ class HelloIdentity {
 /// SET_CLOCK unconditionally on every connect, i.e. one guaranteed write per
 /// connection that the band never needed.
 ///
-/// Deliberately NOT part of [ClockPolicy] (sync_policy.dart): that class owns
+/// Deliberately NOT part of [ClockPolicy] (record_clock.dart): that class owns
 /// the *repair* rules — a drift over a day, an unset RTC, a phone we do not
 /// trust — which are a different question with a different threshold. This is
 /// only the bootstrap sequence's "is a correction needed at all" step, and it
