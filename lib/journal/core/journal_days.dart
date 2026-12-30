@@ -82,13 +82,16 @@ final class JournalDraft {
       final result = await previous;
       return result is StepFailed ? result : const AlreadyDone();
     }
+    final result = await (_submission = _attempt());
+    if (result is StepFailed) _submission = null;
+    return result;
+  }
+
+  Future<Step> _attempt() async {
     try {
-      final result = await (_submission = _edit(loaded.dayId,
-          (current) => current.applyDraft(loaded, draft)));
-      if (result is StepFailed) _submission = null;
-      return result;
+      return await _edit(loaded.dayId,
+          (current) => current.applyDraft(loaded, draft));
     } catch (error) {
-      _submission = null;
       return StepFailed(error);
     }
   }

@@ -8706,12 +8706,19 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      // Name the same (device_id, hex) pair as the event ledger. The raw
-      // frame includes the strap's time and subsecond. Neither the frame
-      // nor a changing drift correction belongs in a copied moment key.
+      // The protocol's double-tap has no payload. Its strap timestamp
+      // (including 1/32768 s ticks) survives a new packet sequence or
+      // clock correction. Use the same device scope as the events ledger.
+      final bytes = proto.hexToBytes(hex);
+      final event = proto.parseEvent(bytes);
+      if (bytes.length < 10 || event == null || event.tsEpoch == null ||
+          event.tsEpoch! <= 0 || event.tsSubsec >= 32768) {
+        throw const FormatException('Invalid tap timestamp');
+      }
       final key = const Uuid().v5('10aef419-6a73-53a1-91d1-e31dd1b0aa35',
-          jsonEncode([device, hex]));
-      final time = MomentTime.local(DateTime.fromMillisecondsSinceEpoch(atSec * 1000),
+          jsonEncode([device, event.eventId, event.tsEpoch, event.tsSubsec]));
+      final atMs = atSec * 1000 + event.tsSubsec * 1000 ~/ 32768;
+      final time = MomentTime.local(DateTime.fromMillisecondsSinceEpoch(atMs),
           rolloverMin: Prefs.logDayRollover);
       final result = await moments.record(Moment.tap('v1.$key', time));
       if (result is StepFailed) throw result.error;

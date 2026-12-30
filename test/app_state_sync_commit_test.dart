@@ -77,7 +77,7 @@ void main() {
     await rig.map(DeviceAction.markMoment);
     rig.doubleTap();
     await until(() => spy.calls.isNotEmpty, what: 'committed feedback');
-    expect((await db.query('moment')).single['at_ms'], rig.nowSec * 1000);
+    expect((await db.query('moment')).single['at_ms'], rig.nowSec * 1000 + 4);
     expect(await db.query('journal'), before);
   });
 

@@ -194,7 +194,7 @@ void main() {
       rig.doubleTap();
       await until(() => haptics.calls.length == 2);
       final written = await db.query('moment', orderBy: 'at_ms');
-      expect(written.map((r) => r['at_ms']), [first * 1000, (first + 2) * 1000]);
+      expect(written.map((r) => r['at_ms']), [first * 1000 + 4, (first + 2) * 1000 + 5]);
       rig.advance(const Duration(seconds: 2));
       rig.repeatTap(first + 2, sequence: 8);
       await latchSettles();
@@ -213,7 +213,7 @@ void main() {
       await tap(rig);
       await until(() => haptics.calls.isNotEmpty);
       final db = await LocalDb.instance;
-      expect((await db.query('moment')).single['at_ms'], rig.nowSec * 1000);
+      expect((await db.query('moment')).single['at_ms'], rig.nowSec * 1000 + 211 * 1000 ~/ 32768);
       expect(repo.calls, isEmpty);
     });
 
@@ -231,7 +231,7 @@ void main() {
       rig.advance(const Duration(seconds: 2));
       rig.repeatTap(at);
       await until(() => haptics.calls.isNotEmpty);
-      expect((await db.query('moment')).single['at_ms'], at * 1000);
+      expect((await db.query('moment')).single['at_ms'], at * 1000 + 4);
     });
 
     test('an unavailable owner never confirms a save', () async {
