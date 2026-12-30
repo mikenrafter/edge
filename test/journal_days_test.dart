@@ -141,6 +141,88 @@ void main() {
       reason: 'Compatibility replacement preserves repeated historical tags');
   });
 
+  for (final resetting in [true, false]) {
+    test('editor cannot bind deleted intake to a queued wipe (reset=$resetting)', () async {
+      await LocalDb.putJournal(_date, '["prior"]', 'before');
+      await LocalDb.putJournalMetrics(_date, {'water_ml': const JournalMetricValue(500)});
+      final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+      final before = await LocalDb.storeIdentity();
+      final entered = Completer<void>(), release = Completer<void>();
+      final blocker = StoreGate().write((tx) async {
+        entered.complete();
+        await release.future;
+      }, generation: LocalDb.storeGeneration);
+      await entered.future;
+      if (resetting) ResetGate.enter();
+      final wipe = withStorageOperation(() async {
+        try {
+          await LocalDb.wipeAll();
+        } finally {
+          if (resetting) ResetGate.leave();
+        }
+      });
+      await Future<void>.delayed(Duration.zero);
+      // Open while the earlier writer still holds the gate, as when returning
+      // from Settings before Delete everything has finished.
+      final edit = repo.journalDays.capture();
+      final reading = (() async {
+        final save = repo.captureJournalSave();
+        await repo.getJournalFields();
+        final metrics = await repo.getJournalMetrics(_date);
+        final day = await repo.getJournalDay(_date);
+        return (save: save, metrics: metrics, day: day);
+      })();
+      release.complete();
+      if (resetting) {
+        // If stale data was shown, try the same +250 ml edit as the form.
+        Object? error;
+        try {
+          final loaded = await reading;
+          await wipe;
+          await loaded.save(() async {
+            await repo.editJournalMetrics(_date, (values) {
+              values['water_ml'] = JournalMetricValue(loaded.metrics['water_ml']!.value + 250);
+            });
+            final result = await JournalDraft(loaded.day, loaded.day, edit).submit();
+            if (result is StepFailed) throw result.error;
+          });
+        } catch (e) {
+          error = e;
+        }
+        await wipe;
+        expect(await LocalDb.journalMetricsForDay(_date), isEmpty);
+        expect(error, isA<StateError>());
+        expect(await edit(_date, (d) => d), isA<StepFailed>());
+      } else {
+        final loaded = await reading;
+        await wipe;
+        expect(loaded.metrics, isEmpty);
+        expect(loaded.day.tags, isEmpty);
+        expect(loaded.day.note, isEmpty);
+      }
+      await blocker;
+      expect(await LocalDb.storeIdentity(), isNot(before));
+      expect(await LocalDb.journalRows(), isEmpty);
+    });
+  }
+
+  test('a capture during reset stays refused even if no wipe committed', () async {
+    final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
+    ResetGate.enter();
+    try {
+      final edit = days.capture();
+      final save = repo.captureJournalSave();
+      ResetGate.leave();
+      var called = false;
+      final result = await edit(_date, (d) { called = true; return d; });
+      expect(result, isA<StepFailed>());
+      await expectLater(save(() async { called = true; }), throwsStateError);
+      expect(called, isFalse);
+    } finally {
+      ResetGate.resetForTest();
+    }
+  });
+
   test('a loaded journal capture survives reopening the same store', () async {
     final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
     final edit = days.capture();
