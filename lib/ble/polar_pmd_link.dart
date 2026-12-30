@@ -31,7 +31,7 @@ import 'package:openstrap_protocol/openstrap_protocol.dart' show polarPmdStopPpi
 import '../data/db.dart';
 import 'adapters/_registry.dart' show kPolarPmdControlChar;
 import 'adapters/gatt_link.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'adapters/host.dart' show BandHost, HrsReading;
 import 'adapters/polar_pmd.dart' show kPolarPmdAdapter;
 import 'ble_state.dart'

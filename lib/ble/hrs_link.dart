@@ -58,15 +58,15 @@ import 'package:openstrap_protocol/openstrap_protocol.dart'
     show polarPmdSupportsPpi;
 
 import '../data/db.dart';
-import '../sync/file_log.dart';
-import '../sync/paired_device.dart' show cleanDeviceLabel, kBandSourceTier;
 import 'accessory_setup.dart';
 import 'adapters/_registry.dart';
 import 'adapters/adapter.dart';
 import 'adapters/ble_hrs.dart';
 import 'adapters/gatt_link.dart';
 import 'adapters/signals.dart' show InputSignal;
-import '../sync/reset_gate.dart';
+import '../band/core/paired_metadata.dart' show cleanDeviceLabel, kBandSourceTier;
+import '../store/core/log_file.dart';
+import '../store/core/reset_gate.dart';
 import 'adapters/host.dart' show BandHost, HrsReading;
 import 'band_identity.dart';
 import 'ble_state.dart'
@@ -1537,7 +1537,7 @@ class _DevicePairingIo implements PairingIo {
 /// A pairing line, to the console and to the sync log the issue report ships.
 void _pairLog(String m) {
   debugPrint('[hrs] pair: $m');
-  unawaited(FileLog.write('[hrs] pair: $m'));
+  unawaited(appLog.write('[hrs] pair: $m'));
 }
 
 bool _hasCharacteristic(List<DiscoveredService> services, String required) {

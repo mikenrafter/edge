@@ -19,7 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'coach_chatgpt_jwks.dart';
 
 const kChatGptIssuer = 'https://auth.openai.com';

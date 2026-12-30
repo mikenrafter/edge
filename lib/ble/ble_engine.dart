@@ -46,7 +46,7 @@ import 'package:openstrap_protocol/openstrap_protocol.dart';
 import '../data/db.dart';
 import '../data/models.dart';
 import '../platform/tasker_bridge.dart';
-import '../sync/paired_device.dart' show cleanDeviceLabel;
+import '../band/core/paired_metadata.dart' show cleanDeviceLabel;
 import '../sync/sync_policy.dart';
 import 'adapters/_registry.dart';
 import 'android_native_name.dart';

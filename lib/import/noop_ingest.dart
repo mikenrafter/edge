@@ -16,7 +16,7 @@ import '../compute/derivation_engine.dart';
 import '../compute/profile.dart';
 import '../compute/substrate.dart';
 import '../data/db.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 
 /// One contiguous run of the band's cumulative step counter, ready to bank as a
 /// `live_coverage` row: real steps over a known [startSec]..[endSec] window.

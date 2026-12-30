@@ -56,7 +56,7 @@ import '../notify/notification_center.dart';
 import '../notify/notification_event.dart';
 import '../notify/tap_router.dart';
 import '../sync/edge_tracking.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import '../widget/widget_service.dart';
 import '../ui2/activity/live.dart' show LiveDraft;
 import 'auto_pause_policy.dart';

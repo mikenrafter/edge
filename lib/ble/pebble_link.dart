@@ -40,7 +40,7 @@ import 'package:openstrap_protocol/openstrap_protocol.dart'
     show PebbleFrameReassembler;
 
 import 'adapters/pebble.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'ble_state.dart' show withSecondaryLinkSlot;
 
 /// `sync_cursor` names, as the host namespaces the adapter's cursors.

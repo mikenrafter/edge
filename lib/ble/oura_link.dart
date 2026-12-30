@@ -73,8 +73,8 @@ import 'package:openstrap_protocol/openstrap_protocol.dart';
 
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
-import '../sync/paired_device.dart' show cleanDeviceLabel;
-import '../sync/reset_gate.dart';
+import '../band/core/paired_metadata.dart' show cleanDeviceLabel;
+import '../store/core/reset_gate.dart';
 import 'adapters/_registry.dart';
 import 'adapters/adapter.dart';
 import 'adapters/gatt_link.dart';

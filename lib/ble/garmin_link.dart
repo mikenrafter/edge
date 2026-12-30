@@ -37,7 +37,7 @@ import 'adapters/adapter.dart' show ReplayBandLink;
 import 'adapters/garmin.dart';
 import 'adapters/gatt_link.dart';
 import 'adapters/host.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'ble_state.dart' show withSecondaryLinkSlot;
 import 'sensor_firmware.dart';
 

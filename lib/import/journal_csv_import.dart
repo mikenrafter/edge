@@ -27,7 +27,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/day_label.dart' show dayLabelOf;
 import '../data/storage_operation.dart' show withStorageOperation;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 
 import '../data/csv_parser.dart';
 

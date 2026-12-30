@@ -174,7 +174,7 @@ import '../sync/background_sync.dart'
 import '../sync/band_ownership.dart';
 import '../sync/high_freq_wake_window.dart';
 import '../sync/ios_bg_task.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import '../sync/ios_shortcut_sync.dart';
 import '../sync/shortcut_sync_task.dart';
 import '../sync/paired_device.dart';

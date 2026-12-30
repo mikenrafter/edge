@@ -27,15 +27,13 @@ import '../store/core/transaction_scope.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../band/core/paired_metadata.dart';
 import '../data/db.dart';
 
-/// The `SourceTier` a wrist band sits on (the enum name in
-/// `ui2/profile/devices.dart` — measurement quality, which is the only thing
-/// that decides precedence between two sources).
-const String kBandSourceTier = 'wristOptical';
+export '../band/core/paired_metadata.dart' show cleanDeviceLabel, kBandSourceTier;
 
 /// The band the user paired. Persisted so we auto-reconnect on every launch.
-class PairedDevice {
+class PairedDevice extends PairedMetadata {
   static const String _kRemoteId = 'paired_remote_id';
   static const String _kSerial = 'paired_serial';
   static const String _kGeneration = 'paired_generation';
@@ -46,24 +44,7 @@ class PairedDevice {
   /// silently reset it to the wrist DEFAULT.
   static const String _kWornOn = LocalDb.kPendingWornOnPref;
 
-  final String remoteId; // BLE remote id (iOS: per-install UUID; Android: MAC)
-  final String? serial;
-
-  /// 'gen4' / 'gen5', pinned by service discovery on a previous connection, or
-  /// null before any link has identified itself. A known-device reconnect
-  /// skips scanning, so this is the only way the connect path can know the
-  /// generation BEFORE discovery — which the gen5 bootstrap needs, because its
-  /// PHY preference and bond position differ from gen4's proven flow.
-  final String? generation;
-
-  PairedDevice(this.remoteId, this.serial, {this.generation});
-
-  /// The only two values [generation] may hold. `adapter_id` is the whole
-  /// registry's id space — a notify-only `ble_hrs` / `oura` row names no
-  /// framed generation — and this value ROUTES the connect order, so anything
-  /// else reads as unknown rather than steering the bootstrap.
-  static String? _cleanGeneration(String? g) =>
-      (g == 'gen4' || g == 'gen5') ? g : null;
+  PairedDevice(super.remoteId, super.serial, {super.generation});
 
   /// Bumped by [clear]. FORGET WINS OVER AN IN-FLIGHT SAVE.
   ///
@@ -124,7 +105,7 @@ class PairedDevice {
       return PairedDevice(
         id,
         cleanDeviceLabel(row?['label'] as String?),
-        generation: _cleanGeneration(row?['adapter_id'] as String?),
+        generation: cleanBandGeneration(row?['adapter_id'] as String?),
       );
     }
     // No row: either this install predates the table, or the database was
@@ -135,7 +116,7 @@ class PairedDevice {
     final mirrored = prefs.getString(_kRemoteId);
     if (mirrored == null || mirrored.isEmpty) return null;
     final serial = cleanDeviceLabel(prefs.getString(_kSerial));
-    final generation = _cleanGeneration(prefs.getString(_kGeneration));
+    final generation = cleanBandGeneration(prefs.getString(_kGeneration));
     await LocalDb.upsertDevice(
       adapterId: generation,
       remoteId: mirrored,
@@ -175,7 +156,7 @@ class PairedDevice {
   }) async {
     final epoch = _forgetEpoch;
     final clean = cleanDeviceLabel(serial);
-    final gen = _cleanGeneration(generation);
+    final gen = cleanBandGeneration(generation);
     final prefs = await SharedPreferences.getInstance();
     // A stored generation belongs to a DEVICE. Keep it only when this save is
     // for the same remoteId and merely doesn't know the generation (most save
@@ -304,22 +285,4 @@ class PairedDevice {
     await prefs.remove(_kSerial);
     await prefs.remove(_kGeneration);
   }
-}
-
-// Compiled once — cleanDeviceLabel is called from the ~1 Hz engine-state
-// pipeline, and RegExp construction per call was pure per-tick waste.
-final RegExp _labelSafeCharset = RegExp(r"^[A-Za-z0-9 '._-]+$");
-final RegExp _labelHasAlnum = RegExp(r'[A-Za-z0-9]');
-
-/// A WHOOP serial ("4C2248092") or a user-set strap name ("Abdul's WHOOP") is
-/// made of letters, digits, spaces and a little ordinary punctuation. Anything
-/// containing other characters (the "?*"-style junk a bad HELLO parse produced)
-/// is rejected → null. Gates what we persist and display as the device label.
-String? cleanDeviceLabel(String? s) {
-  if (s == null) return null;
-  final t = s.trim();
-  if (t.isEmpty) return null;
-  if (!_labelSafeCharset.hasMatch(t)) return null; // safe charset
-  if (!_labelHasAlnum.hasMatch(t)) return null; // needs ≥1 alnum
-  return t;
 }

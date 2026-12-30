@@ -253,15 +253,11 @@ void main() {
       expect(_live(dir).readAsStringSync(), 'rotates\n');
       expect(_old(dir).lengthSync(), greaterThan(limit));
 
-      _live(dir).writeAsStringSync('x' * (limit - 1));
-      for (var i = 0; i < 128; i++) {
-        await log.write('');
-      }
-      expect(
-        _live(dir).lengthSync(),
-        limit - 1 + 128,
-        reason: 'the check found the file one byte under the limit',
-      );
+      final under = await _tempDir();
+      _live(under).writeAsStringSync('x' * (limit - 1));
+      await _logIn(under).write('');
+      expect(_live(under).lengthSync(), limit, reason: 'one byte under stays');
+      expect(_old(under).existsSync(), isFalse);
     });
 
     test('clear empties both files without waiting for queued lines', () async {

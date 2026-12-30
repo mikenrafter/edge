@@ -22,7 +22,7 @@ import 'adapters/host.dart' show BandHost;
 import 'adapters/miscale.dart';
 import 'adapters/thermometer.dart';
 import 'ble_state.dart' show withSecondaryLinkSlot;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 
 class SessionLink {
   SessionLink._(this.entry, this._adapter);

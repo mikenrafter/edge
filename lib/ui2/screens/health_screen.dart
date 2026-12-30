@@ -2,7 +2,7 @@ import '../../integrations/doctor_report.dart';
 import '../../integrations/report_style.dart' show reportClock;
 import '../../l10n/clock_format.dart' show use24HourClock;
 import '../profile/devices.dart' show bandLabelFor;
-import '../../sync/reset_gate.dart';
+import '../../store/core/reset_gate.dart';
 import '../activity/share.dart' show shareOrigin;
 import '../../l10n/display_text.dart';
 // HEALTH — observation-oriented. "What is happening, what is changing, is

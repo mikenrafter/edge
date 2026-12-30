@@ -22,7 +22,7 @@ import 'report_style.dart';
 import '../data/db.dart';
 import '../data/med_store.dart';
 import '../data/served_readiness.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import '../platform/vitals_only.dart';
 
 class DoctorMetric {

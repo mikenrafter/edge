@@ -26,7 +26,7 @@ import '../data/db.dart';
 import '../data/series_codec.dart';
 import '../data/storage_operation.dart';
 import '../health/health_export.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'import_container.dart';
 import 'journal_csv_import.dart' show parseCsv;
 

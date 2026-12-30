@@ -47,7 +47,7 @@ import '../state/alarm_schedule.dart';
 import 'band_ownership.dart';
 import 'high_freq_wake_window.dart';
 import 'legacy_alarm_sync.dart';
-import 'reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'paired_device.dart';
 import 'sync_policy.dart';
 

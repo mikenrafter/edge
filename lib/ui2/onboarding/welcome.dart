@@ -29,7 +29,7 @@ import '../../import/whoop_import.dart' show WhoopPartialImportException;
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
 import '../../store/core/store_state.dart';
-import '../../sync/reset_gate.dart';
+import '../../store/core/reset_gate.dart';
 import '../ui2.dart';
 
 String? storageRefusalMessage(Object error, AppLocalizations? l) =>

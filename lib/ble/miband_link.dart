@@ -41,14 +41,14 @@ import 'pairing_key_store.dart';
 
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
-import '../sync/paired_device.dart' show cleanDeviceLabel;
+import '../band/core/paired_metadata.dart' show cleanDeviceLabel;
 import 'adapters/_registry.dart';
 import 'adapters/adapter.dart' show ReplayBandLink;
 import 'adapters/gatt_link.dart';
 import 'adapters/host.dart' show BandHost;
 import 'adapters/inbox.dart';
 import 'adapters/miband234.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'ble_state.dart' show withSecondaryLinkSlot;
 
 /// `sync_cursor` name for one band's activity resume point (Unix seconds).

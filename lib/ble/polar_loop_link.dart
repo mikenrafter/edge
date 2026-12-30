@@ -27,8 +27,8 @@ import 'package:openstrap_protocol/openstrap_protocol.dart' show PftpSex;
 
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
-import '../sync/file_log.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/log_file.dart';
+import '../store/core/reset_gate.dart';
 import 'adapters/_registry.dart';
 import 'adapters/adapter.dart' show ReplayBandLink;
 import 'adapters/gatt_link.dart';
@@ -42,7 +42,7 @@ String _cursorItem(String deviceId) => '$kPolarLoopCursor:$deviceId';
 /// A line to the console and to the sync log the issue report ships.
 void _log(String m) {
   debugPrint('[polar_loop] $m');
-  unawaited(FileLog.write('[polar_loop] $m'));
+  unawaited(appLog.write('[polar_loop] $m'));
 }
 
 String _hex(List<int> b) =>

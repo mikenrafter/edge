@@ -11,7 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
-import '../sync/file_log.dart';
+import '../store/core/log_file.dart';
 import '../store/core/tables.dart' show excludedFromCopy;
 import 'attach_copy.dart';
 import 'day_label.dart';
@@ -182,7 +182,7 @@ Future<String?> _where(DatabaseExecutor db, String table, int cutoff,
   var rule = kSliceTables[table];
   if (rule == null) {
     rule = await _fallback(db, table);
-    await FileLog.write('[report] slice: unlisted table $table -> '
+    await appLog.write('[report] slice: unlisted table $table -> '
         '${rule.$1.name}${rule.$2 == null ? '' : ' on ${rule.$2}'}');
   }
   if (table == 'occurrence') return " WHERE state = 'ended'";

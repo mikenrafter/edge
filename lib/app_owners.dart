@@ -7,6 +7,7 @@ import 'data/transaction_hooks.dart';
 import 'days/core/transaction_hooks.dart' as core;
 import 'platform/zone_watch.dart';
 import 'store/core/small_stores.dart';
+import 'sync/file_log.dart';
 
 final class AppOwners {
   AppOwners._();
@@ -62,6 +63,7 @@ final class AppOwners {
 }
 
 AppOwners buildOwners() {
+  FileLog.bind();
   final owners = AppOwners._();
   MainTransactionHooks.register(
     day: core.dayStored,

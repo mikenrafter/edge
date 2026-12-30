@@ -28,7 +28,7 @@ import '../platform/prefs.dart';
 import '../data/local_repository.dart';
 import '../models/metric.dart' show Metric;
 import '../models/payloads.dart' show todayHeadlineOf;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import '../platform/vitals_only.dart';
 import 'coach_actions.dart';
 import 'coach_chat_completions.dart';

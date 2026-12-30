@@ -26,7 +26,7 @@ import '../../integrations/report_style.dart' show reportClock;
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
 import '../../l10n/clock_format.dart' show formatClockOf, use24HourClock;
-import '../../sync/reset_gate.dart';
+import '../../store/core/reset_gate.dart';
 import '../../theme/theme_switcher.dart' show themedRoute;
 import '../activity/share.dart' show shareOrigin;
 import '../ui2.dart';

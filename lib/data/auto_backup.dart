@@ -25,7 +25,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../platform/prefs.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'backup_extras.dart' show SoundFiles;
 import 'backup_storage.dart';
 import 'db.dart';

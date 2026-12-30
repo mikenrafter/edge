@@ -21,7 +21,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/db.dart';
 import '../data/storage_operation.dart' show withStorageOperation;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import '../data/lab_catalogue.dart';
 import 'journal_csv_import.dart'
     show

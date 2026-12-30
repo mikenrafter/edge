@@ -15,7 +15,7 @@ import '../store/core/transaction_scope.dart';
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 
 import 'csv_parser.dart' show parseCsv;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'day_label.dart';
 import 'db.dart';
 import 'nutrition_store.dart';

@@ -27,7 +27,7 @@ import 'adapters/adapter.dart' show ReplayBandLink;
 import 'adapters/gatt_link.dart';
 import 'adapters/helio_strap.dart';
 import 'adapters/host.dart' show BandHost;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'ble_state.dart' show withSecondaryLinkSlot;
 
 String _hex(List<int> b) =>

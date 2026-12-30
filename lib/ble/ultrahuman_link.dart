@@ -41,7 +41,7 @@ import 'package:openstrap_protocol/openstrap_protocol.dart';
 
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'adapters/_registry.dart';
 import 'adapters/adapter.dart' show ReplayBandLink;
 import 'adapters/gatt_link.dart';

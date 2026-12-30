@@ -17,7 +17,7 @@ import 'background_sync.dart';
 import 'band_ownership.dart';
 import 'headless_gate.dart';
 import 'paired_device.dart';
-import 'reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'shortcut_sync_task.dart';
 
 class IosShortcutSync {

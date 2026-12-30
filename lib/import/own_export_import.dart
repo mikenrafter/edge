@@ -35,7 +35,7 @@ import '../data/food_csv_import.dart' show importedFoodIdPrefix;
 import '../data/nutrition_store.dart';
 import '../data/storage_operation.dart' show withStorageOperation;
 import '../stress/breath_phases.dart' show kBreathPatternsByKey;
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'import_container.dart';
 import 'journal_csv_import.dart' show RejectedRow, parseCsv, readCsvText;
 

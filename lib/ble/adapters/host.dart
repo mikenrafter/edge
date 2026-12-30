@@ -34,7 +34,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 
 import '../../data/db.dart';
 import '../../data/models.dart';
-import '../../sync/reset_gate.dart';
+import '../../store/core/reset_gate.dart';
 import '../sensor_firmware.dart';
 import '_registry.dart' show DeviceCategory, TimeAnchor;
 import 'adapter.dart';

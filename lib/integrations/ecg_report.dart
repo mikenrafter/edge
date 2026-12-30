@@ -21,7 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db.dart';
 import '../ecg/ecg_models.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'report_style.dart';
 
 /// Paper speed of the printed trace.

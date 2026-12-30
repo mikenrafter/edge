@@ -74,7 +74,7 @@ import 'journal_fields.dart';
 import 'live_coverage_policy.dart';
 import '../days/core/step_calibration_fit.dart';
 import 'step_calibration.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'hyrox_store.dart';
 import 'triathlon_store.dart';
 import 'med_store.dart';

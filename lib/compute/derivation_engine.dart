@@ -41,7 +41,7 @@ import '../store/core/transaction_scope.dart';
 import '../store/core/derivation_identity.dart';
 export '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../data/activity_store.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import '../models/activity_suggestion.dart';
 import '../platform/prefs.dart';
 import '../platform/vitals_only.dart';
