@@ -95,37 +95,19 @@ CompilationUnit _parse(String path) => parseString(
   throwIfDiagnostics: false,
 ).unit;
 
-Set<String> _declared(CompilationUnit unit) => {
-  for (final declaration in unit.declarations)
-    ...switch (declaration) {
-      ClassDeclaration(:final namePart) => [namePart.typeName.lexeme],
-      EnumDeclaration(:final namePart) => [namePart.typeName.lexeme],
-      FunctionDeclaration(:final name) => [name.lexeme],
-      TopLevelVariableDeclaration(:final variables) => [
-        for (final variable in variables.variables) variable.name.lexeme,
-      ],
-      _ => const <String>[],
-    },
-};
-
 void main() {
   test('sync_policy re-exports exactly the pinned names from one core', () {
     final unit = _parse(_policy);
-    final local = [
-      for (final directive in unit.directives.whereType<UriBasedDirective>())
-        if (resolveTarget(_policy, directive.uri.stringValue!) case final to
-            when to.startsWith('lib/'))
-          (directive, to),
-    ];
-    expect(local.map((d) => d.$2), [_core]);
-    final export = local.single.$1 as ExportDirective;
+    // Any local declaration of a pinned name, whatever its kind, would win over
+    // the export and split the value. The file has no reason to declare one.
+    expect(unit.declarations, isEmpty);
+    final export = unit.directives.single as ExportDirective;
+    expect(resolveTarget(_policy, export.uri.stringValue!), _core);
     expect(export.configurations, isEmpty);
     final show = export.combinators.single as ShowCombinator;
     final names = [for (final name in show.shownNames) name.name];
     expect(names, hasLength(_shown.length));
     expect(names.toSet(), _shown);
-    // A local declaration would win over the export and split the value.
-    expect(_declared(unit).intersection(_shown), isEmpty);
   });
 
   test('no other export crosses a folder', () {
