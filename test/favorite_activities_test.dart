@@ -674,7 +674,10 @@ void main() {
       expect(picker.favorites, same(app.favoriteActivities));
       await t.enterText(find.byType(TextField), 'Yoga');
       await t.pumpAndSettle();
-      await t.tap(find.text('Yoga'));
+      await t.tap(find.descendant(
+        of: find.byType(ActivityRow),
+        matching: find.text('Yoga'),
+      ));
       await t.pumpAndSettle();
       expect(t.widget<ActivitySetup>(find.byType(ActivitySetup)).favorites,
           same(app.favoriteActivities));
