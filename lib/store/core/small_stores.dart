@@ -64,8 +64,9 @@ abstract interface class ZoneLog {
   Future<Step> observe(Future<ZoneSample> Function() sample);
 }
 
-/// Deletes one item and marks it as deleted, so no backup brings it back. The
-/// item's own table must have registered an `EraseOwner`. A reset clears the
+/// Deletes one item and records a mark for restore. Restores compare edit times
+/// with the mark. Correcting a clock that was ahead can let an older copy return.
+/// The item's table must have registered an `EraseOwner`. A reset clears the
 /// marks and makes none.
 abstract interface class EraseLog {
   /// AlreadyDone when there is no such item; that leaves no mark. On
