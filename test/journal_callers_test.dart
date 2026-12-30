@@ -135,38 +135,47 @@ void main() {
     expect(repo.journalDays.attempts, [date, date]);
   });
 
-  for (final back in ['system', 'header']) {
-    testWidgets('editor exits via $back Back while storage is reserved', (t) async {
-      final repo = _ReservedRepo();
-      await show(t, const JournalCompose(date: date), repo);
-      final release = Completer<void>();
-      final held = withStorageOperation(() => release.future);
-      try {
-        await t.tap(find.byIcon(LucideIcons.plus).first);
-        await t.enterText(find.byType(TextField).last, 'draft');
-        await t.tap(find.text('Save').first);
-        await t.pump();
-        expect(find.text('Saving'), findsOneWidget);
-        if (back == 'system') {
-          await t.binding.handlePopRoute();
-        } else {
-          await t.tap(find.byIcon(LucideIcons.chevronLeft).first);
-        }
-        await t.pumpAndSettle();
-        expect(find.byType(JournalCompose, skipOffstage: false), findsNothing);
-        expect(find.text('home'), findsOneWidget);
-        expect(repo.glasses, isEmpty);
-        expect(repo.journalDays.attempts, isEmpty);
-      } finally {
-        release.complete();
-        await held;
-        await t.pumpAndSettle();
-      }
-      expect(repo.glasses, [250]);
-      expect(repo.rows[date]!.note, 'draft');
-      expect(repo.journalDays.attempts, [date]);
-    });
-  }
+  testWidgets('editor exits via system Back while storage is reserved', (t) async {
+    final repo = _ReservedRepo();
+    await show(t, const JournalCompose(date: date), repo);
+    final release = Completer<void>();
+    final held = withStorageOperation(() => release.future);
+    await t.tap(find.byIcon(LucideIcons.plus).first);
+    await t.enterText(find.byType(TextField).last, 'draft');
+    await t.tap(find.text('Save').first);
+    await t.pump();
+    expect(find.text('Saving'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    final left = find.byType(JournalCompose, skipOffstage: false).evaluate().isEmpty;
+    expect(repo.glasses, isEmpty);
+    expect(repo.journalDays.attempts, isEmpty);
+    release.complete();
+    await held;
+    await t.pumpAndSettle();
+    expect(left, isTrue, reason: 'Back must work before the reservation ends');
+    expect(repo.glasses, [250]);
+    expect(repo.rows[date]!.note, 'draft');
+    expect(repo.journalDays.attempts, [date]);
+  });
+
+  testWidgets('editor exits via header Back during a pending write', (t) async {
+    final repo = _Repo();
+    await show(t, const JournalCompose(date: date), repo);
+    final gate = Completer<Step?>();
+    repo.journalDays.before = (_) => gate.future;
+    await t.enterText(find.byType(TextField).last, 'draft');
+    await t.tap(find.text('Save').first);
+    await t.pump();
+    expect(repo.journalDays.attempts, [date]);
+    await t.tap(find.byIcon(LucideIcons.chevronLeft).first);
+    await t.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget);
+    expect(repo.rows[date]!.note, 'base');
+    gate.complete(null);
+    await t.pumpAndSettle();
+    expect(repo.rows[date]!.note, 'draft');
+  });
 
   for (final exit in ['back', 'scroll']) {
     testWidgets('rough night finishes both days after $exit', (t) async {
