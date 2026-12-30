@@ -8,6 +8,9 @@
 // names this exact failure mode).
 
 import 'dart:async';
+import 'package:openstrap_edge/journal/core/journal_days.dart';
+import 'package:openstrap_edge/store/core/small_stores.dart';
+import 'support/journal_days_fixture.dart';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +30,12 @@ class _FakeRepo extends LocalRepository {
   String? journalNote;
   String? cycleDate;
   final List<Map<String, dynamic>> journal = [];
+
+  @override
+  late final journalDays = TestDays((day) {
+    final row = journal.where((e) => e['date'] == day).firstOrNull;
+    return JournalDay(day, (row?['tags'] as List? ?? []).cast<String>(), row?['note'] ?? '');
+  }, postJournal);
 
   @override
   Future<List<Map<String, dynamic>>> getJournal({String range = '30d'}) async =>
@@ -82,7 +91,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<CoachEngine> run(String tool, Map<String, dynamic> args, _FakeRepo repo) async {
+  Future<CoachEngine> run(String tool, Map<String, dynamic> args, _FakeRepo repo, {Future<bool> Function()? confirm}) async {
     final config = CoachConfig();
     await config.save(model: 'm', api: CoachApi.chatCompletions);
     final engine = CoachEngine(
@@ -90,11 +99,38 @@ void main() {
       api: repo,
       client: _ToolCallClient(tool, args),
     );
-    await engine.send('log it', onItem: (_) {}, onStatus: (_) {}, confirm: (_) async => true);
+    await engine.send('log it', onItem: (_) {}, onStatus: (_) {}, confirm: (_) async => confirm == null ? true : await confirm());
     return engine;
   }
 
   group('log_journal', () {
+    test('coach edits after confirmation and refuses a stale confirmation', () async {
+      final repo = _FakeRepo();
+      const args = {'note': 'more', 'date': '2025-09-14', 'tags': ['a']};
+      await run('log_journal', args, repo, confirm: () async => false);
+      expect(repo.journalDays.attempts, isEmpty);
+      await run('log_journal', args, repo, confirm: () async {
+        expect(repo.journalDays.attempts, isEmpty);
+        repo.journal.add({'date': args['date'], 'tags': ['x', 'x'], 'note': 'old'});
+        return true;
+      });
+      expect(repo.journalTags, ['x', 'x', 'a']);
+      expect(repo.journalNote, 'old\nmore');
+      expect(repo.journalDays.attempts, [args['date']]);
+      for (final stale in [false, true]) {
+        repo.journalDate = null;
+        repo.journalDays.before = (_) async => stale ? null : StepFailed(StateError('private'));
+        final engine = await run('log_journal', args, repo, confirm: () async {
+          if (stale) repo.journalDays.generation++;
+          return true;
+        });
+        expect(repo.journalDate, isNull);
+        final result = engine.debugHistory.firstWhere((m) => m['role'] == 'tool');
+        expect(result['content'], isNot(contains('Journal saved')));
+        expect(result['content'], isNot(contains('private')));
+      }
+    });
+
     test('a well-formed date is written verbatim', () async {
       final repo = _FakeRepo();
       await run('log_journal', {'date': '2026-08-14', 'note': 'x'}, repo);

@@ -4,6 +4,7 @@
 // so back-to-back taps get past the debounce without sleeping.
 
 import 'dart:async';
+import 'package:openstrap_edge/data/db.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
@@ -159,6 +160,15 @@ void main() {
 
   group('mark moment', () {
     final stamp = RegExp(r'^moment \d\d:\d\d$');
+
+    test('a double-tap records a moment and adds no journal tag', () async {
+      final (rig, repo) = await newRig(DeviceAction.markMoment);
+      final db = await LocalDb.instance;
+      await tap(rig);
+      await until(() => haptics.calls.isNotEmpty);
+      expect(repo.journalPosts, isEmpty);
+      expect(await db.query('moment'), hasLength(1));
+    });
 
     test('stamps a timestamped tag on today with an empty note when the day '
         'has no journal yet', () async {
