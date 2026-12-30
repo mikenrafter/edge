@@ -94,6 +94,8 @@ part 'db_session_ceiling_revisions.dart';
 part 'db_schema_decoded.dart';
 part 'db_schema_raw.dart';
 part 'db_schema_devices.dart';
+part 'db_device_reads.dart';
+part 'db_device_writes.dart';
 part 'db_coach_views.dart';
 part 'db_schema_features.dart';
 
@@ -3229,16 +3231,12 @@ class LocalDb {
     int? counterTicks,
   }) async {
     final db = await instance;
-    await db.insert(
-      'step_calibration_day',
-      {
-        'day': day,
-        'device_family': deviceFamily,
-        'wearing': wearing,
-        'reference_steps': referenceSteps,
-        'counter_ticks': counterTicks,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
+    await _ldbPutStepCalibrationDay(db,
+      day: day,
+      deviceFamily: deviceFamily,
+      wearing: wearing,
+      referenceSteps: referenceSteps,
+      counterTicks: counterTicks,
     );
   }
 
@@ -3249,13 +3247,7 @@ class LocalDb {
     int limit = 30,
   }) async {
     final db = await instance;
-    return db.query(
-      'step_calibration_day',
-      where: 'device_family = ? AND wearing = ?',
-      whereArgs: [deviceFamily, wearing],
-      orderBy: 'day DESC',
-      limit: limit,
-    );
+    return _ldbStepCalibrationDays(db, deviceFamily, wearing, limit);
   }
 
   /// Sets `device.wearing` and stamps `wearing_set_ts` only on a real change
@@ -3266,17 +3258,7 @@ class LocalDb {
     String id = kPrimaryDeviceId,
   ]) async {
     final db = await instance;
-    return db.rawUpdate(
-      'UPDATE device SET wearing = ?, wearing_set_ts = '
-      'CASE WHEN wearing = ? THEN wearing_set_ts ELSE ? END '
-      'WHERE id = ?',
-      [
-        wearing,
-        wearing,
-        DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        id,
-      ],
-    );
+    return _ldbSetDeviceWearing(db, wearing, id);
   }
 
   /// Carry an EARLIER explicit wearing choice onto a row that has none of its
@@ -3297,7 +3279,7 @@ class LocalDb {
     DatabaseExecutor? executor,
   ]) async {
     final db = executor ?? await instance;
-    return db.rawUpdate(_adoptWearingSql, [wearing, setTs, id]);
+    return _ldbAdoptDeviceWearing(db, wearing, setTs, id);
   }
 
   /// Raw `device.wearing`, null when there is no device row.
@@ -3313,41 +3295,14 @@ class LocalDb {
     int wearing,
   ) async {
     final db = await instance;
-    final r = await db.query(
-      'step_calibration',
-      where: 'device_family = ? AND wearing = ?',
-      whereArgs: [deviceFamily, wearing],
-      limit: 1,
-    );
-    if (r.isEmpty) return null;
-    final row = r.first;
-    final version = (row['version'] as num?)?.toInt() ?? 0;
-    if (version != kStepCalibrationVersion) return null;
-    return StepCalibrationProfile(
-      deviceFamily: deviceFamily,
-      wearing: wearing,
-      factor: (row['factor'] as num?)?.toDouble() ?? 1.0,
-      nDays: (row['n_days'] as num?)?.toInt() ?? 0,
-      version: version,
-    );
+    return _ldbStepCalibrationProfile(db, deviceFamily, wearing);
   }
 
   static Future<void> putStepCalibrationProfile(
     StepCalibrationProfile p,
   ) async {
     final db = await instance;
-    await db.insert(
-      'step_calibration',
-      {
-        'device_family': p.deviceFamily,
-        'wearing': p.wearing,
-        'factor': p.factor,
-        'n_days': p.nDays,
-        'version': p.version,
-        'updated_ts': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _ldbPutStepCalibrationProfile(db, p);
   }
 
   // ── live 100 Hz pedometer calibration (per activity family) ───────────────
@@ -3358,45 +3313,7 @@ class LocalDb {
     DatabaseExecutor? exec,
   }) async {
     final db = exec ?? await instance;
-    // Only runs the CURRENT counter scored. The open-time clear removes the
-    // rest, but a restore can merge untagged rows in after that ran, and a
-    // refit in between must not read them. See [kLiveStepCounterVersion].
-    final rows = await db.query(
-      'live_step_calibration_run',
-      where: 'counter_version = ?',
-      whereArgs: [kLiveStepCounterVersion],
-      orderBy: 'run_ts DESC',
-    );
-    final out = <StepCalibrationRun>[];
-    for (final r in rows) {
-      final category = StepCategory.parse(r['category']);
-      // A row whose category or reference this build does not know is SKIPPED,
-      // not guessed: attaching a run to the wrong family would corrupt that
-      // family's fit with another one's evidence.
-      if (category == null) continue;
-      final reference = switch (r['reference']) {
-        'wearerCount' => StepReference.wearerCount,
-        'phonePedometer' => StepReference.phonePedometer,
-        _ => null,
-      };
-      if (reference == null) continue;
-      out.add(StepCalibrationRun(
-        category: category,
-        reference: reference,
-        expectedSteps: (r['expected_steps'] as num?)?.toInt() ?? 0,
-        rawSteps: (r['raw_steps'] as num?)?.toInt() ?? 0,
-        cadenceSpm: (r['cadence_spm'] as num?)?.toDouble() ?? 0,
-        // NULL PASSES THROUGH AS NULL. These two columns are nullable precisely
-        // so a routine whose caller never measured them stores an ABSENCE — and
-        // a `?? 0` here would turn that absence back into a real still reading at
-        // the bottom of the scale, which is the fabrication the nullable column
-        // exists to prevent. `cadence_spm` above keeps its `?? 0` because it is
-        // NOT NULL and 0 there means "no cadence measurable", not a measurement.
-        peakToPeakG: (r['p2p_g'] as num?)?.toDouble(),
-        confidence: (r['confidence'] as num?)?.toDouble(),
-      ));
-    }
-    return out;
+    return _ldbLiveStepCalibrationRuns(db);
   }
 
   /// Bank one run. The caller must have admitted it first — a refused run is a
@@ -3411,24 +3328,7 @@ class LocalDb {
     DatabaseExecutor? exec,
   }) async {
     final db = exec ?? await instance;
-    await db.insert(
-      'live_step_calibration_run',
-      {
-        'category': r.category.key,
-        'run_ts': runTs,
-        'reference': switch (r.reference) {
-          StepReference.wearerCount => 'wearerCount',
-          StepReference.phonePedometer => 'phonePedometer',
-        },
-        'expected_steps': r.expectedSteps,
-        'raw_steps': r.rawSteps,
-        'cadence_spm': r.cadenceSpm,
-        'p2p_g': r.peakToPeakG,
-        'confidence': r.confidence,
-        'counter_version': kLiveStepCounterVersion,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _ldbPutLiveStepCalibrationRun(db, r, runTs);
   }
 
   /// Bank one accepted calibration run and refit the family it belongs to.
@@ -3523,29 +3423,7 @@ class LocalDb {
     StepCategory category,
   ) async {
     final db = await instance;
-    final rows = await db.query(
-      'live_step_calibration',
-      where: 'category = ?',
-      whereArgs: [category.key],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    final row = rows.first;
-    if ((row['version'] as num?)?.toInt() != kLiveStepGainVersion) return null;
-    final gain = (row['gain'] as num?)?.toDouble();
-    // The row's own clamp is re-checked here: a hand-edited or restored row must
-    // not be able to present a gain the fit would never have produced.
-    if (gain == null || !gain.isFinite) return null;
-    if (gain < gainFloor(category) || gain > gainCeiling(category)) return null;
-    return LiveStepGainProfile(
-      version: kLiveStepGainVersion,
-      category: category,
-      gain: gain,
-      nRuns: (row['n_runs'] as num?)?.toInt() ?? 0,
-      updatedAt: DateTime.fromMillisecondsSinceEpoch(
-        ((row['updated_ts'] as num?)?.toInt() ?? 0) * 1000,
-      ),
-    );
+    return _ldbLiveStepGainProfile(db, category);
   }
 
   static Future<void> putLiveStepGainProfile(
@@ -3553,17 +3431,7 @@ class LocalDb {
     DatabaseExecutor? exec,
   }) async {
     final db = exec ?? await instance;
-    await db.insert(
-      'live_step_calibration',
-      {
-        'category': p.category.key,
-        'gain': p.gain,
-        'n_runs': p.nRuns,
-        'version': p.version,
-        'updated_ts': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _ldbPutLiveStepGainProfile(db, p);
   }
 
   /// Persist one accepted reading and its packets ATOMICALLY. Throws on any
@@ -3577,20 +3445,7 @@ class LocalDb {
   ) async {
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      await txn.insert(
-        'ecg_reading',
-        reading,
-        conflictAlgorithm: ConflictAlgorithm.fail,
-      );
-      final batch = txn.batch();
-      for (var i = 0; i < packets.length; i++) {
-        batch.insert(
-          'ecg_reading_packet',
-          {...packets[i], 'reading_id': reading['id'], 'ordinal': i},
-          conflictAlgorithm: ConflictAlgorithm.fail,
-        );
-      }
-      await batch.commit(noResult: true);
+      await _ldbInsertEcgReading(txn, reading, packets);
     });
   }
 
@@ -3601,19 +3456,17 @@ class LocalDb {
     int? toTs,
   }) async {
     final db = await instance;
-    final where = [if (fromTs != null) 'start_ts >= ?', if (toTs != null) 'start_ts < ?'];
-    return db.query('ecg_reading',
-        where: where.isEmpty ? null : where.join(' AND '),
-        whereArgs: [?fromTs, ?toTs],
-        orderBy: 'start_ts DESC',
-        limit: limit);
+    return _ldbListEcgReadings(db,
+      limit: limit,
+      fromTs: fromTs,
+      toTs: toTs,
+    );
   }
 
   /// One reading row, or null.
   static Future<Map<String, Object?>?> ecgReading(String id) async {
     final db = await instance;
-    final r = await db.query('ecg_reading', where: 'id = ?', whereArgs: [id]);
-    return r.isEmpty ? null : r.first;
+    return _ldbEcgReading(db, id);
   }
 
   /// The accepted packets of [id] in ordinal order (placeholders included).
@@ -3621,12 +3474,7 @@ class LocalDb {
     String id,
   ) async {
     final db = await instance;
-    return db.query(
-      'ecg_reading_packet',
-      where: 'reading_id = ?',
-      whereArgs: [id],
-      orderBy: 'ordinal ASC',
-    );
+    return _ldbEcgReadingPackets(db, id);
   }
 
   /// Delete a reading and ITS packets in one transaction (manual cascade —
@@ -3635,26 +3483,14 @@ class LocalDb {
   static Future<void> deleteEcgReading(String id) async {
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      await txn.delete(
-        'ecg_reading_packet',
-        where: 'reading_id = ?',
-        whereArgs: [id],
-      );
-      await txn.update(
-        'ecg_raw_packet',
-        {'reading_id': null},
-        where: 'reading_id = ?',
-        whereArgs: [id],
-      );
-      await txn.delete('ecg_reading', where: 'id = ?', whereArgs: [id]);
+      await _ldbDeleteEcgReading(txn, id);
     });
   }
 
   /// How many raw R16 records history has recovered (diagnostics).
   static Future<int> ecgRawPacketCount() async {
     final db = await instance;
-    final r = await db.rawQuery('SELECT COUNT(*) AS n FROM ecg_raw_packet');
-    return (r.first['n'] as num?)?.toInt() ?? 0;
+    return _ldbEcgRawPacketCount(db);
   }
 
   /// Upsert one weekday's slot. [weekday] is 0=Mon..6=Sun (see
@@ -4154,8 +3990,7 @@ class LocalDb {
   static Future<void> markDeviceSynced(String id) async {
     if (id == kPrimaryDeviceId) return;
     final db = await instance;
-    final n = await db.rawUpdate('UPDATE device SET last_seen = ? WHERE id = ?',
-        [DateTime.now().millisecondsSinceEpoch ~/ 1000, id]);
+    final n = await _ldbMarkDeviceSynced(db, id);
     if (n > 0) deviceRowChanged.add(id);
   }
 
@@ -4163,9 +3998,7 @@ class LocalDb {
   static Future<void> setDeviceBattery(String id, int pct) async {
     if (id == kPrimaryDeviceId || pct < 0 || pct > 100) return;
     final db = await instance;
-    final n = await db.rawUpdate(
-        'UPDATE device SET battery_pct = ?, battery_ts = ? WHERE id = ?',
-        [pct, DateTime.now().millisecondsSinceEpoch ~/ 1000, id]);
+    final n = await _ldbSetDeviceBattery(db, id, pct);
     if (n > 0) deviceRowChanged.add(id);
   }
 
@@ -4188,46 +4021,13 @@ class LocalDb {
       return;
     }
     final db = executor;
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    await db.insert('device', {
-      'id': id,
-      'adapter_id': adapterId,
-      'remote_id': remoteId,
-      'label': label,
-      'tier': tier,
-      'first_seen': now,
-      'last_seen': now,
-      // NAMED, not left to the column DEFAULT. `id == ''` IS the primary band
-      // permanently, and the v51 rung stamps that row `'primary'` on every
-      // UPGRADED database — so taking the `'paired'` default here would give a
-      // FRESH install a different role for the same row than an upgraded one,
-      // and the first reader of this column would be wrong on exactly the
-      // installs that never migrated. Insert-only (the conflict algorithm is
-      // IGNORE), so it can never demote a row that already exists.
-      'role': id == kPrimaryDeviceId ? 'primary' : 'paired',
-    }, conflictAlgorithm: ConflictAlgorithm.ignore);
-    // ONE flag decides both the placeholder and its argument. It is a local
-    // and not the expression twice because the two must never disagree: a
-    // statement whose `?` count differs from the argument list binds every
-    // value one column to the left, which SQLite accepts silently.
-    final blankAdapter = adapterId == null && clearAdapterId;
-    await db.rawUpdate(
-      'UPDATE device SET '
-      '${blankAdapter ? 'adapter_id = NULL, ' : 'adapter_id = COALESCE(?, adapter_id), '}'
-      'remote_id = COALESCE(?, remote_id), label = COALESCE(?, label), '
-      'tier = COALESCE(?, tier), '
-      // A re-pair or relabel of a paired sensor is not a sync: only
-      // markDeviceSynced moves its last_seen, so "recent data" stays honest.
-      'last_seen = CASE WHEN id = \'$kPrimaryDeviceId\' THEN ? ELSE last_seen END '
-      'WHERE id = ?',
-      [
-        if (!blankAdapter) adapterId,
-        remoteId,
-        label,
-        tier,
-        now,
-        id,
-      ],
+    await _ldbUpsertDevice(db,
+      id: id,
+      adapterId: adapterId,
+      remoteId: remoteId,
+      label: label,
+      tier: tier,
+      clearAdapterId: clearAdapterId,
     );
   }
 
@@ -4236,14 +4036,13 @@ class LocalDb {
     String id = kPrimaryDeviceId,
   ]) async {
     final db = await instance;
-    final r = await db.query('device', where: 'id = ?', whereArgs: [id]);
-    return r.isEmpty ? null : r.first;
+    return _ldbDeviceRow(db, id);
   }
 
   /// Every device this phone knows about, most recently seen first.
   static Future<List<Map<String, Object?>>> deviceRows() async {
     final db = await instance;
-    return db.query('device', orderBy: 'last_seen DESC');
+    return _ldbDeviceRows(db);
   }
 
   /// Forget one device. The MEASUREMENTS it wrote are untouched — "this
@@ -4261,14 +4060,7 @@ class LocalDb {
   static Future<void> deleteDevice([String id = kPrimaryDeviceId]) async {
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      await txn.delete('device', where: 'id = ?', whereArgs: [id]);
-      if (id != kPrimaryDeviceId) {
-        await txn.delete(
-          'signal_priority',
-          where: 'device_id = ?',
-          whereArgs: [id],
-        );
-      }
+      await _ldbDeleteDevice(txn, id);
     });
   }
 
