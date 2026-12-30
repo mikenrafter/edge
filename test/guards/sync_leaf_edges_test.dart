@@ -1,6 +1,6 @@
 // The reset gate, the band label and the log writer live in cores. These walks
 // keep Bluetooth, storage, compute and everything below them off the old
-// lib/sync/ paths, however the route is spelled.
+// lib/sync/ paths, and sync itself off app state, however the route is spelled.
 import 'dart:collection';
 import 'dart:io';
 
@@ -42,13 +42,17 @@ Set<String> _targets(String path, String source) => {
   },
 };
 
-/// Every file outside the app side that reaches one of [targets], with its
-/// route.
-Map<String, String> _reaching(_Graph graph, Iterable<String> targets) {
+/// Every file that reaches one of [targets] without an edge in [except], with
+/// its route.
+Map<String, String> _routes(
+  _Graph graph,
+  Iterable<String> targets, {
+  Set<(String, String)> except = const {},
+}) {
   final from = <String, List<String>>{};
   for (final MapEntry(key: file, value: targets) in graph.entries) {
     for (final to in targets) {
-      if (!_restoreWake.contains((file, to))) (from[to] ??= []).add(file);
+      if (!except.contains((file, to))) (from[to] ??= []).add(file);
     }
   }
   final route = {for (final target in targets) target: target};
@@ -61,11 +65,23 @@ Map<String, String> _reaching(_Graph graph, Iterable<String> targets) {
       queue.add(file);
     }
   }
-  return {
-    for (final MapEntry(key: file, value: path) in route.entries)
-      if (!_appSide.contains(file.split('/')[1])) file: path,
-  };
+  return route;
 }
+
+/// The routes to [targets] from outside the app side.
+Map<String, String> _reaching(_Graph graph, Iterable<String> targets) =>
+    _routes(graph, targets, except: _restoreWake)
+      ..removeWhere((file, _) => _appSide.contains(file.split('/')[1]));
+
+/// The routes from a sync file to app state.
+Map<String, String> _toState(_Graph graph) => _routes(
+  graph,
+  {
+    for (final targets in graph.values)
+      for (final to in targets)
+        if (to.startsWith('lib/state/')) to,
+  },
+)..removeWhere((file, _) => !file.startsWith('lib/sync/'));
 
 void main() {
   late final _Graph tree;
@@ -222,6 +238,50 @@ void main() {
         });
         expect(_reaching(graph, sync(graph)), contains(file));
       }
+    });
+  });
+
+  group('sync_has_no_state_path', () {
+    const wakes = ['lib/sync/ios_bg_task.dart', 'lib/sync/ios_shortcut_sync.dart'];
+
+    test('no sync file reaches app state by any route', () {
+      expect(tree.keys.where((file) => file.startsWith('lib/state/')), isNotEmpty);
+      expect(_toState(tree), isEmpty);
+    });
+
+    test('a direct edge is caught in every spelling', () {
+      for (final directive in [
+        "import '../state/units_controller.dart';",
+        "export 'package:openstrap_edge/state/units_controller.dart';",
+        "import 'dart:io' if (dart.library.js) '../state/units_controller.dart';",
+        "part '../state/units_controller.dart';",
+      ]) {
+        for (final wake in wakes) {
+          expect(
+            _toState(planted({wake: directive}))[wake],
+            '$wake > lib/state/units_controller.dart',
+            reason: directive,
+          );
+        }
+      }
+    });
+
+    test('the widget service brings app state back', () {
+      for (final wake in wakes) {
+        final route = _toState(
+          planted({wake: "import '../widget/widget_service.dart';"}),
+        )[wake];
+        expect(route, startsWith('$wake > lib/widget/widget_service.dart > '));
+        expect(route, contains(' > lib/state/'));
+      }
+    });
+
+    test('a detour through a file sync already uses is caught', () {
+      final found = _toState(
+        planted({'lib/data/db.dart': "import '../widget/widget_service.dart';"}),
+      );
+      expect(found.keys, containsAll(wakes));
+      expect(found, contains('lib/sync/background_sync.dart'));
     });
   });
 }

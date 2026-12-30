@@ -146,7 +146,7 @@ void main() {
 
   test('native is told ready only once AppState registered its hooks', () {
     final src = File('lib/sync/ios_shortcut_sync.dart').readAsStringSync();
-    final start = src.indexOf('static Future<void> init(HeadlessRepositoryFactory repository)');
+    final start = src.indexOf('static Future<void> init(');
     expect(start, isNonNegative);
     final init = src.substring(
       start,

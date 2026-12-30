@@ -190,7 +190,7 @@ void main() {
     }
   });
 
-  test('all_processes_bind_the_projection_reader', () {
+  test('all_processes_bind_the_projection_reader_and_the_widget', () {
     const bg = 'lib/sync/ios_bg_task.dart';
     const shortcut = 'lib/sync/ios_shortcut_sync.dart';
     expect(
@@ -206,7 +206,9 @@ void main() {
     for (final name in ['IosShortcutSync', 'IosBgTask']) {
       expect(
         _calls('lib/main.dart', '_safeInit'),
-        contains("_safeInit('$name',()=>$name.init(createLocalRepository))"),
+        contains(
+          "_safeInit('$name',()=>$name.init(createLocalRepository,WidgetService.refresh))",
+        ),
       );
     }
     for (final file in [bg, shortcut]) {
@@ -215,25 +217,36 @@ void main() {
       ]);
       expect(
         _compact(_unit(file)),
-        contains('init(HeadlessRepositoryFactoryrepository)'),
+        contains(
+          'init(HeadlessRepositoryFactoryrepository,HeadlessWidgetRefreshrefreshWidget)',
+        ),
       );
+      expect(_calls(file, 'refreshWidget'), [
+        'refreshWidget(repository(getProfileMap:()=>profile.toMap()))',
+      ]);
     }
-    expect(_calls(bg, '_run'), [contains('_run(repository,')]);
+    expect(_calls(bg, 'run'), [
+      "run(repository,refreshWidget,syncOnly:mode=='sync')",
+    ]);
     expect(
       _calls(bg, '_refreshWidgetSnapshot'),
-      List.filled(2, '_refreshWidgetSnapshot(profile,repository)'),
+      List.filled(2, '_refreshWidgetSnapshot(profile,repository,refreshWidget)'),
     );
     expect(
       _calls(shortcut, 'run'),
-      contains('run(id,Duration(milliseconds:milliseconds),repository)'),
+      contains(
+        'run(id,Duration(milliseconds:milliseconds),repository,refreshWidget)',
+      ),
     );
-    expect(_calls(shortcut, '_sync'), ['_sync(task,repository)']);
+    expect(_calls(shortcut, '_sync'), [
+      '_sync(task,repository,refreshWidget)',
+    ]);
     expect(_calls(shortcut, '_headless'), [
-      '_headless(task,paired,resetGen,repository)',
+      '_headless(task,paired,resetGen,repository,refreshWidget)',
     ]);
     expect(
       _calls(shortcut, '_derive'),
-      List.filled(2, '_derive(task,resetGen,repository)'),
+      List.filled(2, '_derive(task,resetGen,repository,refreshWidget)'),
     );
   });
 
