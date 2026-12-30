@@ -39,8 +39,8 @@ void main() {
 
   test('refresh_cannot_orphan_a_moved_uuid', () {
     ui.writeAsStringSync(_snapshot([_b]));
-    checkWgerRefresh(root, {_a, _b});
     expect(() => checkWgerRefresh(root, {_a}), _refusal(_b));
+    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal('split'));
     core.writeAsStringSync(_snapshot([_a]));
     expect(() => checkWgerRefresh(root, {_b}), _refusal(_a));
     expect(() => checkWgerRefresh(root, {_a}), _refusal(_b));
@@ -49,12 +49,13 @@ void main() {
     expect(ui.readAsStringSync(), _snapshot([_b]));
     ui.deleteSync();
     expect(() => checkWgerRefresh(root, {_b}), _refusal(_a));
-    expect(() => checkWgerRefresh(root, {_a, _b}), _refusal('split'));
+    checkWgerRefresh(root, {_a, _b});
+    expect(ui.existsSync(), isFalse);
   });
 
   test('a malformed row cannot hide behind a readable source ID', () {
     final pair = _snapshot([_a, _b]);
-    ui.writeAsStringSync(pair);
+    core.writeAsStringSync(pair);
     checkWgerRefresh(root, {_a, _b});
     for (final broken in [
       pair.replaceFirst('sourceId: "$_a",', ''),
@@ -63,7 +64,7 @@ void main() {
       _snapshot([_a, _a]),
       _snapshot([]),
     ]) {
-      ui.writeAsStringSync(broken);
+      core.writeAsStringSync(broken);
       expect(() => checkWgerRefresh(root, {_a, _b}), throwsStateError);
     }
     ui.writeAsStringSync(_snapshot([_a]));
