@@ -4,8 +4,8 @@ import 'core/small_stores.dart';
 import 'core/tables.dart' show EraseMarker;
 import 'store_gate.dart';
 
-/// Owns `feature_claim`. A claim has ended once now >= forget_after_ms, on the
-/// phone's absolute clock, so midnight and time changes do not matter.
+/// Owns `feature_claim`. A claim ends at now >= forget_after_ms on the
+/// phone's epoch-ms clock. Moving that clock changes the remaining hold.
 final class ClaimStore implements Claims {
   ClaimStore(this._gate, {int Function()? nowMs})
     : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);

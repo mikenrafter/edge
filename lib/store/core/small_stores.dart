@@ -19,14 +19,16 @@ final class AlreadyDone extends Step {
   const AlreadyDone();
 }
 
-/// Nothing was stored. [error] keeps its type, such as `StoreRefused`.
+/// The operation failed. A paged sweep may have committed earlier pages.
+/// [error] keeps its type, such as `StoreRefused`.
 final class StepFailed extends Step {
   const StepFailed(this.error);
   final Object error;
 }
 
-/// The longest a claim may be kept. The app's only fire-once ledger so far
-/// keeps its keys this long (`FiredKeyStore.retentionDays`).
+/// The longest a claim may be kept. Provisional: no feature takes claims yet,
+/// so this borrows the notification ledger's `FiredKeyStore.retentionDays`.
+/// Settle it by what the first real caller needs.
 const longestClaim = Duration(days: 14);
 
 /// Lets exactly one caller do a thing. Alerts keep their own ledger behind
