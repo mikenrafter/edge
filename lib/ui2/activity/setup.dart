@@ -41,12 +41,14 @@ class ActivitySetup extends StatefulWidget {
   /// The app behind the screen — the feed, the session lifecycle, the band's
   /// real connection state and the user's own lifting history.
   final ActivityHost host;
+  final FavoriteActivityKeys? favorites;
 
   const ActivitySetup(
     this.a, {
     super.key,
     this.weightKg,
     this.host = ActivityHost.none,
+    this.favorites,
   });
 
   @override
@@ -72,7 +74,8 @@ const kIntervalPresets = <(int, int, int)>[
       : null;
 }
 
-class _ActivitySetupState extends State<ActivitySetup> {
+class _ActivitySetupState extends State<ActivitySetup>
+    with FavoriteActivityListener<ActivitySetup> {
   late bool private = widget.a.private;
 
   /// Whether this session runs as work/rest intervals. On by default for a
@@ -117,21 +120,15 @@ class _ActivitySetupState extends State<ActivitySetup> {
   /// Buzz the band at every work/rest change (see [Prefs.intervalBuzz]).
   bool _buzz = Prefs.getBool(Prefs.intervalBuzz, true);
 
-  static bool _canFavoriteFor(ActivitySetup w) =>
-      w.host.onStart != null && activityByName(w.a.typeKey) != null;
-
-  bool get _canFavorite => _canFavoriteFor(widget);
-
-  void _onFavorites() {
-    if (mounted) setState(() {});
-  }
+  @override
+  FavoriteActivityKeys? get favoriteSource =>
+      widget.host.onStart != null && activityByName(widget.a.typeKey) != null
+          ? widget.favorites
+          : null;
 
   @override
   void initState() {
     super.initState();
-    if (_canFavorite) {
-      FavoriteActivities.instance.addListener(_onFavorites);
-    }
     // Open where the last interval session left off.
     final last = parseIntervalPlan(Prefs.getString(Prefs.intervalLast, ''));
     if (last != null) {
@@ -139,28 +136,6 @@ class _ActivitySetupState extends State<ActivitySetup> {
       _restSec = last.$2;
       _rounds = last.$3;
     }
-  }
-
-  @override
-  void didUpdateWidget(ActivitySetup oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final was = _canFavoriteFor(oldWidget);
-    final now = _canFavorite;
-    if (was != now) {
-      if (now) {
-        FavoriteActivities.instance.addListener(_onFavorites);
-      } else {
-        FavoriteActivities.instance.removeListener(_onFavorites);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    if (_canFavorite) {
-      FavoriteActivities.instance.removeListener(_onFavorites);
-    }
-    super.dispose();
   }
 
   bool _starting = false;
@@ -250,8 +225,7 @@ class _ActivitySetupState extends State<ActivitySetup> {
     final est = a.kcal(widget.weightKg, _estimateMin);
     final units = unitsOf(c);
 
-    final canFavorite = _canFavorite;
-    final isFav = canFavorite && FavoriteActivities.instance.isFavorite(a);
+    final favorites = favoriteSource;
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -262,11 +236,11 @@ class _ActivitySetupState extends State<ActivitySetup> {
               padding: const EdgeInsets.symmetric(horizontal: S.x4),
               child: NavBar(
                 a.displayName(c),
-                trailing: canFavorite
+                trailing: favorites != null
                     ? FavoriteStarButton(
                         activity: a,
-                        favorite: isFav,
-                        onTap: () => FavoriteActivities.instance.toggle(a),
+                        favorite: favorites.keys.contains(a.typeKey),
+                        onTap: () => favorites.toggle(a.typeKey),
                       )
                     : null,
               ),

@@ -1765,8 +1765,9 @@ class _ActivitySummaryState extends State<ActivitySummary> {
     // land on the route underneath (the picker is still mounted through its
     // exit transition), so only one pick may be in flight or land at all.
     var busy = false;
+    final favorites = appOf(c)?.favoriteActivities;
     await Navigator.of(c).push(MaterialPageRoute(
-      builder: (_) => ActivityPicker(onPick: (pc, newActivity) async {
+      builder: (_) => ActivityPicker(favorites: favorites, onPick: (pc, newActivity) async {
         if (busy || picked) return;
         busy = true;
         // The stored key everywhere else uses — `startWorkout(type:

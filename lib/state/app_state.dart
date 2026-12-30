@@ -121,7 +121,8 @@ import 'live_sleep_policy.dart';
 import '../platform/prefs.dart';
 import '../platform/vitals_only.dart';
 import '../ble/adapters/signals.dart' show InputSignal;
-import '../ui2/activity/favorites.dart' show FavoriteActivities;
+import '../days/core/favorite_activities.dart' show FavoriteActivityKeys;
+import 'favorite_activities.dart';
 import '../ui2/profile/devices.dart' show liveSources, rankSources;
 import '../data/db.dart';
 import '../data/disk_space.dart' show freeDiskBytes;
@@ -279,6 +280,8 @@ double? steadyLiveRhr(List<double> last28, double newest) => ana.steadyRestingHr
     newest, last28.isEmpty ? const [] : last28.sublist(0, last28.length - 1));
 
 class AppState extends ChangeNotifier {
+  FavoriteActivityKeys get favoriteActivities => FavoriteActivities.instance;
+
   late final BleEngine engine;
 
   /// The real constructor's [_init] future, so [checkPendingSiriRoute] can

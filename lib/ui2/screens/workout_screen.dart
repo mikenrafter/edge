@@ -101,6 +101,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
 
   void _onNoScores() => _load(LoadCause.dependencies);
 
+  late final FavoriteActivityKeys _favorites;
+
   void _onFavorites() {
     if (mounted) setState(() {});
   }
@@ -108,7 +110,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
   @override
   void dispose() {
     VitalsOnlyMode.instance.removeListener(_onNoScores);
-    FavoriteActivities.instance.removeListener(_onFavorites);
+    _favorites.removeListener(_onFavorites);
     _lifecycle?.dispose();
     _model.dispose();
     super.dispose();
@@ -253,6 +255,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
   void _openPicker(BuildContext c, _WorkoutData d) =>
       Navigator.of(c).push(MaterialPageRoute(
           builder: (_) => ActivityPicker(
+              favorites: _favorites,
               weightKg: d.weightKg, host: _host(d), mostUsed: d.mostUsed)));
 
   ActivityHost _host(_WorkoutData d) =>
@@ -275,7 +278,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
       const SizedBox(height: S.x3),
       Builder(builder: (_) {
         final forYouTiles =
-            forYouQuickActivities(FavoriteActivities.instance.activities);
+            forYouQuickActivities(resolveFavoriteActivities(_favorites.keys));
         return Row(
           children: [
             for (var i = 0; i < forYouTiles.length; i++) ...[
@@ -285,6 +288,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
                   forYouTiles[i],
                   () => Navigator.of(c).push(MaterialPageRoute(
                       builder: (_) => ActivitySetup(forYouTiles[i],
+                          favorites: _favorites,
                           weightKg: d.weightKg, host: _host(d)))),
                 ),
               ),
@@ -833,7 +837,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
       ),
       const SizedBox(height: S.x5),
       ...() {
-        final favs = FavoriteActivities.instance.activities;
+        final favs = resolveFavoriteActivities(_favorites.keys);
         final favKeys = {for (final a in favs) a.typeKey};
         final hasFavs = favs.isNotEmpty;
         final tiles = hasFavs ? favs : quickStart;
@@ -859,6 +863,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
                         () => Navigator.of(c).push(MaterialPageRoute(
                             builder: (_) => ActivitySetup(
                                 tiles[row * 3 + col],
+                                favorites: _favorites,
                                 weightKg: d.weightKg,
                                 host: _host(d)))),
                       ),
@@ -881,9 +886,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
                       weightKg: d.weightKg,
                       favorite: favKeys.contains(g.items[i].typeKey),
                       onToggleFavorite: () =>
-                          FavoriteActivities.instance.toggle(g.items[i]),
+                          _favorites.toggle(g.items[i].typeKey),
                       onTap: () => Navigator.of(c).push(MaterialPageRoute(
                           builder: (_) => ActivitySetup(g.items[i],
+                              favorites: _favorites,
                               weightKg: d.weightKg, host: _host(d)))),
                     ),
                     if (i < g.items.length - 1) Divider(color: p.line, height: 1),
@@ -1213,7 +1219,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> with RevisionReload {
     super.initState();
     _lifecycle = AppLifecycleListener(onRestart: _loadStreak);
     VitalsOnlyMode.instance.addListener(_onNoScores);
-    FavoriteActivities.instance.addListener(_onFavorites);
+    _favorites = context.read<AppState>().favoriteActivities;
+    _favorites.addListener(_onFavorites);
     () async {
       final on = await AutoWorkoutImport.isEnabled();
       if (!mounted) return;

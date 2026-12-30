@@ -25,6 +25,7 @@ class ActivityPicker extends StatefulWidget {
 
   /// The app behind the session this picker starts.
   final ActivityHost host;
+  final FavoriteActivityKeys? favorites;
 
   /// The activities this user does most, most-used first. Empty means there
   /// is no history to show, and the row falls back to [quickStart] under its
@@ -38,6 +39,7 @@ class ActivityPicker extends StatefulWidget {
     super.key,
     this.weightKg,
     this.host = ActivityHost.none,
+    this.favorites,
     this.mostUsed = const [],
     this.onPick,
   });
@@ -46,7 +48,8 @@ class ActivityPicker extends StatefulWidget {
   State<ActivityPicker> createState() => _ActivityPickerState();
 }
 
-class _ActivityPickerState extends State<ActivityPicker> {
+class _ActivityPickerState extends State<ActivityPicker>
+    with FavoriteActivityListener<ActivityPicker> {
   String q = '';
   int group = -1;
 
@@ -57,59 +60,27 @@ class _ActivityPickerState extends State<ActivityPicker> {
   /// something to fade out.
   int closing = -1;
 
-  static bool _canFavoriteFor(ActivityPicker w) =>
-      w.host.onStart != null || w.onPick != null;
-
-  bool get _canFavorite => _canFavoriteFor(widget);
-
-  void _onFavorites() {
-    if (mounted) setState(() {});
-  }
-
   @override
-  void initState() {
-    super.initState();
-    if (_canFavorite) {
-      FavoriteActivities.instance.addListener(_onFavorites);
-    }
-  }
-
-  @override
-  void didUpdateWidget(ActivityPicker oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final was = _canFavoriteFor(oldWidget);
-    final now = _canFavorite;
-    if (was != now) {
-      if (now) {
-        FavoriteActivities.instance.addListener(_onFavorites);
-      } else {
-        FavoriteActivities.instance.removeListener(_onFavorites);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    if (_canFavorite) {
-      FavoriteActivities.instance.removeListener(_onFavorites);
-    }
-    super.dispose();
-  }
+  FavoriteActivityKeys? get favoriteSource =>
+      widget.host.onStart != null || widget.onPick != null
+          ? widget.favorites
+          : null;
 
   void _pick(BuildContext c, Activity a) {
     if (widget.onPick != null) return widget.onPick!(c, a);
     Navigator.of(c).push(MaterialPageRoute(
         builder: (_) =>
-            ActivitySetup(a, weightKg: widget.weightKg, host: widget.host)));
+            ActivitySetup(a, weightKg: widget.weightKg,
+                host: widget.host, favorites: favoriteSource)));
   }
 
   @override
   Widget build(BuildContext c) {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
-    final canFavorite = _canFavorite;
-    final favs = canFavorite
-        ? FavoriteActivities.instance.activities
+    final favorites = favoriteSource;
+    final favs = favorites != null
+        ? resolveFavoriteActivities(favorites.keys)
         : const <Activity>[];
     final favKeys = {for (final a in favs) a.typeKey};
     final searching = q.trim().isNotEmpty;
@@ -191,9 +162,9 @@ class _ActivityPickerState extends State<ActivityPicker> {
                             results[i],
                             weightKg: widget.weightKg,
                             favorite: favKeys.contains(results[i].typeKey),
-                            onToggleFavorite: canFavorite
+                            onToggleFavorite: favorites != null
                                 ? () =>
-                                    FavoriteActivities.instance.toggle(results[i])
+                                    favorites.toggle(results[i].typeKey)
                                 : null,
                             onTap: () => _pick(c, results[i]),
                           ),
@@ -290,9 +261,9 @@ class _ActivityPickerState extends State<ActivityPicker> {
                                     weightKg: widget.weightKg,
                                     favorite: favKeys.contains(
                                         activityLibrary[gi].items[i].typeKey),
-                                    onToggleFavorite: canFavorite
-                                        ? () => FavoriteActivities.instance
-                                            .toggle(activityLibrary[gi].items[i])
+                                    onToggleFavorite: favorites != null
+                                        ? () => favorites.toggle(
+                                            activityLibrary[gi].items[i].typeKey)
                                         : null,
                                     onTap: () => _pick(
                                         c, activityLibrary[gi].items[i]),
