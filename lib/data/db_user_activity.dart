@@ -97,7 +97,9 @@ Future<bool> _ldbEditJournalIn(
   // the bytes we would write, without parsing the damaged row we may replace.
   if (change.replace && rows.isNotEmpty &&
       rows.single['note'] == next.note &&
-      rows.single['tags_json'] == jsonEncode(next.tags)) return false;
+      rows.single['tags_json'] == jsonEncode(next.tags)) {
+    return false;
+  }
   await _ldbPutJournal(tx, dayId, jsonEncode(next.tags), next.note);
   return true;
 }
