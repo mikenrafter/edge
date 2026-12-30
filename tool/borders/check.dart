@@ -304,6 +304,7 @@ Future<(List<Inventory>, BorderPin, List<String>)> _original(
     gitRoot: root,
     requiredPairs: baseline.pairs,
     resolveTypes: baseline.typePairs.isNotEmpty,
+    cache: ResolutionCache.forCheck('pin'),
     progress: progress,
   );
   progress?.complete('pairs=${original.pairs.length}');
@@ -330,7 +331,11 @@ Future<CheckReport> checkDirectory(
 
   Future<void> live() async {
     progress?.start('live');
-    files = await resolveDirectory(lib, progress: progress?.unit);
+    files = await resolveDirectory(
+      lib,
+      cache: ResolutionCache.forCheck('live'),
+      progress: progress?.unit,
+    );
     progress?.complete('files=${files.length}');
   }
 

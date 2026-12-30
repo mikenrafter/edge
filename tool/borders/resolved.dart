@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart'
     show AnalysisContextCollectionImpl;
 import 'package:analyzer/src/dart/analysis/byte_store.dart'
-    show MemoryByteStore;
+    show ByteStore, MemoryByteStore;
+import 'package:analyzer/src/dart/analysis/file_byte_store.dart'
+    show FileByteStore;
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
@@ -295,7 +297,20 @@ class _References extends GeneralizingAstVisitor<void> {
 /// One check can reuse analyzer-keyed summaries of the SDK, dependencies and
 /// unchanged inputs. Each root still gets a separate session and elements.
 class ResolutionCache {
-  final _bytes = MemoryByteStore();
+  ResolutionCache() : _bytes = MemoryByteStore();
+
+  // Use only a persistent directory controlled by this user, outside the
+  // checkout. Analyzer validates its own versioned, content-derived keys.
+  // Never store border decisions, Git history or resolved objects here.
+  factory ResolutionCache.forCheck(String worker) {
+    final path = Platform.environment['BORDER_ANALYZER_CACHE'];
+    if (path == null || path.isEmpty) return ResolutionCache();
+    Directory(path).createSync(recursive: true);
+    return ResolutionCache._(FileByteStore(path, tempNameSuffix: worker));
+  }
+
+  ResolutionCache._(this._bytes);
+  final ByteStore _bytes;
 }
 
 Future<Map<String, SourceFile>> resolveDirectory(
