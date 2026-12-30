@@ -2022,7 +2022,10 @@ class LocalDb {
   static Future<void> Function([DatabaseExecutor?]) captureStoreCheck() {
     final snapshot = _withCommitGate<({String? id, Object? error})>(() async {
       try {
-        return (id: await storeIdentity(), error: null);
+        // A background teardown can close the handle during this read.
+        // Retry only acquisition, never the caller's transaction or edit.
+        final id = await _guardedWrite<String>((db) => storeIdentity(executor: db));
+        return (id: id, error: null);
       } catch (error) {
         return (id: null, error: error);
       }
