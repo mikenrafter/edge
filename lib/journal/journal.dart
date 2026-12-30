@@ -50,9 +50,11 @@ final class MomentStore implements Moments {
     if (await _erased.erasedAt(tx, EraseKind.moment, moment.id) != null) {
       return false;
     }
+    final key = moment.sourceKey;
     final rows = await tx.query('moment',
-        where: 'id = ? OR source_key = ?',
-        whereArgs: [moment.id, moment.sourceKey], limit: 2);
+        where: key == null ? 'id = ?' : 'id = ? OR source_key = ?',
+        whereArgs: key == null ? [moment.id] : [moment.id, key],
+        limit: 2);
     if (rows.isNotEmpty) {
       final old = rows.length == 1 ? Moment.decode(rows.single, now) : null;
       // A repeated tap may carry a later clock correction. Only the original
