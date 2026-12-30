@@ -57,7 +57,7 @@ void main() {
       ('db_device_reads.dart', _reads),
       ('db_device_writes.dart', _writes),
     ]) {
-      expect(source, contains("part '$part';"));
+      expect(source.contains("part '$part';"), isTrue, reason: part);
       final unit = parseString(content: File('lib/data/$part').readAsStringSync()).unit;
       final functions = {
         for (final f in unit.declarations.whereType<FunctionDeclaration>())
