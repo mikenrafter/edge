@@ -1,3 +1,5 @@
+import '../journal/core/moments.dart';
+import '../store/core/small_stores.dart' show Done, StepFailed;
 import '../journal/core/journal_days.dart';
 import '../store/core/store_state.dart';
 // AppState — the single ChangeNotifier the UI listens to. Orchestrates the BLE
@@ -2726,7 +2728,9 @@ class AppState extends ChangeNotifier {
   // Available during onboarding, before the foreground repository is ready.
   final JournalDays journalDays;
 
-  AppState({required this.journalDays}) {
+  final Moments? _moments;
+
+  AppState({required this.journalDays, required Moments moments}) : _moments = moments {
     final views = WidgetsBinding.instance.platformDispatcher.views;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     final isHeadless = views.isEmpty || 
@@ -2903,7 +2907,8 @@ class AppState extends ChangeNotifier {
     BleEngine? engine,
     EcgController? ecg,
     this.journalDays = const UnavailableJournalDays(),
-  }) {
+    Moments? moments,
+  }) : _moments = moments {
     _background = false;
     _ecg = ecg;
     _gestureController = GestureController(
@@ -4285,7 +4290,8 @@ class AppState extends ChangeNotifier {
     _handleAlarmEvent(id, ts,
         hex: hex, bodyVerified: profile == proto.BandProfile.gen4);
     // strap RTC can lag wall clock; the dispatcher's recency check is wall time
-    _gestureController.onEvent(id, ts + (engine.clockRef?.driftSec ?? 0), hex);
+    _gestureController.onEvent(id, ts, hex,
+        deviceId: deviceId, driftSec: engine.clockRef?.driftSec ?? 0);
   }
 
   /// Why start-up failed, or null if it did not. Drives [AppRoute.failed].
@@ -8692,40 +8698,34 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Double-tap → stamp a timestamped tag onto today's journal (read-modify-write so
-  /// existing tags/note survive). "Remember this" for a spike, a set, a feeling.
-  Future<void> _markMomentFromGesture() async {
-    final r = repo;
-    if (r == null) return;
+  Future<void> _markMomentFromGesture(String device, int atSec, String hex) async {
+    if (_disposed) return;
+    final moments = _moments;
+    if (moments == null) {
+      _log('[gesture] mark moment failed: store unavailable');
+      return;
+    }
     try {
-      final now = DateTime.now();
-      // The log day, like the journal screen and markJournalDone.
-      final date = logDayLabel(now, Prefs.logDayRollover);
-      final hhmm =
-          '${now.hour.toString().padLeft(2, '0')}:'
-          '${now.minute.toString().padLeft(2, '0')}';
-      List<String> tags = [];
-      String note = '';
-      try {
-        final journal = await r.getJournal(range: '7d');
-        final today = journal.firstWhere(
-          (e) => e['date'] == date,
-          orElse: () => <String, dynamic>{},
-        );
-        tags =
-            (today['tags'] as List?)?.map((e) => e.toString()).toList() ?? [];
-        note = (today['note'] as String?) ?? '';
-      } catch (_) {
-        /* fresh day / seam not implemented — start clean */
-      }
-      tags.add('moment $hhmm');
-      await r.postJournal(date, tags, note);
-      BriefingStore.markJournalDone(date);
-      unawaited(refreshAiReminders());
-      _log('[gesture] moment marked at $hhmm');
+      // Name the same (device_id, hex) pair as the event ledger. The raw
+      // frame includes the strap's time and subsecond. Neither the frame
+      // nor a changing drift correction belongs in a copied moment key.
+      final key = const Uuid().v5('10aef419-6a73-53a1-91d1-e31dd1b0aa35',
+          jsonEncode([device, hex]));
+      final time = MomentTime.local(DateTime.fromMillisecondsSinceEpoch(atSec * 1000),
+          rolloverMin: Prefs.logDayRollover);
+      final result = await moments.record(Moment.tap('v1.$key', time));
+      if (result is StepFailed) throw result.error;
+      if (result is! Done || _disposed) return;
+    } catch (_) {
+      _log('[gesture] mark moment failed');
+      return;
+    }
+    // A marker is independent of the journal reminder. Feedback failure
+    // cannot turn a committed moment into a failed write.
+    try {
       await HapticFeedback.mediumImpact();
-    } catch (e) {
-      _log('[gesture] mark moment failed: $e');
+    } catch (_) {
+      _log('[gesture] moment feedback failed');
     }
   }
 }

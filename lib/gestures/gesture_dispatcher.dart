@@ -21,7 +21,7 @@ class GestureDispatcher {
 
   /// In-app action handlers (supplied by AppState). Native actions go to the
   /// platform channel instead.
-  final Future<void> Function()? onMarkMoment;
+  final Future<void> Function(String deviceId, int atSec, String hex)? onMarkMoment;
   final Future<void> Function()? onWorkoutToggle;
   final Future<void> Function()? onLogWater;
 
@@ -46,7 +46,7 @@ class GestureDispatcher {
 
   /// Feed every live event here (id, band timestamp seconds, raw hex). Cheap to call
   /// for non-gesture events — it returns immediately.
-  void onEvent(int eventId, int tsEpoch, String hex) {
+  void onEvent(int eventId, int tsEpoch, String hex, {required String deviceId}) {
     if (eventId != _doubleTapEventId) return;
     final action = settings.doubleTap;
     if (action == DeviceAction.none) return;
@@ -61,6 +61,14 @@ class GestureDispatcher {
       return;
     }
 
+    // An unset band clock is tolerable for a live command, but it cannot
+    // date a durable mark. Do not substitute the phone's receipt time.
+    if (action == DeviceAction.markMoment &&
+        (hex.isEmpty || tsEpoch <= 0 || age < 0 || age > _recencyWindowSec)) {
+      log?.call('[gesture] mark moment failed: missing event time or frame');
+      return;
+    }
+
     final nowMs = now().millisecondsSinceEpoch;
     if (nowMs - _lastFiredMs < _debounceMs) return;
     _lastFiredMs = nowMs;
@@ -69,7 +77,7 @@ class GestureDispatcher {
     if (action.isInApp) {
       switch (action) {
         case DeviceAction.markMoment:
-          onMarkMoment?.call();
+          onMarkMoment?.call(deviceId, tsEpoch, hex);
           break;
         case DeviceAction.workoutToggle:
           onWorkoutToggle?.call();

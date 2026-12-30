@@ -1,4 +1,4 @@
-import 'journal/journal.dart' show JournalDayStore;
+import 'journal/journal.dart' show JournalDayStore, MomentStore;
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:provider/provider.dart';
@@ -210,11 +210,15 @@ Future<void> main() async {
         ),
   );
 
+  final stores = buildSmallStores();
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(
-          create: (_) => AppState(journalDays: JournalDayStore()),
+          create: (_) => AppState(
+            journalDays: JournalDayStore(),
+            moments: MomentStore(erased: stores.erased),
+          ),
           lazy: false,
         ),
         ChangeNotifierProvider<ThemeController>.value(value: theme),
@@ -226,7 +230,6 @@ Future<void> main() async {
       child: const OpenStrapApp(),
     ),
   );
-  final stores = buildSmallStores();
   owners.startForeground(claims: stores.claims, zones: stores.zones);
 }
 

@@ -3,7 +3,8 @@
 // connect and handshake fire afterwards; a pop per rebuild used to walk on
 // down past Devices to the shell.
 
-import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore, MomentStore;
+import 'package:openstrap_edge/store/store.dart' show buildSmallStores;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -15,7 +16,7 @@ import 'package:openstrap_edge/ui2/ui2.dart';
 
 void main() {
   testWidgets('a re-pair lands back on Devices, not the shell', (tester) async {
-    final app = AppState(journalDays: JournalDayStore());
+    final app = AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
     addTearDown(app.dispose);
     final nav = GlobalKey<NavigatorState>();
 

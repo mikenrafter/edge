@@ -26,7 +26,10 @@ void main() {
     final controller = GestureController(
       settings: settings,
       log: (_) {},
-      onMarkMoment: () async {
+      onMarkMoment: (device, atSec, frame) async {
+        expect(device, 'band');
+        expect(atSec, now.millisecondsSinceEpoch ~/ 1000);
+        expect(frame, 'first');
         momentCalls++;
       },
       onWorkoutToggle: () async {
@@ -37,23 +40,27 @@ void main() {
       },
     );
 
-    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000, 'first');
+    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000 - 90, 'first',
+        deviceId: 'band', driftSec: 90);
     expect(momentCalls, 1);
     expect(workoutCalls, 0);
     expect(waterCalls, 0);
 
-    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000, 'duplicate');
+    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000 - 90, 'duplicate',
+        deviceId: 'band', driftSec: 90);
     expect(momentCalls, 1);
 
     now = now.add(const Duration(seconds: 2));
     settings.doubleTap = DeviceAction.workoutToggle;
-    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000, 'second');
+    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000 - 90, 'second',
+        deviceId: 'band', driftSec: 90);
     expect(momentCalls, 1);
     expect(workoutCalls, 1);
 
     now = now.add(const Duration(seconds: 2));
     settings.doubleTap = DeviceAction.logWater;
-    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000, 'third');
+    controller.onEvent(14, now.millisecondsSinceEpoch ~/ 1000 - 90, 'third',
+        deviceId: 'band', driftSec: 90);
     expect(waterCalls, 1);
   });
 }

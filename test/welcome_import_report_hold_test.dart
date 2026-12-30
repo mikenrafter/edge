@@ -1,4 +1,5 @@
-import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore, MomentStore;
+import 'package:openstrap_edge/store/store.dart' show buildSmallStores;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -32,7 +33,7 @@ class _Gate extends StatelessWidget {
 
 Future<AppState> _fresh() async {
   SharedPreferences.setMockInitialValues({});
-  return AppState(journalDays: JournalDayStore())..initialized = true;
+  return AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased))..initialized = true;
 }
 
 void main() {

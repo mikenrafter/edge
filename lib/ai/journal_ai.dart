@@ -2,7 +2,7 @@
 // natural-language recap into a STRUCTURED journal entry (tags + note) via the
 // user's own BYOK key. The model never writes to the store: it PROPOSES a log,
 // the UI shows exactly what will be saved, and the save path is the same
-// repo.postJournal(date, tags, note) the manual editor uses.
+// draft submission the manual editor uses.
 
 import 'dart:convert';
 

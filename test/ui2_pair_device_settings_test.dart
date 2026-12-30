@@ -1,7 +1,8 @@
 // Settings > My sources > "Pair a device": the one "Your band" card (no band,
 // a band paired), and what the "Add a device" screen adds (pills, slot chips,
 // the paired notice).
-import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore;
+import 'package:openstrap_edge/journal/journal.dart' show JournalDayStore, MomentStore;
+import 'package:openstrap_edge/store/store.dart' show buildSmallStores;
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart' show BluetoothDevice;
 import 'package:flutter_test/flutter_test.dart';
@@ -258,7 +259,7 @@ void main() {
     });
 
     testWidgets('the forget flow asks first, and Keep it paired changes nothing', (t) async {
-      final app = AppState(journalDays: JournalDayStore());
+      final app = AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
       addTearDown(app.dispose);
       await pumpPair(
           t,

@@ -149,7 +149,7 @@ void main() {
       return GestureDispatcher(
         settings: s,
         onLogWater: () async => water(),
-        onMarkMoment: () async => moment?.call(),
+        onMarkMoment: (_, _, _) async => moment?.call(),
       );
     }
 
@@ -157,22 +157,22 @@ void main() {
 
     test('a live double-tap mapped to water calls the water handler', () {
       var n = 0;
-      build(DeviceAction.logWater, water: () => n++).onEvent(14, now(), '');
+      build(DeviceAction.logWater, water: () => n++).onEvent(14, now(), '', deviceId: '');
       expect(n, 1);
     });
 
     test('the 2 s debounce still owns the second tap', () {
       var n = 0;
       final d = build(DeviceAction.logWater, water: () => n++);
-      d.onEvent(14, now(), '');
-      d.onEvent(14, now(), '');
+      d.onEvent(14, now(), '', deviceId: '');
+      d.onEvent(14, now(), '', deviceId: '');
       expect(n, 1, reason: 'one physical tap can arrive twice from the band');
     });
 
     test('a tap drained from flash is too old to pour a glass', () {
       var n = 0;
       build(DeviceAction.logWater, water: () => n++)
-          .onEvent(14, now() - 3600, '');
+          .onEvent(14, now() - 3600, '', deviceId: '');
       expect(n, 0);
     });
 

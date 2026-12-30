@@ -13,6 +13,8 @@
 // it with a fake one so a test can place a tap exactly at a boundary.
 
 import 'dart:async';
+import 'package:openstrap_edge/journal/journal.dart';
+import 'package:openstrap_edge/store/store.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -195,9 +197,10 @@ class FakeJournalRepo extends LocalRepository {
 /// An AppState (default forTesting engine) a test taps the band on. The
 /// dispatcher's clock is [now], advanced with [advance].
 class GestureRig {
-  GestureRig({DateTime? start})
+  GestureRig({DateTime? start, AppState? state})
       : now = start ?? DateTime(2026, 10, 5, 12, 0, 0),
-        app = AppState.forTesting() {
+        app = state ?? AppState.forTesting(
+            moments: MomentStore(erased: buildSmallStores().erased)) {
     GestureDispatcher.now = () => now;
     engine = app.engine;
   }
@@ -233,6 +236,11 @@ class GestureRig {
   }
 
   /// One band double tap at the strap time [atSec] (default: the rig clock).
+  void repeatTap(int atSec) {
+    _seq--;
+    doubleTap(atSec: atSec);
+  }
+
   void doubleTap({int? atSec}) => event(kDoubleTapEventId, atSec: atSec);
 
   /// A double tap whose strap timestamp is [age] behind the rig clock.
