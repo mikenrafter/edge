@@ -3576,12 +3576,10 @@ class LocalRepositoryImpl extends LocalRepository {
 
   @override
   Future<void> Function(Future<void> Function()) captureJournalSave() {
-    final generation = LocalDb.generationForWrite;
+    final checkStore = LocalDb.captureStoreCheck();
     // Keep reset and import out between the separate metric and text commits.
     return (save) => withStorageOperation(() async {
-      if (generation != LocalDb.generationForWrite) {
-        throw StateError('Journal changed during editing');
-      }
+      await checkStore();
       await save();
     });
   }

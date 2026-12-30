@@ -84,6 +84,8 @@ final class StoreGate {
       // Otherwise open before capturing, since a cold open advances the epoch.
       if (generation == null) await LocalDb.instance;
       final expected = generation ?? LocalDb.storeGeneration;
+      // With a supplied generation and no preparation, even awaiting null
+      // would yield before this write reserves the commit gate.
       if (generation == null || prepare != null) await prepare?.call();
       return switch (await run(body, generation: expected)) {
         StoreWriteDone(:final value) =>

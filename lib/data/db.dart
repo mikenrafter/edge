@@ -985,9 +985,9 @@ class LocalDb {
   static int _storeGeneration = 0;
   static int get storeGeneration => _storeGeneration;
 
-  /// Capture before a draft or file read. A cold writer advances the generation
-  /// once in _open. A wipe or replacement advances it separately, so an edit
-  /// captured beforehand cannot follow the writer into a different store.
+  /// Reserve an immediate write against this handle or its cold open.
+  /// A quarantine rebuild can advance twice (open, then salvage). Drafts
+  /// and files that outlive the handle use [captureStoreCheck] instead.
   static int get generationForWrite =>
       _db?.isOpen == true ? storeGeneration : storeGeneration + 1;
 
@@ -2015,6 +2015,26 @@ class LocalDb {
   static Future<String> storeIdentity({DatabaseExecutor? executor}) async =>
       (await (executor ?? await instance).rawQuery(
         'SELECT id FROM store_identity WHERE singleton = 1')).single['id'] as String;
+
+  /// Reserve the identity read before the draft loads or the file is parsed.
+  /// A discarded draft may never await its check. Keep a failed read as a
+  /// refusal for the eventual caller instead of leaking an unhandled error.
+  static Future<void> Function([DatabaseExecutor?]) captureStoreCheck() {
+    final snapshot = _withCommitGate<({String? id, Object? error})>(() async {
+      try {
+        return (id: await storeIdentity(), error: null);
+      } catch (error) {
+        return (id: null, error: error);
+      }
+    });
+    return ([executor]) async {
+      final saved = await snapshot;
+      if (saved.error case final error?) throw error;
+      if (saved.id != await storeIdentity(executor: executor)) {
+        throw StateError('data was replaced since read');
+      }
+    };
+  }
 
   static Future<void> _rotateStoreIdentity(DatabaseExecutor db) async {
     await db.execute('INSERT OR REPLACE INTO store_identity(singleton, id) '
@@ -5084,7 +5104,11 @@ class LocalDb {
   // Leave clean stages read-only so installing one preserves its exact bytes.
   static Future<StoreState?> _prepareRestoreStage(String staged) async {
     final tables = _backupTables;
-    final exclude = tables.excluded(backup: true);
+    // Even a copy of this phone's own store is a replacement. Strip only
+    // the staged file's local identity and dependent checkpoints so repair
+    // creates a new identity after install, including crash recovery.
+    final exclude = tables.excluded(backup: true)
+      ..addAll(const ['store_identity', 'day_checkpoint']);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     late Set<String> pending;
     late Map<String, String?> strip;
