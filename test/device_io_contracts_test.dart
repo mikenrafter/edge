@@ -232,6 +232,20 @@ void main() {
     expect(await LocalDb.lastVendorSleepEndTsByDevice(), {'a': 3941, 'b': 160});
   });
 
+  test('vendor night lookup sees earlier epochs in the same batch', () async {
+    // The last epoch is too far from the nested one to chain directly.
+    // The lookup must see the longer epoch, which ended only 1,000 s ago.
+    await LocalDb.putVendorSleepEpochs(const [
+      VendorEpoch(100, 6000, 'light'),
+      VendorEpoch(200, 260, 'deep'),
+      VendorEpoch(7000, 7060, 'light'),
+    ], deviceId: 'watch', source: 'pebble');
+
+    final nights = await LocalDb.vendorSleepNights(0, 7060);
+    expect(nights, hasLength(1));
+    expect(nights.single.epochs.map((e) => e.startSec), [100, 200, 7000]);
+  });
+
   test('observation_identity_and_cursor_rollback', () async {
     final at = DateTime(2026, 1, 8, 12);
     Observation steps(int second, num value, {bool entered = false}) => Observation(
