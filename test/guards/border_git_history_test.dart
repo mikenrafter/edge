@@ -137,7 +137,13 @@ void main() {
       '--json',
     ],
     workingDirectory: root.path,
-    environment: {'BORDER_BASE': importAnchor, 'BASE': importAnchor},
+    // These temporary Git roots mimic the full project paths but have no
+    // local timing seed. Exercise the verdict-only CI invocation.
+    environment: {
+      'BORDER_BASE': importAnchor,
+      'BASE': importAnchor,
+      'CI': 'true',
+    },
   );
   for (final reverse in [false, true]) {
     test(

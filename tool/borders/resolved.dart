@@ -20,6 +20,7 @@ import 'package:analyzer/src/dart/resolver/scope.dart' show NamespaceBuilder;
 import 'package:analyzer/file_system/physical_file_system.dart';
 import 'package:path/path.dart' as p;
 import 'engine.dart';
+import 'environment.dart';
 import 'summary_store.dart';
 
 String? _sdk() {
@@ -300,13 +301,13 @@ class _References extends GeneralizingAstVisitor<void> {
 class ResolutionCache {
   ResolutionCache() : _bytes = MemoryByteStore();
 
-  // Use only a persistent directory controlled by this user, outside the
-  // checkout. Analyzer validates its own versioned, content-derived keys.
+  // Local summaries live under .dart_tool. Only set a persistent override
+  // to a directory controlled by the user or the CI cache writer.
   // The analyzer writes .resolved records too, but this checker never reads
   // them. Border decisions and Git history stay out of the store.
   factory ResolutionCache.forCheck(String worker, {ResolutionCache? seed}) {
-    final path = Platform.environment['BORDER_ANALYZER_CACHE'];
-    if (path == null || path.isEmpty) return seed ?? ResolutionCache();
+    final path = analyzerCachePath(Platform.environment);
+    if (path == null) return seed ?? ResolutionCache();
     // A checkout that predates SummaryStore reads raw analyzer records.
     // Never overwrite those with the key-bound format, even on rollback.
     final directory = Directory(p.join(path, 'bound-v1'))

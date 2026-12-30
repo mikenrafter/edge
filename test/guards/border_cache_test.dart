@@ -1,10 +1,68 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:analyzer/src/dart/analysis/byte_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import '../../tool/borders/environment.dart';
 import '../../tool/borders/summary_store.dart';
 
 void main() {
+  group('local analyzer summaries', () {
+    late Directory root;
+    late File lock;
+    late File config;
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('border-cache-');
+      addTearDown(() => root.delete(recursive: true));
+      lock = File('${root.path}/pubspec.lock')..writeAsStringSync('lock A');
+      config = File('${root.path}/.dart_tool/package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"flutterVersion":"3.41.6"}');
+    });
+
+    String? path(Map<String, String> env, {String dart = '3.11.4'}) =>
+        analyzerCachePath(env, root: root, dartVersion: dart);
+
+    test(
+      'default key follows the Flutter and Dart versions and lock bytes',
+      () {
+        final base = path({})!;
+        expect(
+          p.isWithin(
+            p.join(root.path, '.dart_tool', 'border_analyzer_cache'),
+            base,
+          ),
+          isTrue,
+        );
+        expect(path({}), base);
+        expect(path({}, dart: '3.11.5'), isNot(base));
+        config.writeAsStringSync('{"flutterVersion":"3.41.7"}');
+        expect(path({}), isNot(base));
+        config.writeAsStringSync('{"flutterVersion":"3.41.6"}');
+        lock.writeAsStringSync('lock B');
+        expect(path({}), isNot(base));
+      },
+    );
+
+    test('an explicit directory wins unless memory-only is requested', () {
+      const override = {'BORDER_ANALYZER_CACHE': 'trusted'};
+      expect(path(override), 'trusted');
+      expect(path({'BORDER_ANALYZER_MEMORY_ONLY': '1'}), isNull);
+      expect(path({...override, 'BORDER_ANALYZER_MEMORY_ONLY': '1'}), isNull);
+    });
+
+    test('CI only uses an explicitly provisioned cache', () {
+      for (final variable in ['CI', 'GITHUB_ACTIONS']) {
+        expect(path({variable: ''}), isNull);
+        expect(
+          path({variable: 'true', 'BORDER_ANALYZER_CACHE': 'ci-cache'}),
+          'ci-cache',
+        );
+      }
+    });
+  });
+
   test('restored bytes must belong to this exact analyzer key', () {
     final disk = MemoryByteStore();
     final bytes = Uint8List.fromList([1, 2, 3]);

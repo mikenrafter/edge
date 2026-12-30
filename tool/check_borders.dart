@@ -56,7 +56,8 @@
 /// inventory are valid. A retirement in any such inventory is permanent.
 ///
 /// dart run tool/check_borders.dart --lib DIR --baseline FILE [--pinned FILE] --json
-/// DIR is the lib/ of package openstrap_edge. Exit: 0 clean, 1 violations, 2 IO/usage.
+/// DIR is the lib/ of package openstrap_edge. See --help for local timing
+/// and exit codes.
 /// Unresolvable local directives (including unsupported sources outside DIR) are
 /// violations, not ignored endpoints. All conditional alternatives are checked.
 /// stdout is {"violations":[{"rule":"id","from":"lib/a.dart","to":"target",
@@ -65,17 +66,47 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'package:path/path.dart' as p;
 import 'borders/check.dart';
+import 'borders/gate.dart' show fullCheckArgs;
 import 'borders/progress.dart';
+import 'borders/timing.dart';
+
+const _help =
+    '''
+dart run tool/check_borders.dart --lib DIR --baseline FILE [--pinned FILE] --json
+$seedCommand
+
+Seed once per CPU model and logical core count. After one uncounted warm-up,
+three fresh processes check lib with $importInventoryPath.
+Local full checks fail above 1.5x the mean saved in $seedPath.
+
+Local runs reuse summaries in .dart_tool/border_analyzer_cache. Set
+BORDER_ANALYZER_CACHE to a trusted directory to override that path, or set
+BORDER_ANALYZER_MEMORY_ONLY=1 to disable persistence. Seed with the same
+settings as your normal checks. CI (CI or GITHUB_ACTIONS set) uses only an
+explicit cache. CI and custom fixtures skip the timing gate.
+
+Exit codes: 0 clean, 1 violations, 2 IO/usage, 3 missing or invalid timing
+seed, 4 timing regression.''';
 
 Future<void> main(List<String> args) async {
   exitCode = 2;
-  final progress = BorderProgress();
+  if (args.length == 1 && args.single == '--help') {
+    stdout.writeln(_help);
+    exitCode = 0;
+    return;
+  }
   try {
+    final seed = args.contains('--seed');
+    if (seed && args.length == 1) {
+      args = fullCheckArgs;
+    }
     final options = <String, String>{};
     var json = false;
     for (var i = 0; i < args.length; i++) {
       final arg = args[i];
+      if (arg == '--seed') continue;
       if (arg == '--json') {
         json = true;
         continue;
@@ -96,19 +127,54 @@ Future<void> main(List<String> args) async {
         'expected --lib DIR --baseline FILE [--pinned FILE] --json',
       );
     }
-    final report = await checkDirectory(
-      options['--lib']!,
-      options['--baseline']!,
-      pinnedFile: options['--pinned'],
-      progress: progress,
+    final lib = options['--lib']!;
+    final baseline = options['--baseline']!;
+    final full =
+        p.equals(p.absolute(lib), p.absolute('lib')) &&
+        p.equals(p.absolute(baseline), p.absolute(importInventoryPath)) &&
+        !options.containsKey('--pinned');
+    if (seed && !full) {
+      throw const FormatException('only a full project check can seed timing');
+    }
+
+    Future<Measurement> run() async {
+      final progress = BorderProgress();
+      late CheckReport report;
+      try {
+        report = await checkDirectory(
+          lib,
+          baseline,
+          pinnedFile: options['--pinned'],
+          progress: progress,
+        );
+      } finally {
+        progress.finish();
+      }
+      return (
+        wall: progress.elapsed,
+        status: report.violations.isEmpty ? 0 : 1,
+        output: jsonEncode(report.toJson()),
+      );
+    }
+
+    if (!full) {
+      final result = await run();
+      stdout.writeln(result.output);
+      exitCode = result.status;
+      return;
+    }
+    exitCode = await runTimedCheck(
+      seed: seed,
+      file: File(seedPath),
+      environment: Platform.environment,
+      machine: localMachine,
+      log: stderr.writeln,
+      write: stdout.writeln,
+      run: run,
     );
-    stdout.writeln(jsonEncode(report.toJson()));
-    exitCode = report.violations.isEmpty ? 0 : 1;
   } on Object catch (error) {
     stderr.writeln(error);
     stdout.writeln('{"violations":[]}');
     exitCode = 2;
-  } finally {
-    progress.finish();
   }
 }

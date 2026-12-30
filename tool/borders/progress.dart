@@ -43,7 +43,12 @@ class BorderProgress {
 
   void include(List<String> parallel) => _times.addAll(parallel);
 
+  Duration get elapsed => _total.elapsed;
+
   void finish() {
-    stderr.writeln('[borders] total=${_seconds(_total)}s ${_times.join(' ')}');
+    _total.stop();
+    stderr.writeln(
+      '[borders] total=${(_total.elapsedMicroseconds / 1e6).toStringAsFixed(6)}s ${_times.join(' ')}',
+    );
   }
 }

@@ -1,14 +1,24 @@
-/// Optional wall-time gate: dart tool/borders/gate.dart. Set BORDER_WORKER_TYPE
-/// to the provisioned machine type. CPU count alone cannot identify the tier.
+/// Compatibility entry point for the full check. The checker itself owns
+/// local timing and always finishes the verdict before applying its limit.
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+const fullCheckArgs = [
+  '--lib',
+  'lib',
+  '--baseline',
+  'test/guards/import_baseline.json',
+  '--json',
+];
+
+// dart run can prepend one or more build-hook notices without a newline.
+String withoutHooks(String text) =>
+    text.replaceFirst(RegExp(r'^(Running build hooks\.\.\.)+'), '');
+
 bool cleanReport(String text) {
-  // dart run can prepend one or more build-hook notices without a newline.
-  final json = text.replaceFirst(RegExp(r'^(Running build hooks\.\.\.)+'), '');
+  final json = withoutHooks(text);
   try {
     return switch (jsonDecode(json)) {
       {"violations": []} => true,
@@ -19,58 +29,45 @@ bool cleanReport(String text) {
   }
 }
 
-Future<void> main() async {
+typedef CheckerProcess =
+    Future<({int status, String output})> Function(
+      List<String> args,
+      void Function(String) diagnostic,
+    );
+
+/// Inherit the caller's working directory and analyzer store unchanged.
+Future<({int status, String output})> launchChecker(
+  List<String> args,
+  void Function(String) diagnostic,
+) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    'run',
+    'tool/check_borders.dart',
+    ...args,
+  ]);
+  final (status, output, _) = await (
+    child.exitCode,
+    child.stdout.transform(utf8.decoder).join(),
+    child.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach(diagnostic),
+  ).wait;
+  return (status: status, output: output);
+}
+
+Future<void> main(List<String> args) async {
   exitCode = 2;
-  const budget = Duration(seconds: 120);
-  final worker = Platform.environment['BORDER_WORKER_TYPE'] ?? 'unspecified';
-  // SIGKILL skips the child’s finally blocks. Give this run its own temp
-  // root so cleanup never touches another checker's pin.
-  final temp = await Directory.systemTemp.createTemp('border-gate-');
-  try {
-    final wall = Stopwatch()..start();
-    final child = await Process.start(
-      Platform.resolvedExecutable,
-      [
-        'run',
-        'tool/check_borders.dart',
-        '--lib',
-        'lib',
-        '--baseline',
-        'test/guards/import_baseline.json',
-        '--json',
-      ],
-      environment: {
-        for (final key in ['TMPDIR', 'TEMP', 'TMP']) key: temp.path,
-      },
-    );
-    final timeout = Timer(budget - wall.elapsed, () {
-      child.kill(ProcessSignal.sigkill);
-    });
-    final output = StringBuffer();
-    final (status, _, _) = await (
-      child.exitCode,
-      child.stdout.transform(utf8.decoder).forEach((chunk) {
-        stdout.write(chunk);
-        output.write(chunk);
-      }),
-      child.stderr.forEach(stderr.add),
-    ).wait;
-    timeout.cancel();
-    wall.stop();
-    final seconds = (wall.elapsedMicroseconds / 1e6).toStringAsFixed(3);
-    stderr.writeln(
-      '[borders] wall=${seconds}s budget=${budget.inSeconds}s '
-      'cpus=${Platform.numberOfProcessors} worker=$worker',
-    );
-    if (wall.elapsed > budget) {
-      stderr.writeln('[borders] wall time exceeded budget');
-      exitCode = 124;
-    } else if (status == 0 && !cleanReport(output.toString())) {
-      stderr.writeln('[borders] missing or invalid clean JSON report');
-    } else {
-      exitCode = status;
-    }
-  } finally {
-    await temp.delete(recursive: true);
+  final child = await launchChecker(
+    args.isEmpty ? fullCheckArgs : args,
+    stderr.writeln,
+  );
+  stdout.write(child.output);
+  if (child.status == 0 &&
+      !args.contains('--help') &&
+      !cleanReport(child.output)) {
+    stderr.writeln('[borders] missing or invalid clean JSON report');
+    return;
   }
+  exitCode = child.status;
 }
