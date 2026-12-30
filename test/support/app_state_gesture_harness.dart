@@ -198,14 +198,15 @@ class FakeJournalRepo extends LocalRepository {
 /// dispatcher's clock is [now], advanced with [advance].
 class GestureRig {
   GestureRig({DateTime? start, AppState? state})
-      : now = start ?? DateTime(2026, 10, 5, 12, 0, 0),
-        app = state ?? AppState.forTesting(
-            moments: MomentStore(erased: buildSmallStores().erased)) {
+      : now = start ?? DateTime(2026, 10, 5, 12, 0, 0, 500) {
+    app = state ?? AppState.forTesting(
+        moments: MomentStore(erased: buildSmallStores().erased,
+            nowMs: () => now.millisecondsSinceEpoch));
     GestureDispatcher.now = () => now;
     engine = app.engine;
   }
 
-  final AppState app;
+  late final AppState app;
   late final BleEngine engine;
 
   /// The dispatcher's wall clock.

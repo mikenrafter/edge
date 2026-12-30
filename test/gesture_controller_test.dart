@@ -26,7 +26,8 @@ void main() {
     final controller = GestureController(
       settings: settings,
       log: (_) {},
-      onMarkMoment: (device, atSec, frame) async {
+      onMarkMoment: (device, atSec, frame, receivedMs) async {
+        expect(receivedMs, now.millisecondsSinceEpoch);
         expect(device, 'band');
         expect(atSec, now.millisecondsSinceEpoch ~/ 1000);
         expect(frame, 'first');

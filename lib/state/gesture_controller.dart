@@ -7,7 +7,7 @@ class GestureController {
   GestureController({
     required GestureSettings settings,
     required void Function(String line) log,
-    required Future<void> Function(String deviceId, int atSec, String hex) onMarkMoment,
+    required Future<void> Function(String deviceId, int atSec, String hex, int receivedMs) onMarkMoment,
     required Future<void> Function() onWorkoutToggle,
     required Future<void> Function() onLogWater,
   }) : _dispatcher = GestureDispatcher(

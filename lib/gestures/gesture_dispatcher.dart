@@ -21,7 +21,7 @@ class GestureDispatcher {
 
   /// In-app action handlers (supplied by AppState). Native actions go to the
   /// platform channel instead.
-  final Future<void> Function(String deviceId, int atSec, String hex)? onMarkMoment;
+  final Future<void> Function(String deviceId, int atSec, String hex, int receivedMs)? onMarkMoment;
   final Future<void> Function()? onWorkoutToggle;
   final Future<void> Function()? onLogWater;
 
@@ -51,7 +51,8 @@ class GestureDispatcher {
     final action = settings.doubleTap;
     if (action == DeviceAction.none) return;
 
-    final nowSec = now().millisecondsSinceEpoch ~/ 1000;
+    final nowMs = now().millisecondsSinceEpoch;
+    final nowSec = nowMs ~/ 1000;
     final age = nowSec - tsEpoch;
     // Stale only when the ts is plausibly a real (recent-ish but past) historical
     // record. A wildly-off ts from an unset RTC is treated as "can't tell" → allow,
@@ -61,15 +62,14 @@ class GestureDispatcher {
       return;
     }
 
-    // An unset band clock is tolerable for a live command, but it cannot
-    // date a durable mark. Do not substitute the phone's receipt time.
+    // Corrections can put the strap slightly ahead of the phone. Accept
+    // either sign of skew within the live window, never an unset RTC.
     if (action == DeviceAction.markMoment &&
-        (hex.isEmpty || tsEpoch <= 0 || age < 0 || age > _recencyWindowSec)) {
+        (hex.isEmpty || tsEpoch <= 0 || age.abs() > _recencyWindowSec)) {
       log?.call('[gesture] mark moment failed: missing event time or frame');
       return;
     }
 
-    final nowMs = now().millisecondsSinceEpoch;
     if (nowMs - _lastFiredMs < _debounceMs) return;
     _lastFiredMs = nowMs;
 
@@ -77,7 +77,7 @@ class GestureDispatcher {
     if (action.isInApp) {
       switch (action) {
         case DeviceAction.markMoment:
-          onMarkMoment?.call(deviceId, tsEpoch, hex);
+          onMarkMoment?.call(deviceId, tsEpoch, hex, nowMs);
           break;
         case DeviceAction.workoutToggle:
           onWorkoutToggle?.call();

@@ -149,7 +149,7 @@ void main() {
       return GestureDispatcher(
         settings: s,
         onLogWater: () async => water(),
-        onMarkMoment: (_, _, _) async => moment?.call(),
+        onMarkMoment: (_, _, _, _) async => moment?.call(),
       );
     }
 

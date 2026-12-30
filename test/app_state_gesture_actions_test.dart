@@ -237,6 +237,16 @@ void main() {
       await latchSettles();
       expect(await db.query('moment'), saved);
       expect(haptics.calls, hasLength(1));
+
+      // Even with equal whole seconds the fractional ticks can be ahead.
+      rig.now = DateTime(2026, 10, 6, 0, 0, 4);
+      rig.doubleTap(atSec: rig.nowSec + 3600);
+      rig.doubleTap();
+      await until(() => haptics.calls.length == 2);
+      final all = await db.query('moment', orderBy: 'at_ms');
+      expect(all, hasLength(2));
+      expect(all.last['at_ms'], rig.now.millisecondsSinceEpoch);
+      expect(all.last['day_id'], dayLabelOf(rig.now));
       expect(repo.calls, isEmpty);
       expect(await db.query('journal'), isEmpty);
     });

@@ -8698,7 +8698,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _markMomentFromGesture(String device, int atSec, String hex) async {
+  Future<void> _markMomentFromGesture(
+      String device, int atSec, String hex, int receivedMs) async {
     if (_disposed) return;
     final moments = _moments;
     if (moments == null) {
@@ -8717,7 +8718,10 @@ class AppState extends ChangeNotifier {
       }
       final key = const Uuid().v5('10aef419-6a73-53a1-91d1-e31dd1b0aa35',
           jsonEncode([device, event.eventId, event.tsEpoch, event.tsSubsec]));
-      final atMs = atSec * 1000 + event.tsSubsec * 1000 ~/ 32768;
+      // A live tap happened no later than receipt. Bound the corrected
+      // instant before choosing its offset and day, never the retry key.
+      final corrected = atSec * 1000 + event.tsSubsec * 1000 ~/ 32768;
+      final atMs = corrected > receivedMs ? receivedMs : corrected;
       final time = MomentTime.local(DateTime.fromMillisecondsSinceEpoch(atMs),
           rolloverMin: Prefs.logDayRollover);
       final result = await moments.record(Moment.tap('v1.$key', time));
