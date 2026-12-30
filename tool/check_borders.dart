@@ -68,7 +68,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'borders/check.dart';
-import 'borders/gate.dart' show fullCheckArgs;
 import 'borders/progress.dart';
 import 'borders/timing.dart';
 
@@ -77,15 +76,19 @@ const _help =
 dart run tool/check_borders.dart --lib DIR --baseline FILE [--pinned FILE] --json
 $seedCommand
 
-Seed once per CPU model and logical core count. After one uncounted warm-up,
+Seed once per hostname and logical core count. After an uncounted warm-up,
 three fresh processes check lib with $importInventoryPath.
-Local full checks fail above 1.5x the mean saved in $seedPath.
+Linked worktrees share the seed at \$(git rev-parse --git-common-dir)/$seedName.
+A warm local check fails above 1.5x its saved mean.
 
-Local runs reuse summaries in .dart_tool/border_analyzer_cache. Set
-BORDER_ANALYZER_CACHE to a trusted directory to override that path, or set
-BORDER_ANALYZER_MEMORY_ONLY=1 to disable persistence. Seed with the same
-settings as your normal checks. CI (CI or GITHUB_ACTIONS set) uses only an
-explicit cache. CI and custom fixtures skip the timing gate.
+Each worktree reuses summaries in .dart_tool/border_analyzer_cache. Set
+BORDER_ANALYZER_CACHE to override the directory. To disable persistence, set
+BORDER_ANALYZER_MEMORY_ONLY=1. A new partition skips timing on its first check.
+Seed with the settings used for normal checks.
+
+Run with CI=true on remote sandboxes. CI or GITHUB_ACTIONS
+skips timing enforcement and uses only an explicit cache. Custom fixtures
+also skip timing enforcement.
 
 Exit codes: 0 clean, 1 violations, 2 IO/usage, 3 missing or invalid timing
 seed, 4 timing regression.''';
@@ -165,7 +168,6 @@ Future<void> main(List<String> args) async {
     }
     exitCode = await runTimedCheck(
       seed: seed,
-      file: File(seedPath),
       environment: Platform.environment,
       machine: localMachine,
       log: stderr.writeln,

@@ -34,3 +34,18 @@ String? analyzerCachePath(
   ]);
   return p.join(tool, 'border_analyzer_cache', key.toString());
 }
+
+// Only the default cache has sibling partitions owned by this worktree.
+void pruneOldPartitions(String current) {
+  final active = Directory(current);
+  final parent = active.parent;
+  if (!active.existsSync() || FileSystemEntity.isLinkSync(parent.path)) return;
+  final digest = RegExp(r'^[0-9a-f]{64}$');
+  for (final entry in parent.listSync(followLinks: false)) {
+    if (entry is Directory &&
+        entry.path != current &&
+        digest.hasMatch(p.basename(entry.path))) {
+      entry.deleteSync(recursive: true);
+    }
+  }
+}

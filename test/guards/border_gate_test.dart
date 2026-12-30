@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../../tool/borders/gate.dart' as gate;
+import '../../tool/borders/timing.dart' as gate;
 
 void main() {
   const clean = '{"violations":[]}\n';

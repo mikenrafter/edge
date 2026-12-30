@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import '../../tool/borders/timing.dart';
+import '../../tool/borders/environment.dart';
 
 void main() {
   late File file;
+  late Directory root;
   late List<String> messages;
   late int calls;
   late List<String> reports;
@@ -14,7 +16,13 @@ void main() {
   setUp(() {
     final dir = Directory.systemTemp.createTempSync('border-times-');
     addTearDown(() => dir.deleteSync(recursive: true));
-    file = File('${dir.path}/.dart_tool/times.json');
+    root = dir;
+    file = File('${dir.path}/times.json');
+    File('${dir.path}/pubspec.lock').writeAsStringSync('lock A');
+    File('${dir.path}/.dart_tool/package_config.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"flutterVersion":"3.41.6"}');
+    Directory(analyzerCachePath({}, root: root)!).createSync(recursive: true);
     messages = [];
     reports = [];
     calls = 0;
@@ -24,10 +32,11 @@ void main() {
     List<int> seconds, {
     int unitMicros = Duration.microsecondsPerSecond,
     bool seed = false,
-    String model = 'model A',
+    String host = 'host A',
     int cores = 8,
     Map<String, String> environment = const {},
     int status = 0,
+    void Function()? duringRun,
   }) {
     calls = 0;
     messages.clear();
@@ -35,8 +44,9 @@ void main() {
     return runTimedCheck(
       seed: seed,
       file: file,
+      root: root,
       environment: environment,
-      machine: () => machineKey(model, cores),
+      machine: () => machineKey(host, cores),
       log: messages.add,
       write: reports.add,
       launch: (args, diagnostic) async {
@@ -46,11 +56,14 @@ void main() {
         );
         return (status: status, output: clean);
       },
-      run: () async => (
-        output: clean,
-        wall: Duration(microseconds: seconds[calls++] * unitMicros),
-        status: status,
-      ),
+      run: () async {
+        duringRun?.call();
+        return (
+          output: clean,
+          wall: Duration(microseconds: seconds[calls++] * unitMicros),
+          status: status,
+        );
+      },
     );
   }
 
@@ -95,9 +108,100 @@ void main() {
     },
   );
 
-  test('both model and logical CPU count identify a machine', () async {
+  const cold = 'store was cold, not timed; run again to time it';
+  const memory = {'BORDER_ANALYZER_MEMORY_ONLY': '1'};
+
+  test(
+    'a cold partition skips the limit once, then times against the old seed',
+    () async {
+      expect(await check([10, 1, 1, 1], seed: true), 0);
+      final old = Directory(analyzerCachePath({}, root: root)!);
+      final saved = file.readAsStringSync();
+      File('${root.path}/pubspec.lock').writeAsStringSync('lock B');
+      final current = Directory(analyzerCachePath({}, root: root)!);
+      expect(await check([100], duringRun: () => current.createSync()), 0);
+      expect(messages.single, contains(cold));
+      expect(reports, [clean]);
+      expect(current.existsSync(), isTrue);
+      expect(old.existsSync(), isFalse);
+      expect(file.readAsStringSync(), saved);
+      expect(await check([100]), 4);
+    },
+  );
+
+  test(
+    'a new worktree without a seed reports cold before asking for a seed',
+    () async {
+      final current = Directory(analyzerCachePath({}, root: root)!);
+      current.deleteSync();
+      expect(await check([100], duringRun: () => current.createSync()), 0);
+      expect(messages.single, contains(cold));
+      expect(await check([1]), 3);
+    },
+  );
+
+  test(
+    'a memory-only check does not time against a store-backed mean',
+    () async {
+      expect(await check([10, 1, 1, 1], seed: true), 0);
+      expect(await check([100], environment: memory), 0);
+      expect(messages.single, contains(cold));
+      expect(reports, [clean]);
+    },
+  );
+
+  test(
+    'a warm store needs its own calibration after a memory-only seed',
+    () async {
+      expect(await check([10, 1, 1, 1], seed: true, environment: memory), 0);
+      expect(await check([1]), 3);
+      expect(messages.single, contains('--seed'));
+      expect(await check([10], environment: memory), 4);
+    },
+  );
+
+  test('re-seeding shows the previous mean', () async {
+    expect(await check([10, 1, 1, 1], seed: true), 0);
+    expect(await check([10, 2, 2, 2], seed: true), 0);
+    expect(messages.last, contains('was 1.0s'));
+  });
+
+  test('local machine uses hostname and logical CPU count', () {
+    expect(
+      localMachine(),
+      machineKey(Platform.localHostname, Platform.numberOfProcessors),
+    );
+  });
+
+  test('linked worktrees find the same seed outside .dart_tool', () {
+    void git(List<String> args) {
+      final result = Process.runSync('git', args);
+      expect(result.exitCode, 0, reason: result.stderr.toString());
+    }
+
+    final repo = Directory('${root.path}/repo');
+    final linked = Directory('${root.path}/linked');
+    git(['clone', '-q', '--shared', '--no-checkout', '.', repo.path]);
+    git([
+      '-C',
+      repo.path,
+      'worktree',
+      'add',
+      '-q',
+      '--detach',
+      '--no-checkout',
+      linked.path,
+      'HEAD',
+    ]);
+    final shared = File(seedPathFor(repo));
+    shared.writeAsStringSync('shared');
+    expect(File(seedPathFor(linked)).readAsStringSync(), 'shared');
+    expect(shared.parent.path, '${repo.path}/.git');
+  });
+
+  test('both host and logical CPU count identify a machine', () async {
     expect(await check([100, 1, 1, 1], seed: true), 0);
-    expect(await check([1], model: 'model B'), 3);
+    expect(await check([1], host: 'host B'), 3);
     expect(await check([1], cores: 4), 3);
     expect(await check([100, 2, 2, 2], cores: 4, seed: true), 0);
     expect(await check([2]), 4);
@@ -112,7 +216,8 @@ void main() {
         seed: true,
         environment: const {},
         file: file,
-        machine: () => machineKey('model A', 8),
+        root: root,
+        machine: () => machineKey('host A', 8),
         log: messages.add,
         write: reports.add,
         run: () => fail('seeding reused the current Dart process'),
@@ -151,7 +256,8 @@ void main() {
         seed: true,
         environment: const {},
         file: file,
-        machine: () => machineKey('model A', 8),
+        root: root,
+        machine: () => machineKey('host A', 8),
         log: messages.add,
         write: reports.add,
         run: () => fail('expected an independent process'),
@@ -170,6 +276,7 @@ void main() {
             seed: seed,
             environment: {key: ''},
             file: file,
+            root: root,
             machine: () => fail('CI looked up the CPU'),
             log: messages.add,
             write: reports.add,
@@ -198,7 +305,7 @@ void main() {
       for (final invalid in [
         '{',
         '[]',
-        jsonEncode({machineKey('model A', 8): 0}),
+        jsonEncode({machineKey('host A', 8): 0}),
         '{"x":"fast"}',
       ]) {
         file.writeAsStringSync(invalid);

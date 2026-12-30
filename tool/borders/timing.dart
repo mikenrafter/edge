@@ -1,55 +1,99 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:path/path.dart' as p;
 import 'environment.dart';
-import 'gate.dart';
 
-const seedPath = '.dart_tool/borders_timing_seed.json';
-const seedCommand = 'dart run tool/check_borders.dart --seed';
+const fullCheckArgs = [
+  '--lib',
+  'lib',
+  '--baseline',
+  'test/guards/import_baseline.json',
+  '--json',
+];
 
-String machineKey(String model, int cores) => '$model ($cores logical CPUs)';
+// dart run can prepend one or more build-hook notices without a newline.
+String withoutHooks(String text) =>
+    text.replaceFirst(RegExp(r'^(Running build hooks\.\.\.)+'), '');
 
-String localMachine() {
-  String model = '';
-  if (Platform.isLinux) {
-    final cpu = File('/proc/cpuinfo').readAsStringSync();
-    for (final name in ['model name', 'Hardware', 'Processor']) {
-      final match = RegExp(
-        '^$name[ \\t]*:(.+)',
-        multiLine: true,
-      ).firstMatch(cpu);
-      if (match != null) {
-        model = match[1]!.trim();
-        break;
-      }
-    }
-  } else if (Platform.isMacOS || Platform.isWindows) {
-    final result = Platform.isMacOS
-        ? Process.runSync('sysctl', ['-n', 'machdep.cpu.brand_string'])
-        : Process.runSync('powershell.exe', [
-            '-NoProfile',
-            '-Command',
-            '(Get-CimInstance Win32_Processor | Select-Object -First 1).Name',
-          ]);
-    if (result.exitCode == 0) model = (result.stdout as String).trim();
+bool cleanReport(String text) {
+  final json = withoutHooks(text);
+  try {
+    return switch (jsonDecode(json)) {
+      {"violations": []} => true,
+      _ => false,
+    };
+  } on FormatException {
+    return false;
   }
-  if (model.isEmpty) {
-    throw const FileSystemException('cannot identify CPU model');
-  }
-  return machineKey(model, Platform.numberOfProcessors);
 }
 
-Map<String, num> _averages(File file) {
+typedef CheckerProcess =
+    Future<({int status, String output})> Function(
+      List<String> args,
+      void Function(String) diagnostic,
+    );
+
+/// Inherit the caller's working directory and analyzer store unchanged.
+Future<({int status, String output})> launchChecker(
+  List<String> args,
+  void Function(String) diagnostic,
+) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    'run',
+    'tool/check_borders.dart',
+    ...args,
+  ]);
+  final (status, output, _) = await (
+    child.exitCode,
+    child.stdout.transform(utf8.decoder).join(),
+    child.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .forEach(diagnostic),
+  ).wait;
+  return (status: status, output: output);
+}
+
+const seedCommand = 'dart run tool/check_borders.dart --seed';
+const seedName = 'borders_timing_seed.json';
+
+String get seedPath => seedPathFor(Directory.current);
+
+String seedPathFor(Directory root) {
+  final git = Process.runSync('git', [
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-common-dir',
+  ], workingDirectory: root.path);
+  if (git.exitCode != 0) {
+    throw const FileSystemException('cannot locate the shared Git directory');
+  }
+  return p.join((git.stdout as String).trimRight(), seedName);
+}
+
+String machineKey(String host, int cores) => '$host ($cores logical CPUs)';
+
+String localMachine() =>
+    machineKey(Platform.localHostname, Platform.numberOfProcessors);
+
+Map<String, dynamic> _averages(File file) {
   if (!file.existsSync()) return {};
   final data = jsonDecode(file.readAsStringSync());
   if (data is! Map<String, dynamic> ||
       data.isEmpty ||
-      data.values.any((v) => v is! num || !v.isFinite || v <= 0)) {
+      data.values.any(
+        (v) => switch (v) {
+          {'seconds': num mean, 'memoryOnly': bool _} =>
+            !mean.isFinite || mean <= 0,
+          _ => true,
+        },
+      )) {
     throw const FormatException('invalid timing averages');
   }
-  return data.cast<String, num>();
+  return data;
 }
 
-void _save(File file, Map<String, num> averages) {
+void _save(File file, Map<String, dynamic> averages) {
   file.parent.createSync(recursive: true);
   // A cancelled seed must leave the previous calibration usable.
   final temp = file.parent.createTempSync('border-seed-');
@@ -98,7 +142,8 @@ Future<Measurement> _sample(
 /// enforce a budget, or let a failing check become a performance baseline.
 Future<int> runTimedCheck({
   required bool seed,
-  required File file,
+  File? file,
+  Directory? root,
   required Map<String, String> environment,
   required String Function() machine,
   required void Function(String) log,
@@ -108,6 +153,21 @@ Future<int> runTimedCheck({
 }) async {
   final ci = isCI(environment);
   final calibrating = seed && !ci;
+  // Resolution creates the partition, so check its existence before running.
+  final cache = ci ? null : analyzerCachePath(environment, root: root);
+  final cold = cache != null && !Directory(cache).existsSync();
+  const skipped = '[borders] store was cold, not timed; run again to time it';
+  int success() {
+    if (cache != null && !environment.containsKey('BORDER_ANALYZER_CACHE')) {
+      try {
+        pruneOldPartitions(cache);
+      } on FileSystemException catch (error) {
+        log('[borders] could not prune old summaries: ${error.message}');
+      }
+    }
+    return 0;
+  }
+
   final count = calibrating ? 3 : 1;
   var total = 0;
   // Sample zero primes the persistent store. Its verdict still matters.
@@ -119,6 +179,10 @@ Future<int> runTimedCheck({
     }
     final result = calibrating ? await _sample(launch, log) : await run();
     if (result.status != 0 || i == count) write(result.output);
+    if (cold && !calibrating) {
+      log(skipped);
+      return result.status == 0 ? success() : result.status;
+    }
     if (ci || result.status != 0) return result.status;
     if (i > 0) total += result.wall.inMicroseconds;
   }
@@ -129,24 +193,35 @@ Future<int> runTimedCheck({
   }
 
   try {
+    file ??= File(seedPath);
     final key = machine();
-    Map<String, num> averages;
+    Map<String, dynamic> averages;
     try {
       averages = _averages(file);
     } on FormatException {
       if (!seed) return fail('corrupt timing seed in ${file.path}');
       averages = {};
     }
+    final previous = averages[key] as Map?;
+    final mean = previous?['seconds'] as num?;
+    final memoryOnly = cache == null;
     if (seed) {
-      if (seconds <= 0) return fail('invalid timing sample');
-      _save(file, averages..[key] = seconds);
+      final replaced = mean == null ? '' : ' (was ${mean.toStringAsFixed(1)}s)';
+      averages[key] = {'seconds': seconds, 'memoryOnly': memoryOnly};
+      _save(file, averages);
       log(
-        '[borders] seeded $key mean=${seconds.toStringAsFixed(3)}s in ${file.path}',
+        '[borders] seeded $key mean=${seconds.toStringAsFixed(3)}s$replaced in ${file.path}',
       );
+      return success();
+    }
+    if (mean == null) return fail('no timing seed for $key');
+    if (previous!['memoryOnly'] != memoryOnly) {
+      // A memory-only run always pays the cold cost. A warm run must not
+      // inherit the more generous budget of a memory-only calibration.
+      if (!memoryOnly) return fail('no store-backed timing seed for $key');
+      log(skipped);
       return 0;
     }
-    final mean = averages[key];
-    if (mean == null) return fail('no timing seed for $key');
     final limit = mean * 1.5;
     final summary =
         'wall=${seconds.toStringAsFixed(3)}s limit=${limit.toStringAsFixed(3)}s (1.5x seed)';
@@ -156,10 +231,8 @@ Future<int> runTimedCheck({
       return fail('timing regression $summary', 4);
     }
     log('[borders] $summary');
-    return 0;
+    return success();
   } on FileSystemException catch (error) {
     return fail('timing seed unavailable (${error.message})');
-  } on ProcessException {
-    return fail('cannot identify CPU model');
   }
 }
