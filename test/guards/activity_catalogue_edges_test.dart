@@ -1,0 +1,99 @@
+import 'dart:io';
+
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../tool/borders/engine.dart' show resolveTarget;
+
+const _load = 'lib/data/session_load.dart';
+const _workout = 'lib/state/workout_controller.dart';
+const _store = 'lib/data/hyrox_store.dart';
+const _reconciler = 'lib/state/hyrox_reconciler.dart';
+const _plan = 'lib/data/hyrox_plan.dart';
+const _core = 'lib/days/core/activity_catalogue.dart';
+const _ui = 'lib/ui2/activity/catalogue.dart';
+const _protocol = 'package:openstrap_protocol/openstrap_protocol.dart';
+
+// Include what a facade exposes, without treating unrelated private imports
+// (for example LiveDraft's UI dependencies) as part of the caller's API.
+Set<String> _visible(String root, Map<String, String> overrides) {
+  final seen = <String>{};
+  void visit(String path, {required bool imports}) {
+    if (!seen.add(path) || !path.startsWith('lib/')) return;
+    final content = overrides[path] ?? File(path).readAsStringSync();
+    for (final d in parseString(content: content).unit.directives) {
+      if (d is PartDirective) {
+        visit(resolveTarget(path, d.uri.stringValue!), imports: imports);
+      } else if (d is NamespaceDirective && (imports || d is ExportDirective)) {
+        for (final uri in [d.uri, ...d.configurations.map((c) => c.uri)]) {
+          visit(resolveTarget(path, uri.stringValue!), imports: false);
+        }
+      }
+    }
+  }
+  visit(root, imports: true);
+  return seen..remove(root);
+}
+
+List<String> _problems([Map<String, String> overrides = const {}]) {
+  final errors = <String>[];
+  for (final (caller, requiredPath, forbidden) in [
+    (_load, _core, _ui),
+    (_workout, _core, _ui),
+    (_store, _plan, _reconciler),
+    (_reconciler, _plan, _protocol),
+  ]) {
+    final targets = _visible(caller, overrides);
+    if (!targets.contains(requiredPath)) errors.add('$caller lacks $requiredPath');
+    if (targets.contains(forbidden)) errors.add('$caller reaches $forbidden');
+  }
+  if (!File(_core).existsSync()) {
+    errors.add('missing $_core');
+  } else if (_visible(_core, overrides).isNotEmpty) {
+    errors.add('activity facts must be a pure leaf');
+  }
+  for (final path in [_plan, _store, _reconciler]) {
+    final source = overrides[path] ?? File(path).readAsStringSync();
+    final unit = parseString(content: source).unit;
+    final bindings = [
+      for (final decl in unit.declarations.whereType<TopLevelVariableDeclaration>())
+        for (final variable in decl.variables.variables)
+          if (variable.name.lexeme == 'kHyroxDoubleTapEventId')
+            variable.initializer?.toSource(),
+    ];
+    if (path == _plan) {
+      if (bindings.singleOrNull != 'EventId.doubleTap' ||
+          !_visible(path, overrides).contains(_protocol)) {
+        errors.add('plan must bind the protocol event');
+      }
+    } else {
+      if (bindings.isNotEmpty) errors.add('$path copies the event');
+      if (!RegExp(r'whereArgs:\s*\[\s*kHyroxDoubleTapEventId\s*,')
+          .hasMatch(unit.toSource())) {
+        errors.add('$path must query by the shared event');
+      }
+    }
+  }
+  return errors;
+}
+
+void main() {
+  test('load_and_hyrox_edges_are_gone', () {
+    expect(_problems(), isEmpty);
+    final load = File(_load).readAsStringSync();
+    final store = File(_store).readAsStringSync();
+    final plan = File(_plan).readAsStringSync();
+    expect(_problems({
+      _load: "import 'shim.dart';\n$load",
+      'lib/data/shim.dart': "export 'package:openstrap_edge/ui2/activity/catalogue.dart';",
+    }), contains('$_load reaches $_ui'));
+    expect(_problems({
+      _store: "import 'hyrox_plan.dart' if (dart.library.io) '../state/hyrox_reconciler.dart';\n$store",
+    }), contains('$_store reaches $_reconciler'));
+    expect(_problems({_plan: plan.replaceFirst('EventId.doubleTap', '14')}),
+        contains('plan must bind the protocol event'));
+    expect(_problems({_store: store.replaceFirst('kHyroxDoubleTapEventId', '14')}),
+        contains('$_store must query by the shared event'));
+  });
+}

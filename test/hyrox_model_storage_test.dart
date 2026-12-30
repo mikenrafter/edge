@@ -9,7 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:openstrap_edge/state/hyrox_reconciler.dart';
+import 'package:openstrap_protocol/openstrap_protocol.dart' show EventId;
+import 'package:openstrap_edge/state/hyrox_reconciler.dart' show HyroxReconciler, deriveBoundaries;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/hyrox_plan.dart';
@@ -374,6 +375,37 @@ void main() {
       await freshDb('hx_delete_day_test.db');
       await LocalDb.deleteDays({'2026-01-01'});
       await LocalDb.close();
+    });
+
+    test('hyrox_uses_one_protocol_identity', () async {
+      const id = 'hx_identity';
+      const start = 1000000;
+      final db = await freshDb('hx_identity_test.db');
+      addTearDown(LocalDb.close);
+      await HyroxDb.create(db, armedSession(id, createdAt: start * 1000));
+      for (final offset in [300, 302, 304, 600, 602, 604, 900, 902, 904, 905]) {
+        final ts = start + offset;
+        await db.insert('band_events', {
+          'device_id': '',
+          'hex': 'identity_$ts',
+          'event_id': offset < 600 ? EventId.doubleTap + 1 : EventId.doubleTap,
+          'name': 'DOUBLE_TAP',
+          'ts': ts,
+          'payload_json': '{}',
+          'captured_at': ts * 1000,
+        });
+      }
+      final reconciler = HyroxReconciler(db);
+      expect(await reconciler.reconcile(id, deviceId: ''), hasLength(2));
+      final first = (await HyroxDb.segments(db, id)).first;
+      expect((first.startTs, first.endTs), (start + 600, start + 900));
+      expect(await reconciler.reconcile(id, deviceId: ''), isEmpty);
+      await HyroxDb.removeBoundary(db: db, sessionId: id, idx: 0);
+      expect(await HyroxDb.excludedTaps(db, id),
+          [602, 604, 900, 902, 904, 905].map((s) => start + s));
+      expect(await reconciler.reconcile(id, deviceId: ''), isEmpty);
+      expect((await HyroxDb.segments(db, id)).first.endTs, isNull);
+      expect(kHyroxDoubleTapEventId, EventId.doubleTap);
     });
 
     test('band-only race: stored taps are reconciled into boundaries',
