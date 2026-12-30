@@ -1,10 +1,10 @@
-// Pure-logic tests for the reconnect/offload policy (sync_policy.dart):
+// Pure-logic tests for the reconnect/offload policy (lib/band/core):
 // plausibility gates, clock policy, BackfillPolicy rate floors,
 // BackfillContinuation, and the five value-typed detectors.
 // None of this touches BLE/DB.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/sync/sync_policy.dart';
+import 'package:openstrap_edge/band/core/link_policy.dart';
 
 void main() {
   const wall = 1750000000; // a plausible "now" (2025-06)

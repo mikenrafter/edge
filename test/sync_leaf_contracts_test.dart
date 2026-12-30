@@ -5,10 +5,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter_blue_plus/flutter_blue_plus.dart'
+    show ConnectionPriority;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/app_owners.dart';
 import 'package:openstrap_edge/band/core/link_policy.dart' as core;
 import 'package:openstrap_edge/band/core/paired_metadata.dart' as core;
+import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/notify/charge_alert_policy.dart';
@@ -378,6 +381,297 @@ void main() {
     );
     expect(silence(const Duration(seconds: 60)), hour);
     expect(silence(const Duration(seconds: 60) + tick), Duration.zero);
+  });
+
+  group('backfill_and_radio_state_are_unchanged', () {
+    test('offload floors, backoff and continuation', () {
+      const last = 5000.0;
+      for (final (trigger, after, empty, runs) in const [
+        (core.BackfillTrigger.connect, 89.0, 0, false),
+        (core.BackfillTrigger.connect, 90.0, 9, true),
+        (core.BackfillTrigger.foreground, 89.0, 0, false),
+        (core.BackfillTrigger.foreground, 90.0, 9, true),
+        (core.BackfillTrigger.strap, 90.0, 2, true),
+        (core.BackfillTrigger.strap, 179.0, 3, false),
+        (core.BackfillTrigger.strap, 180.0, 3, true),
+        (core.BackfillTrigger.strap, 359.0, 9, false),
+        (core.BackfillTrigger.strap, 360.0, 9, true),
+        (core.BackfillTrigger.periodic, 869.0, 0, false),
+        (core.BackfillTrigger.periodic, 870.0, 0, true),
+        (core.BackfillTrigger.periodic, 3569.0, 4, false),
+        (core.BackfillTrigger.periodic, 3570.0, 4, true),
+        (core.BackfillTrigger.manual, 0.0, 9, true),
+        (core.BackfillTrigger.autoContinue, 0.0, 9, true),
+        (core.BackfillTrigger.periodic, -1.0, 9, true),
+      ]) {
+        expect(
+          core.BackfillPolicy.shouldRun(trigger, last + after, last, empty),
+          runs,
+          reason: '$trigger after $after s, $empty empty',
+        );
+        expect(core.BackfillPolicy.shouldRun(trigger, 0, null, empty), isTrue);
+      }
+      expect(core.HistoricalSyncCommandPolicy.waitSeconds(null, last), 0);
+      for (final (after, wait) in const [
+        (-1.0, 0.0),
+        (0.0, 5.0),
+        (2.0, 3.0),
+        (5.0, 0.0),
+        (9.0, 0.0),
+      ]) {
+        expect(
+          core.HistoricalSyncCommandPolicy.waitSeconds(last, last + after),
+          wait,
+        );
+      }
+
+      bool goesOn({
+        bool connected = true,
+        int? newest = 1301,
+        int? frontier = 1000,
+        int rows = 0,
+        bool advanced = true,
+        int unproductive = 5,
+        double elapsed = 599,
+      }) => core.BackfillContinuation.shouldAutoContinue(
+        stillConnected: connected,
+        strapNewestTs: newest,
+        ourFrontierTs: frontier,
+        rowsPersistedThisSession: rows,
+        lastTrimAdvanced: advanced,
+        consecutiveUnproductiveCount: unproductive,
+        elapsedSeconds: elapsed,
+      );
+      expect(goesOn(), isTrue);
+      expect(goesOn(connected: false), isFalse);
+      expect(goesOn(advanced: false, rows: 9), isFalse);
+      expect(goesOn(unproductive: 6), isFalse);
+      expect(goesOn(elapsed: 600), isFalse);
+      expect(goesOn(newest: 1300), isFalse);
+      expect(goesOn(newest: 1300, rows: 1), isTrue);
+      expect(goesOn(frontier: null), isFalse);
+      expect(goesOn(newest: null, rows: 1), isTrue);
+
+      final run = core.AutoContinueRun();
+      expect((run.active, run.elapsed(50)), (false, 0));
+      run
+        ..continued(productive: false, now: 10)
+        ..continued(productive: false, now: 20)
+        ..continued(productive: true, now: 30);
+      expect((run.unproductiveStreak, run.elapsed(50)), (2, 40));
+      run.observe(productive: false);
+      expect(run.unproductiveStreak, 2);
+      run.observe(productive: true);
+      expect((run.unproductiveStreak, run.active), (0, true));
+      run
+        ..continued(productive: false, now: 60)
+        ..end();
+      expect((run.unproductiveStreak, run.active), (0, false));
+
+      for (final (stamp, live) in const [
+        (null, true),
+        (-1801, false),
+        (-1800, true),
+        (1800, true),
+        (1801, false),
+      ]) {
+        expect(
+          core.BatteryPolicy.acceptsEventReading(
+            stamp == null ? null : 9000 + stamp,
+            9000,
+          ),
+          live,
+          reason: 'battery event at $stamp s',
+        );
+      }
+    });
+
+    test('radio, bond and clock detectors trip once at their bounds', () {
+      final radio = core.MarginalRadioDetector();
+      bool drop(double? after, {bool armed = true, bool timedOut = true}) =>
+          radio.connectionEnded(
+            wasArmed: armed,
+            secondsSinceArm: after,
+            timedOut: timedOut,
+          );
+      for (final harmless in [
+        () => drop(20.1),
+        () => drop(null),
+        () => drop(1, armed: false),
+        () => drop(1, timedOut: false),
+      ]) {
+        expect(drop(20), isFalse);
+        expect(harmless(), isFalse);
+      }
+      expect([drop(20), drop(20), drop(20)], [false, true, false]);
+      radio.reset();
+      expect([drop(20), drop(20)], [false, true]);
+
+      final bond = core.PostBondTimeoutLoopDetector();
+      bool lost(double after) => bond.connectionEnded(
+        wasBonded: true,
+        secondsSinceBond: after,
+        timedOut: true,
+      );
+      expect([lost(8), lost(8.1), lost(8), lost(8)], [false, false, false, true]);
+
+      final frames = core.FrameCorruptionDetector();
+      List<bool> feed(int good, int bad) => [
+        for (var i = 0; i < good + bad; i++) frames.feed(i < good),
+      ];
+      expect(feed(0, 19), everyElement(isFalse));
+      expect(frames.feed(false), isTrue, reason: 'the 20th frame decides');
+      frames.reset();
+      for (var i = 0; i < 3; i++) {
+        frames.feed(false);
+      }
+      expect(feed(47, 9), everyElement(isFalse));
+      expect(frames.feed(false), isTrue, reason: '10 bad in the last 50');
+    });
+
+    test('refusals, empty syncs and a stuck strap', () {
+      final start = DateTime.utc(2026, 12, 30);
+      const minute = Duration(minutes: 1);
+      final refusal = core.BondRefusalGiveUp();
+      bool refuse() => refusal.bondRefused(now: start);
+      expect([for (var i = 0; i < 6; i++) refuse()], [
+        false, false, false, false, true, false, //
+      ]);
+      expect(refusal.stillPaused(start.add(minute * 29)), isTrue);
+      expect(refusal.stillPaused(start.subtract(minute * 29)), isTrue);
+      expect(refusal.stillPaused(start.add(minute * 30)), isFalse);
+      expect((refusal.gaveUp, refusal.consecutive), (false, 0));
+      for (var i = 0; i < 5; i++) {
+        refuse();
+      }
+      expect(refusal.stillPaused(start.subtract(minute * 30)), isFalse);
+
+      final empty = core.EmptySyncTracker();
+      bool sync({bool banked = false, bool console = true}) =>
+          empty.recordCompletedSync(
+            bankedSensorRecords: banked,
+            consoleOnly: console,
+          );
+      expect([sync(), sync(), sync(banked: true)], everyElement(isFalse));
+      expect([sync(), sync(), sync(console: false)], everyElement(isFalse));
+      expect([sync(), sync(), sync(), sync()], [false, false, true, false]);
+
+      final stuck = core.StuckStrapDetector();
+      expect(stuck.observe(null, 10, 0), isFalse);
+      expect(stuck.observe(1000, null, 0), isFalse);
+      expect(stuck.observe(1000, null, 599), isFalse);
+      expect(stuck.observe(1000, null, 600), isTrue);
+      expect(stuck.observe(1000, 699, 600), isFalse, reason: 'it advanced');
+      expect(stuck.observe(1000, 699, 1200), isTrue);
+      expect(stuck.observe(999, 699, 1200), isFalse, reason: '300 s is caught up');
+      expect(stuck.observe(1000, 699, 1799), isFalse);
+      expect(stuck.observe(1000, 699, 1800), isTrue);
+    });
+
+    test('escalation, reconnect supervision and staleness', () {
+      final trim = core.NoDurableProgressEscalation();
+      var burst = 0;
+      int refusalsToRemedy() {
+        for (var n = 1; ; n++) {
+          final remedy = trim.trimRefused(burst: ++burst);
+          expect(trim.trimRefused(burst: burst), isFalse, reason: 're-offer');
+          if (remedy) return n;
+        }
+      }
+
+      expect([refusalsToRemedy(), refusalsToRemedy()], [3, 3]);
+      expect(trim.shouldSurfaceGiveUp(), isFalse);
+      expect(refusalsToRemedy(), 3);
+      expect([trim.shouldSurfaceGiveUp(), trim.shouldSurfaceGiveUp()], [
+        true,
+        false,
+      ]);
+      expect([for (var i = 0; i < 7; i++) refusalsToRemedy()], [
+        6, 12, 24, 48, 96, 192, 192, //
+      ]);
+      trim.trimAcked();
+      expect((trim.refusals, trim.remedies, trim.gaveUp), (0, 0, false));
+      expect(refusalsToRemedy(), 3);
+
+      core.ReconnectSupervisorAction supervise({
+        bool paired = true,
+        bool keepAlive = true,
+        bool connected = false,
+        bool running = true,
+        bool paused = false,
+        bool connecting = false,
+        Duration? attempt = const Duration(minutes: 25),
+      }) => core.superviseReconnect(
+        paired: paired,
+        keepAlive: keepAlive,
+        connected: connected,
+        loopRunning: running,
+        autoReconnectPaused: paused,
+        attemptRunningFor: attempt,
+        connectInFlight: connecting,
+      );
+      const none = core.ReconnectSupervisorAction.none;
+      expect(supervise(), core.ReconnectSupervisorAction.restartStale);
+      expect(supervise(running: false), core.ReconnectSupervisorAction.start);
+      expect(
+        [
+          supervise(attempt: const Duration(seconds: 25 * 60 - 1)),
+          supervise(attempt: null),
+          supervise(paired: false),
+          supervise(keepAlive: false),
+          supervise(connected: true),
+          supervise(paused: true),
+          supervise(connecting: true),
+        ],
+        everyElement(none),
+      );
+
+      const hour = 3600;
+      for (final (age, tier) in const [
+        (12 * hour - 1, core.StalenessTier.fresh),
+        (12 * hour, core.StalenessTier.quiet),
+        (48 * hour - 1, core.StalenessTier.quiet),
+        (48 * hour, core.StalenessTier.notify),
+      ]) {
+        expect(core.stalenessTierFor(age), tier);
+      }
+      final now = DateTime.utc(2026, 12, 30);
+      bool again(int hours) => core.shouldRenotifyStaleness(
+        now.subtract(Duration(hours: hours)),
+        now,
+      );
+      expect(core.shouldRenotifyStaleness(null, now), isTrue);
+      expect([again(47), again(48)], [false, true]);
+    });
+  });
+
+  test('one_priority_policy_drives_all_engine_arms', () {
+    const high = ConnectionPriority.high;
+    const balanced = ConnectionPriority.balanced;
+    const low = ConnectionPriority.lowPower;
+    for (final (offload, background, live, priority) in const [
+      (false, false, false, balanced),
+      (false, false, true, high),
+      (false, true, false, low),
+      (false, true, true, low),
+      (true, false, false, high),
+      (true, false, true, high),
+      (true, true, false, high),
+      (true, true, true, high),
+    ]) {
+      expect(
+        BleEngine.connectionPriorityFor(
+          core.desiredLinkPriority(
+            offloadActive: offload,
+            background: background,
+            hasLiveConsumer: live,
+          ),
+        ),
+        priority,
+        reason: 'offload $offload, background $background, live $live',
+      );
+    }
+    expect(core.kBatteryPollIntervalSeconds, 300);
   });
 
   group('one_log_sink_across_all_entries', () {

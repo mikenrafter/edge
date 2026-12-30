@@ -8,7 +8,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_state.dart';
-import 'package:openstrap_edge/sync/sync_policy.dart' show BondRefusalGiveUp;
+import 'package:openstrap_edge/band/core/link_policy.dart' show BondRefusalGiveUp;
 
 void main() {
   group('ReconnectPolicy backoff schedule', () {

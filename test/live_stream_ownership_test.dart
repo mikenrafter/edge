@@ -14,7 +14,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/ble/ble_state.dart';
-import 'package:openstrap_edge/sync/sync_policy.dart';
+import 'package:openstrap_edge/band/core/link_policy.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
 typedef _Write = ({int opcode, List<int> body});

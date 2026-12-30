@@ -42,16 +42,17 @@ Set<String> _targets(String path, String source) => {
   },
 };
 
-/// Every file outside the app side that reaches [target], with its route.
-Map<String, String> _reaching(_Graph graph, String target) {
+/// Every file outside the app side that reaches one of [targets], with its
+/// route.
+Map<String, String> _reaching(_Graph graph, Iterable<String> targets) {
   final from = <String, List<String>>{};
   for (final MapEntry(key: file, value: targets) in graph.entries) {
     for (final to in targets) {
       if (!_restoreWake.contains((file, to))) (from[to] ??= []).add(file);
     }
   }
-  final route = {target: target};
-  final queue = Queue.of([target]);
+  final route = {for (final target in targets) target: target};
+  final queue = Queue.of(targets);
   while (queue.isNotEmpty) {
     final at = queue.removeFirst();
     for (final file in from[at] ?? const <String>[]) {
@@ -96,22 +97,15 @@ void main() {
     for (final target in [_resetGate, _pairedDevice, _fileLog]) {
       test('no route below sync reaches $target', () {
         expect(tree, contains(target));
-        expect(_reaching(tree, target), isEmpty);
+        expect(_reaching(tree, [target]), isEmpty);
       });
     }
 
-    test('outside sync only the engine and its controller import the policy', () {
-      expect(
-        [
-          for (final MapEntry(key: file, value: targets) in tree.entries)
-            if (targets.contains(_syncPolicy) && !file.startsWith('lib/sync/'))
-              file,
-        ],
-        unorderedEquals([
-          'lib/ble/ble_engine.dart',
-          'lib/state/sync_controller.dart',
-        ]),
-      );
+    test('nothing in the app uses the old policy path', () {
+      expect([
+        for (final MapEntry(key: file, value: targets) in tree.entries)
+          if (targets.contains(_syncPolicy)) file,
+      ], isEmpty);
     });
 
     test('a wrapper is caught in every spelling', () {
@@ -127,7 +121,7 @@ void main() {
             'lib/data/log_port.dart': directive,
             'lib/data/recent_slice.dart': "import 'log_port.dart';",
           }),
-          _fileLog,
+          [_fileLog],
         );
         expect(
           found['lib/data/recent_slice.dart'],
@@ -142,7 +136,7 @@ void main() {
         planted({
           'lib/coach/coach_chatgpt.dart': "import '../sync/reset_gate.dart';",
         }),
-        _resetGate,
+        [_resetGate],
       );
       expect(
         found['lib/compute/derivation_engine.dart'],
@@ -155,10 +149,79 @@ void main() {
         planted({
           'lib/ble/hrs_link.dart': "import '../sync/background_sync.dart';",
         }),
-        _pairedDevice,
+        [_pairedDevice],
       );
       expect(found, contains('lib/ble/hrs_link.dart'));
       expect(found, isNot(contains('lib/ble/ios_ble_restore.dart')));
+    });
+  });
+
+  group('only_two_ios_restore_edges_remain', () {
+    Set<(String, String)> fromBle(_Graph graph) => {
+      for (final MapEntry(key: file, value: targets) in graph.entries)
+        if (file.startsWith('lib/ble/'))
+          for (final to in targets)
+            if (to.startsWith('lib/sync/')) (file, to),
+    };
+    Iterable<String> sync(_Graph graph) =>
+        graph.keys.where((file) => file.startsWith('lib/sync/'));
+
+    test('Bluetooth names sync only in the iOS restore file', () {
+      expect(fromBle(tree), _restoreWake);
+    });
+
+    test('nothing below sync reaches any sync file another way', () {
+      expect(_reaching(tree, sync(tree)), isEmpty);
+    });
+
+    test('a new edge is caught in every spelling', () {
+      for (final directive in [
+        "import '../sync/headless_gate.dart';",
+        "import '../sync/headless_gate.dart' as gate show HeadlessSyncGate;",
+        "export 'package:openstrap_edge/sync/headless_gate.dart';",
+        "import 'dart:io' if (dart.library.js) '../sync/headless_gate.dart';",
+        "part '../sync/headless_gate.dart';",
+      ]) {
+        final graph = planted({'lib/ble/hrs_link.dart': directive});
+        expect(
+          fromBle(graph).difference(_restoreWake),
+          {('lib/ble/hrs_link.dart', 'lib/sync/headless_gate.dart')},
+          reason: directive,
+        );
+        expect(_reaching(graph, sync(graph)), contains('lib/ble/hrs_link.dart'));
+      }
+    });
+
+    test('swapping a restore edge for another one is caught', () {
+      final graph = {
+        ...tree,
+        'lib/ble/ios_ble_restore.dart': {
+          for (final to in tree['lib/ble/ios_ble_restore.dart']!)
+            to == 'lib/sync/headless_gate.dart'
+                ? 'lib/sync/ios_bg_task.dart'
+                : to,
+        },
+      };
+      expect(fromBle(graph), hasLength(_restoreWake.length));
+      expect(fromBle(graph), isNot(_restoreWake));
+      expect(
+        _reaching(graph, sync(graph)),
+        contains('lib/ble/ios_ble_restore.dart'),
+      );
+    });
+
+    test('a route from storage, compute or notifications is caught', () {
+      for (final file in [
+        'lib/data/db.dart',
+        'lib/compute/derivation_engine.dart',
+        'lib/notify/notification_center.dart',
+      ]) {
+        final graph = planted({
+          'lib/platform/bridge.dart': "export '../sync/sync_progress.dart';",
+          file: "import 'package:openstrap_edge/platform/bridge.dart' as b;",
+        });
+        expect(_reaching(graph, sync(graph)), contains(file));
+      }
     });
   });
 }

@@ -23,7 +23,7 @@
 //      `desiredLinkPriority` — so no link in the chain can be short-circuited
 //   3. every `ConnectionPriority.<value>` literal is inside the mapper
 //   4. the mapper is declared once, in the engine, and stays @visibleForTesting
-//   5. exactly ONE `desiredLinkPriority` declaration, in `sync/sync_policy.dart`
+//   5. exactly ONE `desiredLinkPriority` declaration, in `band/core/link_power.dart`
 //
 // (5) matters because (3) is scoped per-file: a second copy of the policy in
 // another lib/ file would carry its own literals and quietly satisfy (3) while
@@ -220,7 +220,7 @@ void main() {
     );
   });
 
-  test('exactly one desiredLinkPriority declaration, in sync_policy.dart', () {
+  test('exactly one desiredLinkPriority declaration, in band core', () {
     final decls = <String>[];
     for (final entry in _libSources()) {
       for (var i = 0; i < entry.value.length; i++) {
@@ -236,6 +236,6 @@ void main() {
           'while the engine stopped being the single decision point. '
           'Found: $decls',
     );
-    expect(decls.single, startsWith('lib/sync/sync_policy.dart:'));
+    expect(decls.single, startsWith('lib/band/core/link_power.dart:'));
   });
 }
