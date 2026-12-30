@@ -17,13 +17,20 @@ const _protocol = 'package:openstrap_protocol/openstrap_protocol.dart';
 
 // Include what a facade exposes, without treating unrelated private imports
 // (for example LiveDraft's UI dependencies) as part of the caller's API.
-Set<String> _visible(String root, Map<String, String> overrides) {
+Set<String> _visible(String root, Map<String, String> overrides,
+    {Map<String, List<Directive>>? cache}) {
   final seen = <String>{};
   void visit(String path, {required bool imports}) {
     if (!seen.add(path) || !path.startsWith('lib/')) return;
-    final content = overrides[path] ?? File(path).readAsStringSync();
-    for (final d in parseString(content: content).unit.directives) {
-      if (d is PartDirective) {
+    List<Directive> read() {
+      final content = overrides[path] ?? File(path).readAsStringSync();
+      return parseString(content: content).unit.directives.toList();
+    }
+    for (final d in cache?.putIfAbsent(path, read) ?? read()) {
+      if (d is PartOfDirective) {
+        final owner = d.uri?.stringValue;
+        if (owner != null) visit(resolveTarget(path, owner), imports: false);
+      } else if (d is PartDirective) {
         visit(resolveTarget(path, d.uri.stringValue!), imports: imports);
       } else if (d is NamespaceDirective && (imports || d is ExportDirective)) {
         for (final uri in [d.uri, ...d.configurations.map((c) => c.uri)]) {
@@ -79,6 +86,59 @@ List<String> _problems([Map<String, String> overrides = const {}]) {
 }
 
 void main() {
+  test('data_never_reaches_ui_directly_and_hyrox_never_imports_state', () {
+    const csv = 'lib/data/csv_export.dart';
+    const exercises = 'lib/days/core/exercises.dart';
+    const favorites = 'lib/ui2/activity/favorites.dart';
+    const app = 'lib/state/app_state.dart';
+    final cache = <String, List<Directive>>{};
+    final paths = Directory('lib/data')
+        .listSync(recursive: true, followLinks: false)
+        .whereType<File>()
+        .map((file) => file.path.replaceAll(r'\', '/'))
+        .where((path) => path.endsWith('.dart'))
+        .toSet();
+    expect(paths, containsAll([_load, _store, _plan, csv]));
+
+    Set<String> forbidden(String path, [Map<String, String> overrides = const {}]) {
+      final targets = _visible(path, overrides,
+          cache: overrides.isEmpty ? cache : null);
+      return targets.where((target) {
+        if (target.startsWith('lib/ui2/') || target.startsWith('lib/ui/')) {
+          return true;
+        }
+        return path.startsWith('lib/data/hyrox_') &&
+            target.startsWith('lib/state/');
+      }).toSet();
+    }
+
+    // Conditional exports, package spellings and both part directions can
+    // hide a dependency from a scan of literal import lines.
+    expect(forbidden(csv, {
+      csv: "import 'bridge.dart';",
+      'lib/data/bridge.dart': "export 'day_label.dart' "
+          "if (dart.library.html) 'package:openstrap_edge/ui2/activity/catalogue.dart';",
+    }), contains(_ui));
+    expect(forbidden(csv, {
+      csv: "part '../ui2/activity/wger_exercises.g.dart';",
+      'lib/ui2/activity/wger_exercises.g.dart': "part of '../activity/catalogue.dart';",
+    }), contains('lib/ui2/activity/wger_exercises.g.dart'));
+    expect(forbidden(csv, {
+      csv: "part of '../ui2/activity/catalogue.dart';",
+    }), contains(_ui));
+    expect(forbidden(_store, {
+      _store: "import 'hyrox_plan.dart' if (dart.library.io) "
+          "'../state/hyrox_reconciler.dart';",
+    }), contains(_reconciler));
+
+    for (final path in paths) {
+      expect(forbidden(path), isEmpty, reason: path);
+    }
+    expect(_visible(csv, {}, cache: cache), contains(exercises));
+    expect(_visible(_workout, {}, cache: cache), isNot(contains(_ui)));
+    expect(_visible(app, {}, cache: cache), isNot(contains(favorites)));
+  });
+
   test('load_and_hyrox_edges_are_gone', () {
     expect(_problems(), isEmpty);
     final load = File(_load).readAsStringSync();

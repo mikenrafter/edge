@@ -3,6 +3,17 @@ import 'package:openstrap_edge/days/core/exercises.dart' as core;
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 
 void main() {
+  test('UI and CSV can use the very same core exercise lookup', () {
+    expect(exerciseLibrary, same(core.exerciseLibrary));
+    expect(coreExerciseCount, core.coreExerciseCount);
+    expect(wgerExerciseCount, core.wgerExerciseCount);
+    expect(exerciseByKey, equals(core.exerciseByKey));
+    for (final row in exerciseLibrary) {
+      expect(core.exerciseByKey(row.key), same(row), reason: row.key);
+    }
+    expect(core.exerciseByKey('retired_lift'), isNull);
+  });
+
   test('exercise_values_are_pure_and_credits_survive', () {
     const keys = [
       'bench_press',

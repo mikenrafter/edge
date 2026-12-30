@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/update_wger_exercises.dart' show checkWgerRefresh;
+import '../tool/wger_weightlifting_selection.dart';
 
 const _a = 'a8a4ea81-9531-48e1-b6dc-f7621c7b9283';
 const _b = '1b020b3a-3732-4c7e-92fd-a0cec90ed69b';
@@ -36,6 +37,23 @@ void main() {
     ui.parent.createSync(recursive: true);
   });
   tearDown(() => root.deleteSync(recursive: true));
+
+  test('refresh_targets_only_the_core_snapshot', () {
+    // Exercise the writer's path resolution against the checked-in file.
+    // No fetch or write is needed to test the loss of either boundary key.
+    final root = Directory.current;
+    final actual = File('lib/days/core/wger_exercises.g.dart').readAsStringSync();
+    expect(actual, contains("part of 'exercises.dart';"));
+    expect(actual, contains('See NOTICE.md and docs/notice.html.'));
+    expect(File('lib/ui2/activity/wger_exercises.g.dart').existsSync(), isFalse);
+    final reviewed = wgerWeightliftingSelection.keys.toSet();
+    checkWgerRefresh(root, reviewed);
+    for (final missing in [_a, '9564ab2d-2534-4b47-bdf7-f2f653aae3de']) {
+      expect(reviewed, contains(missing));
+      expect(() => checkWgerRefresh(root, reviewed.difference({missing})),
+          _refusal(missing));
+    }
+  });
 
   test('refresh_cannot_orphan_a_moved_uuid', () {
     ui.writeAsStringSync(_snapshot([_b]));

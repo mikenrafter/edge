@@ -520,6 +520,56 @@ void main() {
       expect(File(a.paths.single).existsSync(), isTrue);
     });
 
+    test('csv_uses_base_labels_for_all_sources', () async {
+      final db = await LocalDb.instance;
+      const first = 'wger:a8a4ea81-9531-48e1-b6dc-f7621c7b9283';
+      const last = 'wger:9564ab2d-2534-4b47-bdf7-f2f653aae3de';
+      const unknown = 'retired,"Lève"';
+      const ids = ['lifts', 'hidden'];
+      addTearDown(() async {
+        for (final id in ids) {
+          await db.delete('strength_set', where: 'session_id = ?', whereArgs: [id]);
+          await db.delete('sessions', where: 'id = ?', whereArgs: [id]);
+        }
+      });
+      for (final id in ids) {
+        await db.insert('sessions', {
+          'id': id,
+          'start_ts': 100,
+          'type': 'weights',
+          'status': 'done',
+          'private': id == 'hidden' ? 1 : 0,
+          'created_at': 100,
+        });
+      }
+      const keys = ['bench_press', first, last, unknown, 'deadlift'];
+      for (final (i, key) in keys.indexed) {
+        await db.insert('strength_set', {
+          'session_id': key == 'deadlift' ? 'hidden' : 'lifts',
+          'seq': i,
+          'exercise_key': key,
+          'set_index': 0,
+          'reps': 8,
+          'load_kg': 14.0,
+          'at_ts': 100 + i,
+          'note': i == 0 ? 'bar, "A"\nnext' : '',
+        });
+      }
+      final strength = kCsvExportSets.singleWhere((s) => s.name == 'strength');
+      final add = strength.addColumns!;
+      expect(add({'exercise': unknown}), {'exercise_name': null});
+      final result = await exportCsvFiles([strength], now: DateTime(2026, 9, 2));
+      expect(result.failed, isEmpty);
+      final bytes = await File(result.paths.single).readAsBytes();
+      const expected = '\uFEFFat_ts,session_id,exercise,exercise_name,set_index,'
+          'reps,load_kg,rpe,hold_sec,rest_sec,note\n'
+          '100,lifts,bench_press,Bench press,0,8,14,,,,"bar, ""A""\nnext"\n'
+          '101,lifts,$first,1-Arm Half-Kneeling Lat Pulldown,0,8,14,,,,\n'
+          '102,lifts,$last,Zottman curl,0,8,14,,,,\n'
+          '103,lifts,"retired,""Lève""",,0,8,14,,,,\n';
+      expect(bytes, orderedEquals(utf8.encode(expected)));
+    });
+
     test('strength rows carry the exercise name, not just its key', () async {
       final db = await LocalDb.instance;
       for (final (seq, key) in [
