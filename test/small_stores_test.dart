@@ -195,20 +195,17 @@ void main() {
     final answers = <Future<String> Function()>[];
     var phone = 'Europe/Berlin', reads = 0, listens = 0, cancels = 0;
     MockStreamHandlerEventSink? sink;
-    messenger.setMockMethodCallHandler(plugin, (call) {
-      reads++;
-      return answers.isEmpty ? Future.value(phone) : answers.removeAt(0)();
-    });
-    messenger.setMockStreamHandler(changes, MockStreamHandler.inline(
-      onListen: (_, events) { listens++; sink = events; },
-      onCancel: (_) => cancels++,
-    ));
     addTearDown(() {
       messenger.setMockMethodCallHandler(plugin, null);
       messenger.setMockStreamHandler(changes, null);
     });
     Future<void> settle() async {
       for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+    Future<void> spansReach(int count) async {
+      for (var i = 0; i < 1000 && (await spans()).length < count; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
     }
@@ -219,14 +216,29 @@ void main() {
     }
 
     await tester.runAsync(() async {
+      // Set here, so that events arrive in real time and not in the test's.
+      messenger.setMockMethodCallHandler(plugin, (call) {
+        reads++;
+        return answers.isEmpty ? Future.value(phone) : answers.removeAt(0)();
+      });
+      messenger.setMockStreamHandler(changes, MockStreamHandler.inline(
+        onListen: (_, events) { listens++; sink = events; },
+        onCancel: (_) => cancels++,
+      ));
       final owners = buildOwners();
       await settle();
       expect((reads, listens), (0, 0), reason: 'construction starts no work');
 
       final before = DateTime.now().millisecondsSinceEpoch;
-      owners.startForeground();
-      owners.startForeground();
+      void start() => owners.startForeground(claims: claims, zones: zones);
+      now = 1790000000000;
+      await claims.take('journal', 'old', keep: const Duration(seconds: 1));
+      now += 1000;
+      start();
+      start();
+      await spansReach(1);
       await settle();
+      expect(await held(), isEmpty, reason: 'the start sweeps expired claims');
       final first = (await spans()).single;
       expect(first[1], 'Europe/Berlin');
       expect(first[0], inInclusiveRange(before, DateTime.now().millisecondsSinceEpoch));
@@ -234,29 +246,40 @@ void main() {
           .timeZoneOffset.inMinutes);
       expect(listens, 1);
 
-      // The phone's own event carries all three facts. The resume beside it
-      // sees the same zone, so together they add one row.
+      // The phone's own event carries all three facts. A resume that sees the
+      // same zone adds no second row.
       phone = 'Asia/Tokyo';
       final at = DateTime.now().millisecondsSinceEpoch + 1;
       final offset = DateTime.now().timeZoneOffset.inMinutes;
       sink!.success({'zone': phone, 'offsetMin': offset, 'atMs': at});
+      await spansReach(2);
       resume();
       await settle();
       expect((await spans()).skip(1), [[at, 'Asia/Tokyo', offset]]);
+      // Both at once, in either order.
+      phone = 'Australia/Perth';
+      sink!.success({'zone': phone, 'offsetMin': offset,
+          'atMs': DateTime.now().millisecondsSinceEpoch});
+      resume();
+      await spansReach(3);
+      await settle();
+      expect([for (final span in (await spans()).skip(2)) span[1]], [phone]);
 
       // The id changed between the two reads: which offset is it? Not known.
-      answers.addAll([() async => 'Asia/Tokyo', () async => 'Asia/Seoul']);
+      answers.addAll([
+        () async => 'Asia/Dubai', () async => 'Asia/Seoul',
+      ]);
       phone = 'Asia/Seoul';
       resume();
       await settle();
-      expect(await spans(), hasLength(2));
+      expect(await spans(), hasLength(3));
       sink!.success({'zone': 'Asia/Seoul'});
       answers.add(() async => throw PlatformException(code: 'zone'));
       resume();
       await settle();
-      expect(await spans(), hasLength(2));
+      expect(await spans(), hasLength(3));
       resume();
-      await settle();
+      await spansReach(4);
       expect((await spans()).last[1], 'Asia/Seoul');
 
       final late = Completer<String>();
@@ -270,8 +293,8 @@ void main() {
       await settle();
       expect((listens, cancels), (1, 1));
       expect(reads - readsAtClose, lessThanOrEqualTo(1));
-      expect(await spans(), hasLength(3));
-      expect(owners.startForeground, throwsStateError);
+      expect(await spans(), hasLength(4));
+      expect(start, throwsStateError);
     });
     // The suite's own hooks stay registered for the next test.
     expect(MainTransactionHooks.registered, isFalse);

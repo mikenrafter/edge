@@ -7,6 +7,7 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/manual_export.dart';
 import 'package:openstrap_edge/data/recent_slice.dart';
 import 'package:openstrap_edge/store/core/restore_copy.dart';
+import 'package:openstrap_edge/store/core/tables.dart' show featureClaimTable;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -30,6 +31,12 @@ const portable = ['bookmark', 'vo2max_pace_guard_v1', 'health_steps_prefix_purge
 
 Future<void> contaminate(Database db) async {
   for (final name in localTables) {
+    if (name == featureClaimTable.name) {
+      await db.execute(featureClaimTable.create); // An older file has none.
+      await db.insert(name, {'feature': 'private-feature_claim', 'key': 'a',
+          'at_ms': 1, 'forget_after_ms': 2});
+      continue;
+    }
     await db.execute('CREATE TABLE $name (value TEXT)');
     await db.insert(name, {'value': 'private-$name'});
   }

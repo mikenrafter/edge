@@ -20,3 +20,9 @@
 
 - Finalized day result means a stored day and algorithm version protected from ordinary replacement. The lock belongs to that pair. The writer checks the requested exception in the same transaction as the write.
 - Import snapshot means a vendor summary or a day derived from a raw export. A measured band day survives import. A later raw export can complete a prior raw snapshot when its data extends further.
+
+## Small stores
+
+- Step: what a small write did. Done, already done or failed. A failure is never reported as already done.
+- Claim: the right to do one thing once, held under a feature and a key until its own end time, at most 14 days. It never leaves the phone.
+- Zone span: the time from one recorded change of the phone's time zone or offset to the next. Its row holds the start.

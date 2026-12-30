@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart' show Database, Transaction;
 
 import 'files.dart';
 import 'settings.dart';
+import 'small_stores.dart' show longestClaim;
 export 'settings.dart' show StoredKind;
 
 sealed class Growth {
@@ -206,6 +207,29 @@ final class EraseMarker {
   }
 }
 
+const featureClaimTable = StoredTable(
+  'feature_claim', StoredKind.claim,
+  create: 'CREATE TABLE IF NOT EXISTS feature_claim ('
+      'feature TEXT NOT NULL, key TEXT NOT NULL, at_ms INTEGER NOT NULL, '
+      'forget_after_ms INTEGER NOT NULL, PRIMARY KEY (feature, key))',
+  mergeKey: ['feature', 'key'],
+  growth: KeptFor(longestClaim),
+  privateWords: true,
+);
+
+// No edit stamp: a restored row never replaces one recorded on this phone.
+const zoneSpanTable = StoredTable(
+  'zone_span', StoredKind.record,
+  create: 'CREATE TABLE IF NOT EXISTS zone_span ('
+      'start_ms INTEGER PRIMARY KEY, zone_id TEXT NOT NULL, '
+      'offset_min INTEGER NOT NULL)',
+  mergeKey: ['start_ms'],
+  // Up to a hundred changes a year, from clock changes and travel, at about
+  // 60 bytes each.
+  growth: KeptForever(bytesPerYear: 6000),
+  privateWords: true,
+);
+
 const devLogTable = StoredTable(
   'dev_log', StoredKind.running,
   create: 'CREATE TABLE IF NOT EXISTS dev_log ('
@@ -219,7 +243,9 @@ const devLogTable = StoredTable(
 );
 
 final kFeatureStores = List<FeatureStore>.unmodifiable([
-  const FeatureStore('store', tables: [buildLineTable, devLogTable, erasedTable], files: storedFolders),
+  const FeatureStore('store', tables: [
+    buildLineTable, devLogTable, erasedTable, featureClaimTable, zoneSpanTable,
+  ], files: storedFolders),
   for (final entry in settingsByFeature.entries)
     FeatureStore(entry.key, settings: entry.value),
 ]);

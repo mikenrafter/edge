@@ -45,6 +45,8 @@ enum SliceKeep {
 const Map<String, (SliceKeep, String?, String)> kSliceTables = {
   'erased': (SliceKeep.none, null, 'private deletion keys'),
   'dev_log': (SliceKeep.none, null, 'private diagnostics'),
+  'feature_claim': (SliceKeep.none, null, 'private once-only keys'),
+  'zone_span': (SliceKeep.none, null, 'where the phone was'),
   'build_line': (SliceKeep.all, null, 'schema and algorithm lineage'),
   // Raw and per-second series: the size of the file.
   'decoded_onehz': (SliceKeep.highRate, 'rec_ts', '1 Hz samples, the bulk of the database'),

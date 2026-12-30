@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 export 'copy_availability.dart';
 import '../data/db.dart';
 import '../data/transaction_hooks.dart';
+import 'core/small_stores.dart';
 import 'core/store_state.dart';
 import 'core/transaction_scope.dart';
 
@@ -66,6 +67,31 @@ final class StoreGate {
       return StoreWriteMissingHook(e.name);
     } catch (e, s) {
       return StoreWriteFailed(e, s);
+    }
+  }
+
+  /// One small write in its own transaction; [body] says if it changed
+  /// anything. [prepare] reads what the write needs from outside the store.
+  /// The generation is read before it, so a store replaced meanwhile refuses.
+  /// The open comes first because a cold open moves the generation too.
+  Future<Step> step(
+    Future<bool> Function(Transaction) body, {
+    Future<void> Function()? prepare,
+  }) async {
+    try {
+      await LocalDb.instance;
+      final generation = LocalDb.storeGeneration;
+      await prepare?.call();
+      return switch (await run(body, generation: generation)) {
+        StoreWriteDone(:final value) =>
+          value ? const Done() : const AlreadyDone(),
+        StoreWriteRefused(:final state) => StepFailed(StoreRefused(state)),
+        StoreWriteMissingHook(:final name) =>
+          StepFailed(MissingTransactionHook(name)),
+        StoreWriteFailed(:final error) => StepFailed(error),
+      };
+    } catch (error) {
+      return StepFailed(error);
     }
   }
 

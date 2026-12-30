@@ -604,6 +604,8 @@ class LocalDb {
     'triathlon_segment',
     // The only copy of what a paired sensor measured during a session.
     'external_hr',
+    // Where the phone's clock was set. Nothing can tell it afterwards.
+    'zone_span',
     'imported_measurement',
     // User-initiated ECG readings and the band's raw ECG records recovered
     // through history — the band trims its flash on ACK, so these too are

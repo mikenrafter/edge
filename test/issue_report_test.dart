@@ -492,6 +492,9 @@ void main() {
       expect(publicSchema.remove('table:dev_log'), isTrue);
       expect(publicSchema.remove('table:erased'), isTrue);
       expect(publicSchema.remove('index:sqlite_autoindex_erased_1'), isTrue);
+      expect(publicSchema.remove('table:feature_claim'), isTrue);
+      expect(publicSchema.remove('index:sqlite_autoindex_feature_claim_1'), isTrue);
+      expect(publicSchema.remove('table:zone_span'), isTrue);
       expect(await schema(copy), publicSchema);
       expect((await copy.rawQuery('PRAGMA user_version')).first.values.first,
           LocalDb.schemaVersion);

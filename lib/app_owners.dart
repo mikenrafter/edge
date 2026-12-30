@@ -1,8 +1,12 @@
-// The composition root owns lifetimes. It opens no storage and starts no work.
+// The composition root owns lifetimes. Building it opens no storage and starts
+// no work; only [AppOwners.startForeground] does, and only main calls that.
 import 'dart:async';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'band/core/band_board.dart';
 import 'data/transaction_hooks.dart';
 import 'days/core/transaction_hooks.dart' as core;
+import 'platform/zone_watch.dart';
+import 'store/core/small_stores.dart';
 
 final class AppOwners {
   AppOwners._();
@@ -10,6 +14,27 @@ final class AppOwners {
   bool _closed = false;
   int _startupBorrowers = 0;
   bool _temporaryStartup = false;
+  bool _foreground = false;
+
+  /// Watches the phone's zone and clears expired claims, now and at every
+  /// resume, until [close]. A repeated call does nothing. The stores come from
+  /// main: Bluetooth code reaches this file through its headless wakes, and it
+  /// may not reach a store owner (tool/check_borders.dart).
+  void startForeground({required Claims claims, required ZoneLog zones}) {
+    if (_closed) throw StateError('owners already closed');
+    if (_foreground) return;
+    _foreground = true;
+    final watch = ZoneWatch(zones);
+    onClose(watch.close);
+    void opened() {
+      unawaited(watch.capture());
+      unawaited(claims.sweep());
+    }
+    final lifecycle = AppLifecycleListener(onResume: opened);
+    onClose(lifecycle.dispose);
+    watch.start();
+    opened();
+  }
 
   /// Register cleanup at construction, so every later owner joins teardown.
   void onClose(FutureOr<void> Function() close) {

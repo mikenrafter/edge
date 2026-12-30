@@ -200,6 +200,7 @@ void main() {
     await db.insert('feature_claim', claim);
     for (final name in ['zone_span', 'feature_claim']) {
       final table = storedTables.singleWhere((t) => t.name == name);
+      expect(table.kind, name == 'zone_span' ? StoredKind.record : StoredKind.claim);
       expect(table.privateWords, isTrue, reason: name);
       expect(jsonDecode(await CoachDb.runCoachSql('SELECT * FROM $name'))['error'],
           isNotNull, reason: name);

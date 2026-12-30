@@ -14,8 +14,8 @@ void main() {
   test('D8 main starts the foreground owners once, after runApp', () {
     String code(String path) => File(path).readAsStringSync();
     final main = code('lib/main.dart');
-    expect('.startForeground()'.allMatches(main), hasLength(1));
-    expect(main.indexOf('.startForeground()'), greaterThan(main.indexOf('runApp(')));
+    expect('.startForeground('.allMatches(main), hasLength(1));
+    expect(main.indexOf('.startForeground('), greaterThan(main.indexOf('runApp(')));
     expect(code('lib/sync/background_sync.dart'), isNot(contains('startForeground')));
   });
   test('R9 repeated skipped wakes retain the app startup lifetime', () async {

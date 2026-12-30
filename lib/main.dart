@@ -14,6 +14,7 @@ import 'platform/prefs.dart';
 import 'l10n/clock_format.dart';
 import 'l10n/locale_controller.dart';
 import 'state/units_controller.dart';
+import 'store/store.dart' show buildSmallStores;
 import 'sync/headless_boot.dart';
 import 'sync/ios_bg_task.dart';
 import 'sync/ios_shortcut_sync.dart';
@@ -35,7 +36,7 @@ const _kStartupInitTimeout = Duration(seconds: 6);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  buildOwners();
+  final owners = buildOwners();
 
   // Initialize Firebase (overridden by dummy values until flutterfire configure).
   // OPTIONAL: a build with no real google-services.json / GoogleService-Info.plist
@@ -221,6 +222,8 @@ Future<void> main() async {
       child: const OpenStrapApp(),
     ),
   );
+  final (:claims, :zones) = buildSmallStores();
+  owners.startForeground(claims: claims, zones: zones);
 }
 
 /// Run an optional startup init, swallowing (but logging) any failure so it can
