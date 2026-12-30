@@ -221,13 +221,13 @@ class GestureRig {
   /// Hand the engine one band event, exactly as the radio does. Every call is
   /// a distinct event (its own strap sub-second). [atSec] is the strap's own
   /// timestamp (default: the rig clock's now).
-  void event(int id, {int? atSec}) {
+  void event(int id, {int? atSec, int sequence = 7}) {
     final sec = atSec ?? nowSec;
     _seq++;
     final inner = Uint8List(12);
     final v = ByteData.sublistView(inner);
     inner[0] = PacketType.event;
-    inner[1] = 0x07;
+    inner[1] = sequence;
     v.setUint16(2, id, Endian.little);
     v.setUint32(4, sec, Endian.little);
     v.setUint16(8, 100 + 37 * _seq, Endian.little);
@@ -235,12 +235,12 @@ class GestureRig {
     engine.debugProcessImmediateFrame(Frame(inner, true, true));
   }
 
-  /// One band double tap at the strap time [atSec] (default: the rig clock).
-  void repeatTap(int atSec) {
+  void repeatTap(int atSec, {int sequence = 7}) {
     _seq--;
-    doubleTap(atSec: atSec);
+    event(kDoubleTapEventId, atSec: atSec, sequence: sequence);
   }
 
+  /// One band double tap at the strap time [atSec] (default: the rig clock).
   void doubleTap({int? atSec}) => event(kDoubleTapEventId, atSec: atSec);
 
   /// A double tap whose strap timestamp is [age] behind the rig clock.

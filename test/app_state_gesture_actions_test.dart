@@ -174,7 +174,7 @@ void main() {
       expect(repo.calls, isEmpty);
       expect(await db.query('journal'), isEmpty);
       final row = (await db.query('moment')).single;
-      expect(row['at_ms'], rig.nowSec * 1000);
+      expect(row['at_ms'], rig.nowSec * 1000 + 137 * 1000 ~/ 32768);
       expect(row['day_id'], dayLabelOf(rig.now));
       expect(row['offset_min'], rig.now.timeZoneOffset.inMinutes);
       expect(row['source'], 'tap');
@@ -196,7 +196,7 @@ void main() {
       final written = await db.query('moment', orderBy: 'at_ms');
       expect(written.map((r) => r['at_ms']), [first * 1000, (first + 2) * 1000]);
       rig.advance(const Duration(seconds: 2));
-      rig.repeatTap(first + 2);
+      rig.repeatTap(first + 2, sequence: 8);
       await latchSettles();
       expect(await db.query('moment', orderBy: 'at_ms'), written);
       expect(await db.query('journal'), before);
