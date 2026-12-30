@@ -66,8 +66,10 @@ library;
 import 'dart:convert';
 import 'dart:io';
 import 'borders/check.dart';
+import 'borders/progress.dart';
 
 Future<void> main(List<String> args) async {
+  final progress = BorderProgress();
   try {
     final options = <String, String>{};
     var json = false;
@@ -97,6 +99,7 @@ Future<void> main(List<String> args) async {
       options['--lib']!,
       options['--baseline']!,
       pinnedFile: options['--pinned'],
+      progress: progress,
     );
     stdout.writeln(jsonEncode(report.toJson()));
     exitCode = report.violations.isEmpty ? 0 : 1;
@@ -104,5 +107,7 @@ Future<void> main(List<String> args) async {
     stderr.writeln(error);
     stdout.writeln('{"violations":[]}');
     exitCode = 2;
+  } finally {
+    progress.finish();
   }
 }

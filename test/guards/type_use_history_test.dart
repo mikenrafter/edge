@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../tool/borders/check.dart';
 
 void main() {
-  for (final variant in ['normal', 'reverse', 'clean']) {
+  for (final variant in ['normal', 'reverse', 'clean', 'sibling']) {
     test('type credit retirement through real history $variant', () async {
       final root = Directory.systemTemp.createTempSync('type-history-');
       try {
@@ -63,7 +63,9 @@ void main() {
           variant == 'clean'
               ? full
               : {'base': importAnchor, 'edges': <String, List<String>>{}},
-          [intro],
+          // An independent untyped branch never saw the credit, so its
+          // absence on that side of a merge cannot be a retirement.
+          [variant == 'sibling' ? importAnchor : intro],
         );
         final other = commit(full, [intro]);
         final merged = commit(
@@ -82,7 +84,7 @@ void main() {
           ),
           history: historicalInventories(cwd: root.path),
         );
-        if (variant == 'clean') {
+        if (variant == 'clean' || variant == 'sibling') {
           expect(errors, isEmpty);
         } else {
           expect(

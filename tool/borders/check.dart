@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'engine.dart';
+import 'progress.dart';
 import 'resolved.dart';
 
 const importAnchor = 'a685276fab4f76264a7cd9ba5d6c4f646525baf3';
@@ -101,19 +102,73 @@ String gitText(
   return result.stdout as String;
 }
 
+typedef _Blob = ({String id, int size});
+
+Map<String, _Blob> _tree(String revision, String path, String? cwd) {
+  final listing = gitText([
+    'ls-tree',
+    '-lz',
+    if (path == 'lib') '-r',
+    revision,
+    '--',
+    path,
+  ], cwd: cwd);
+  final blobs = <String, _Blob>{};
+  for (final entry in listing.split('\x00')) {
+    if (entry.isEmpty) continue;
+    final tab = entry.indexOf('\t');
+    final fields = entry.substring(0, tab).split(RegExp(r' +'));
+    if (fields[1] != 'blob') {
+      if (path == 'lib') continue;
+      throw FileSystemException('Invalid inventory at $revision', path);
+    }
+    blobs[entry.substring(tab + 1)] = (
+      id: fields[2],
+      size: int.parse(fields[3]),
+    );
+  }
+  return blobs;
+}
+
+/// Git shows raw blobs consecutively. Split bytes by ls-tree sizes before
+/// decoding UTF-8. Use only object IDs and keep each argument list bounded.
+Map<String, String> _contents(Iterable<_Blob> blobs, String? cwd) {
+  final unique = blobs.toSet().toList();
+  final contents = <String, String>{};
+  for (var i = 0; i < unique.length; i += 256) {
+    final batch = unique.skip(i).take(256);
+    final result = Process.runSync(
+      'git',
+      ['show', '--no-textconv', for (final blob in batch) blob.id],
+      workingDirectory: cwd,
+      stdoutEncoding: null,
+    );
+    if (result.exitCode != 0) {
+      throw FileSystemException(
+        'Required Git history unavailable: ${result.stderr}',
+      );
+    }
+    final bytes = result.stdout as List<int>;
+    if (bytes.length != batch.fold<int>(0, (n, b) => n + b.size)) {
+      throw const FileSystemException('Unexpected Git blob length');
+    }
+    var offset = 0;
+    for (final blob in batch) {
+      contents[blob.id] = utf8.decode(
+        bytes.sublist(offset, offset + blob.size),
+      );
+      offset += blob.size;
+    }
+  }
+  return contents;
+}
+
 Map<String, String> pinnedSources({String? cwd}) {
   gitText(['rev-parse', '--verify', '$importAnchor^{commit}'], cwd: cwd);
-  final paths = gitText([
-    'ls-tree',
-    '-r',
-    '--name-only',
-    importAnchor,
-    'lib',
-  ], cwd: cwd).split('\n').where((s) => s.endsWith('.dart'));
-  return {
-    for (final path in paths)
-      path: gitText(['show', '$importAnchor:$path'], cwd: cwd),
-  };
+  final sources = _tree(importAnchor, 'lib', cwd)
+    ..removeWhere((path, _) => !path.endsWith('.dart'));
+  final contents = _contents(sources.values, cwd);
+  return sources.map((path, blob) => MapEntry(path, contents[blob.id]!));
 }
 
 List<Inventory> historicalInventories({String? cwd}) {
@@ -123,9 +178,8 @@ List<Inventory> historicalInventories({String? cwd}) {
       'border credits require complete Git history; repository is shallow',
     );
   }
-  gitText(['rev-list', '--parents', 'HEAD'], cwd: cwd);
   // --full-history retains removals on both sides of a merge, even when the
-  // final tree happens to equal one parent. Verify BASE before testing its path.
+  // final tree happens to equal one parent. Preserve the original report order.
   final revisions = gitText([
     'rev-list',
     '--full-history',
@@ -135,55 +189,63 @@ List<Inventory> historicalInventories({String? cwd}) {
   ], cwd: cwd).split('\n').where((s) => s.isNotEmpty).toSet();
   final base =
       Platform.environment['BORDER_BASE'] ?? Platform.environment['BASE'];
+  String? baseId;
   if (base != null && base.isNotEmpty) {
-    gitText(['rev-parse', '--verify', '$base^{commit}'], cwd: cwd);
-    gitText(['rev-list', '--parents', 'HEAD', base], cwd: cwd);
+    baseId = gitText([
+      'rev-parse',
+      '--verify',
+      '$base^{commit}',
+    ], cwd: cwd).trim();
     revisions.add(base);
   }
-  final snapshots = <String, Inventory>{};
+  final graph = gitText([
+    'rev-list',
+    '--parents',
+    '--topo-order',
+    '--reverse',
+    'HEAD',
+    ?baseId,
+  ], cwd: cwd);
+  final snapshots = <String, _Blob>{};
   for (final revision in revisions) {
-    // The commit was verified above. A valid older commit may predate this file.
-    gitText(['rev-parse', '--verify', '$revision^{commit}'], cwd: cwd);
-    final present = gitText([
-      'ls-tree',
-      '-r',
-      '--name-only',
-      revision,
-      '--',
-      importInventoryPath,
-    ], cwd: cwd);
-    if (present.trim().isNotEmpty) {
-      final content = gitText([
-        'show',
-        '$revision:$importInventoryPath',
-      ], cwd: cwd);
-      final inventory = Inventory.parse(jsonDecode(content));
-      snapshots[revision] = inventory;
-    }
+    final id = revision == base ? baseId! : revision;
+    final blob = _tree(id, importInventoryPath, cwd)[importInventoryPath];
+    // Older commits can predate the inventory.
+    if (blob != null) snapshots[id] = blob;
+  }
+  final contents = _contents(snapshots.values, cwd);
+  final inventories = contents.map(
+    (id, text) => MapEntry(id, Inventory.parse(jsonDecode(text))),
+  );
+
+  // Propagate all previously seen type credits parent-first, including
+  // through untyped snapshots and both parents of a merge. A sibling cannot
+  // retire a credit it has never inherited.
+  final seen = <String, Set<String>>{};
+  final history = <String, Inventory>{};
+  for (final line in const LineSplitter().convert(graph)) {
+    final parts = line.split(' ');
+    final id = parts.first;
+    final inherited = <String>{
+      for (final parent in parts.skip(1)) ...seen[parent]!,
+    };
+    seen[id] = inherited;
+    final blob = snapshots[id];
+    if (blob == null) continue;
+    final current = inventories[blob.id]!;
+    history[id] = Inventory(
+      current.pairs,
+      base: current.base,
+      typePairs: current.typePairs,
+      tracksTypes: current.tracksTypes,
+      directives: current.directives,
+      retired: {...current.retired, ...inherited.difference(current.typePairs)},
+    );
+    inherited.addAll(current.typePairs);
   }
   return [
-    for (final current in snapshots.entries)
-      Inventory(
-        current.value.pairs,
-        base: current.value.base,
-        typePairs: current.value.typePairs,
-        tracksTypes: current.value.tracksTypes,
-        directives: current.value.directives,
-        retired: {
-          ...current.value.retired,
-          for (final earlier in snapshots.entries)
-            if (earlier.key != current.key &&
-                earlier.value.typePairs.isNotEmpty &&
-                Process.runSync('git', [
-                      'merge-base',
-                      '--is-ancestor',
-                      earlier.key,
-                      current.key,
-                    ], workingDirectory: cwd).exitCode ==
-                    0)
-              ...earlier.value.typePairs.difference(current.value.typePairs),
-        },
-      ),
+    for (final revision in revisions)
+      ?history[revision == base ? baseId : revision],
   ];
 }
 
@@ -230,32 +292,63 @@ Future<CheckReport> checkDirectory(
   String baselineFile, {
   String? pinnedFile,
   String? gitRoot,
+  BorderProgress? progress,
 }) async {
   final directory = Directory(lib);
   if (!directory.existsSync()) {
     throw FileSystemException('lib directory does not exist', lib);
   }
-  final files = await resolveDirectory(lib);
+  progress?.start('live');
+  final cache = ResolutionCache();
+  final files = await resolveDirectory(
+    lib,
+    cache: cache,
+    progress: progress?.unit,
+  );
+  progress?.complete('files=${files.length}');
   final baseline = Inventory.parse(
     jsonDecode(File(baselineFile).readAsStringSync()),
   );
+  CheckReport evaluate(
+    Inventory pinned, {
+    Set<String>? directives,
+    Iterable<Inventory> history = const [],
+  }) {
+    progress?.start('engine');
+    final report = checkResolved(
+      files,
+      baseline,
+      pinned,
+      directives: directives,
+      history: history,
+    );
+    progress?.complete('violations=${report.violations.length}');
+    return report;
+  }
+
   if (pinnedFile != null) {
     final pinned = Inventory.parse(
       jsonDecode(File(pinnedFile).readAsStringSync()),
     );
-    return checkResolved(files, baseline, pinned);
+    return evaluate(pinned);
   }
   // An empty fixture has no legacy credits to verify. Non-empty inventories
   // always require the immutable Git tree and merge-aware history.
   if (baseline.pairs.isEmpty && baseline.base == null) {
-    return checkResolved(files, baseline, Inventory({}));
+    return evaluate(Inventory({}));
   }
+  progress?.start('history');
   final history = historicalInventories(cwd: gitRoot);
+  progress?.complete('inventories=${history.length}');
+  progress?.start('pin');
   final original = await resolvedPin(
     gitRoot: gitRoot,
     requiredPairs: baseline.pairs,
     resolveTypes: baseline.typePairs.isNotEmpty,
+    cache: cache,
+    progress: progress,
   );
+  progress?.complete('pairs=${original.pairs.length}');
   final pinned = Inventory(
     original.pairs,
     base: importAnchor,
@@ -264,13 +357,7 @@ Future<CheckReport> checkDirectory(
         .map((d) => d.substring(4))
         .toSet(),
   );
-  return checkResolved(
-    files,
-    baseline,
-    pinned,
-    directives: original.directives,
-    history: history,
-  );
+  return evaluate(pinned, directives: original.directives, history: history);
 }
 
 CheckReport checkResolved(
@@ -317,11 +404,14 @@ Future<BorderPin> resolvedPin({
   String? gitRoot,
   Set<String>? requiredPairs,
   bool? resolveTypes,
+  ResolutionCache? cache,
+  BorderProgress? progress,
 }) async {
   final tree = Directory.systemTemp.createTempSync('border-pinned-');
   Directory('${tree.path}/lib').createSync();
   try {
     final sources = pinnedSources(cwd: gitRoot);
+    progress?.report('sources=${sources.length}');
     final types = resolveTypes ?? requiredPairs == null;
     final froms = types
         ? null
@@ -336,6 +426,8 @@ Future<BorderPin> resolvedPin({
     final files = await resolveDirectory(
       '${tree.path}/lib',
       resolveReferences: types,
+      cache: cache,
+      progress: progress?.unit,
     );
     final edges = [
       for (final file in files.values)

@@ -2,7 +2,10 @@
 // Policy consumes this graph; it never infers a constructor from written names.
 import 'dart:convert';
 import 'dart:io';
-import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
+import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart'
+    show AnalysisContextCollectionImpl;
+import 'package:analyzer/src/dart/analysis/byte_store.dart'
+    show MemoryByteStore;
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
@@ -118,7 +121,20 @@ OverlayResourceProvider _resources(String lib) {
   return resources;
 }
 
+typedef _ReadSlot = Object? Function(dynamic node);
+
 class _References extends GeneralizingAstVisitor<void> {
+  // Analyzer exposes different reference slots on each concrete node class.
+  // Learn that shape once, even when the first value is null. Never cache an
+  // element or type across nodes, libraries or analysis sessions.
+  static final _slots = <Type, List<_ReadSlot>>{};
+  static final _candidates = <_ReadSlot>[
+    (node) => node.element,
+    (node) => node.readElement,
+    (node) => node.writeElement,
+    (node) => node.constructorElement,
+  ];
+
   final elements = <Element>{};
   final types = Set<DartType>.identity();
   final activeAliases = <TypeAliasElement>{};
@@ -238,20 +254,18 @@ class _References extends GeneralizingAstVisitor<void> {
     }
     if (node is Expression) type(node.staticType);
     if (node is NamedType) type(node.type);
-    final dynamic resolved = node;
-    for (final read in <Object? Function()>[
-      () => resolved.element,
-      () => resolved.readElement,
-      () => resolved.writeElement,
-      () => resolved.constructorElement,
-    ]) {
+    final slots = _slots[node.runtimeType];
+    final found = slots ?? <_ReadSlot>[];
+    for (final read in slots ?? _candidates) {
       try {
-        final value = read();
+        final value = read(node);
+        if (slots == null) found.add(read);
         if (value is Element) add(value);
       } on NoSuchMethodError {
-        /* No reference slot on this node kind. */
+        // No reference slot on this node kind.
       }
     }
+    _slots[node.runtimeType] ??= found;
     super.visitNode(node);
   }
 
@@ -278,14 +292,22 @@ class _References extends GeneralizingAstVisitor<void> {
   }
 }
 
+/// One check can reuse analyzer-keyed summaries of the SDK, dependencies and
+/// unchanged inputs. Each root still gets a separate session and elements.
+class ResolutionCache {
+  final _bytes = MemoryByteStore();
+}
+
 Future<Map<String, SourceFile>> resolveDirectory(
   String lib, {
   bool resolveReferences = true,
+  ResolutionCache? cache,
   void Function(String)? progress,
 }) async {
   lib = p.normalize(p.absolute(lib));
   final resources = _resources(lib);
-  final collection = AnalysisContextCollection(
+  final collection = AnalysisContextCollectionImpl(
+    byteStore: cache?._bytes,
     includedPaths: [lib],
     resourceProvider: resources,
     sdkPath: _sdk(),
@@ -321,8 +343,10 @@ Future<Map<String, SourceFile>> resolveDirectory(
   }
 
   discover(Directory(lib));
-  String local(String path) =>
-      normalizeSource('lib/${p.relative(path, from: lib)}');
+  final localPaths = <String, String>{};
+  String local(String path) => localPaths[path] ??= normalizeSource(
+    'lib/${p.relative(path, from: lib)}',
+  );
   String elementPath(Element element) => local(
     (element is LibraryElement ? element : element.library!)
         .firstFragment

@@ -180,7 +180,12 @@ void main() {
     repo.merge(reverse: false, retire: false);
     final result = check(repo.root);
     expect(result.exitCode, 0, reason: '${result.stderr} ${result.stdout}');
-    expect(jsonDecode(result.stdout as String), {'violations': []});
+    expect(result.stdout, '{"violations":[]}\n');
+    final progress = result.stderr as String;
+    for (final phase in ['live', 'history', 'pin', 'engine']) {
+      expect(progress, contains('[borders] $phase complete'));
+    }
+    expect(progress, contains('[borders] total='));
   });
   test(
     'R10 a depth-one checkout fails as IO rather than silently trusting credits',
