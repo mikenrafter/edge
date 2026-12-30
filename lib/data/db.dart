@@ -2020,6 +2020,12 @@ class LocalDb {
   /// A discarded draft may never await its check. Keep a failed read as a
   /// refusal for the eventual caller instead of leaking an unhandled error.
   static Future<void> Function([DatabaseExecutor?]) captureStoreCheck() {
+    // A reset can end before this reservation runs. Remember both a reset
+    // already in flight and one that starts while the capture is queued.
+    if (ResetGate.active) {
+      return ([executor]) async => throw StateError('reset in progress');
+    }
+    final generation = ResetGate.generation;
     final snapshot = _withCommitGate<({String? id, Object? error})>(() async {
       try {
         // A background teardown can close the handle during this read.
@@ -2033,7 +2039,8 @@ class LocalDb {
     return ([executor]) async {
       final saved = await snapshot;
       if (saved.error case final error?) throw error;
-      if (saved.id != await storeIdentity(executor: executor)) {
+      if (saved.id != await storeIdentity(executor: executor) ||
+          ResetGate.changedSince(generation)) {
         throw StateError('data was replaced since read');
       }
     };

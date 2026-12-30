@@ -105,12 +105,11 @@ void main() {
       expect(await days.edit(_date, change), isA<StepFailed>());
       expect(await row(), damaged);
     }
-    final stale = days.capture();
+    final stale = await days.openEditor();
     final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
-    final save = repo.captureJournalSave();
     await LocalDb.wipeAll();
-    await expectLater(save(() async { calls++; }), throwsStateError);
-    expect(await stale(_date, change), isA<StepFailed>());
+    await expectLater(repo.saveJournal(stale, () async { calls++; }), throwsStateError);
+    expect(await stale.edit(_date, change), isA<StepFailed>());
     expect(calls, 0);
     expect(await LocalDb.journalRows(), isEmpty);
     expect(await days.edit(_date, change), isA<Done>());
@@ -164,35 +163,32 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       // Open while the earlier writer still holds the gate, as when returning
       // from Settings before Delete everything has finished.
-      final edit = repo.journalDays.capture();
+      var startedReads = false;
       final reading = (() async {
-        final save = repo.captureJournalSave();
+        final binding = await repo.journalDays.openEditor();
+        startedReads = true;
         await repo.getJournalFields();
         final metrics = await repo.getJournalMetrics(_date);
         final day = await repo.getJournalDay(_date);
-        return (save: save, metrics: metrics, day: day);
+        return (binding: binding, metrics: metrics, day: day);
       })();
       release.complete();
       if (resetting) {
         // If stale data was shown, try the same +250 ml edit as the form.
-        Object? error;
-        try {
+        await expectLater(() async {
           final loaded = await reading;
           await wipe;
-          await loaded.save(() async {
+          await repo.saveJournal(loaded.binding, () async {
             await repo.editJournalMetrics(_date, (values) {
               values['water_ml'] = JournalMetricValue(loaded.metrics['water_ml']!.value + 250);
             });
-            final result = await JournalDraft(loaded.day, loaded.day, edit).submit();
+            final result = await JournalDraft(loaded.day, loaded.day, loaded.binding.edit).submit();
             if (result is StepFailed) throw result.error;
           });
-        } catch (e) {
-          error = e;
-        }
+        }(), throwsStateError);
         await wipe;
+        expect(startedReads, isFalse);
         expect(await LocalDb.journalMetricsForDay(_date), isEmpty);
-        expect(error, isA<StateError>());
-        expect(await edit(_date, (d) => d), isA<StepFailed>());
       } else {
         final loaded = await reading;
         await wipe;
@@ -211,12 +207,12 @@ void main() {
     ResetGate.enter();
     try {
       final edit = days.capture();
-      final save = repo.captureJournalSave();
+      final opening = repo.journalDays.openEditor();
       ResetGate.leave();
+      await expectLater(opening, throwsStateError);
       var called = false;
       final result = await edit(_date, (d) { called = true; return d; });
       expect(result, isA<StepFailed>());
-      await expectLater(save(() async { called = true; }), throwsStateError);
       expect(called, isFalse);
     } finally {
       ResetGate.resetForTest();
@@ -225,15 +221,14 @@ void main() {
 
   test('a loaded journal capture survives reopening the same store', () async {
     final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
-    final edit = days.capture();
-    final save = repo.captureJournalSave();
+    final binding = await days.openEditor();
     final identity = await LocalDb.storeIdentity();
     await LocalDb.close();
     db = await LocalDb.instance;
     expect(await LocalDb.storeIdentity(), identity);
-    expect(await edit(_date, (_) => JournalDay(_date, [], 'reopened')), isA<Done>());
+    expect(await binding.edit(_date, (_) => JournalDay(_date, [], 'reopened')), isA<Done>());
     var called = false;
-    await save(() async { called = true; });
+    await repo.saveJournal(binding, () async { called = true; });
     expect(called, isTrue);
     expect((await row())['note'], 'reopened');
   });
@@ -269,14 +264,13 @@ void main() {
     final repo = createLocalRepository(getProfileMap: () => {}, journalDays: days);
     Future<void> check(Future<void> Function() replace) async {
       final before = await LocalDb.storeIdentity();
-      final edit = days.capture();
-      final save = repo.captureJournalSave();
+      final binding = await days.openEditor();
       var called = false;
       await replace();
       db = await LocalDb.instance;
       expect(await LocalDb.storeIdentity(), isNot(before));
-      expect(await edit(_date, (d) { called = true; return d; }), isA<StepFailed>());
-      await expectLater(save(() async { called = true; }), throwsStateError);
+      expect(await binding.edit(_date, (d) { called = true; return d; }), isA<StepFailed>());
+      await expectLater(repo.saveJournal(binding, () async { called = true; }), throwsStateError);
       expect(called, isFalse);
     }
     await check(() => LocalDb.restoreStoreCopy(copy, freeBytes: () async => 1 << 30));

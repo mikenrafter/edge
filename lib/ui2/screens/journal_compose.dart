@@ -59,8 +59,7 @@ class _JournalEditor extends StatefulWidget {
 
 typedef _Entry = ({
   LocalRepository repo,
-  JournalEdit edit,
-  Future<void> Function(Future<void> Function()) save,
+  JournalBinding binding,
   List<JournalFieldSpec> specs,
   Map<String, JournalMetricValue> values,
   List<String> tags,
@@ -124,8 +123,7 @@ class _JournalComposeState extends State<_JournalEditor> {
     // A draft can still use the coach without a store. A refused read,
     // however, must lead to retry before the user can edit the saved day.
     if (repo == null) return null;
-    final edit = repo.journalDays.capture();
-    final save = repo.captureJournalSave();
+    final binding = await repo.journalDays.openEditor();
     final specs = await repo.getJournalFields();
     var values = await repo.getJournalMetrics(_date);
     if (_intakeDay != _date) {
@@ -140,8 +138,7 @@ class _JournalComposeState extends State<_JournalEditor> {
     final today = await repo.getJournalDay(_date);
     return (
       repo: repo,
-      edit: edit,
-      save: save,
+      binding: binding,
       specs: specs,
       values: {...values},
       tags: today.tags,
@@ -286,9 +283,9 @@ class _JournalComposeState extends State<_JournalEditor> {
       final loaded = JournalDay(_date, entry.tags, entry.note);
       final prior = _submission;
       final save = _submission = prior != null && prior.draft.sameContent(draft)
-          ? prior : JournalDraft(loaded, draft, entry.edit);
+          ? prior : JournalDraft(loaded, draft, entry.binding.edit);
       final values = {..._values};
-      await entry.save(() async {
+      await entry.repo.saveJournal(entry.binding, () async {
         if (!mounted || app.repo != entry.repo) throw StateError('Editor closed');
         await _writeMetrics(entry, values);
         if (!mounted || app.repo != entry.repo) throw StateError('Editor closed');

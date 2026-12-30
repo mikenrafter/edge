@@ -11,6 +11,9 @@ final class TestDays implements JournalDays {
   int generation = 0;
 
   @override
+  Future<JournalBinding> openEditor() async => (edit: capture(), check: () async {});
+
+  @override
   JournalEdit capture() {
     final captured = generation;
     return (date, change, {bool replace = false}) async {

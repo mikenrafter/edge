@@ -3575,13 +3575,9 @@ class LocalRepositoryImpl extends LocalRepository {
   }
 
   @override
-  Future<void> Function(Future<void> Function()) captureJournalSave() {
-    final checkStore = LocalDb.captureStoreCheck();
+  Future<void> saveJournal(JournalBinding binding, Future<void> Function() save) {
     // Keep reset and import out between the separate metric and text commits.
-    return (save) => withStorageOperation(() async {
-      await checkStore();
-      await save();
-    });
+    return withStorageOperation(() => super.saveJournal(binding, save));
   }
 
   @override

@@ -339,9 +339,11 @@ abstract class LocalRepository {
     return JournalDay(date, [], '');
   }
 
-  /// Bind numeric writes when opening the form, before loading the fields.
-  Future<void> Function(Future<void> Function()) captureJournalSave() =>
-      (save) => save();
+  /// Check the editor's original store before committing any numeric fields.
+  Future<void> saveJournal(JournalBinding binding, Future<void> Function() save) async {
+    await binding.check();
+    await save();
+  }
 
   JournalDays get journalDays => const UnavailableJournalDays();
 

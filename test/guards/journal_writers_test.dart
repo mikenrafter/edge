@@ -64,7 +64,7 @@ List<String> _violations(String path, String source) {
   }
   if (path != _core && path != _store && path != _csv &&
       !const {_app, _api, _repo, _editor, _rough, _coach, _welcome, 'lib/main.dart'}.contains(path) &&
-      words.any(const {'JournalDays', 'JournalEdit', 'JournalDraft'}.contains)) {
+      words.any(const {'JournalDays', 'JournalEdit', 'JournalDraft', 'JournalBinding'}.contains)) {
     errors.add('unregistered caller');
   }
   return errors;
@@ -92,7 +92,15 @@ void main() {
           contains('whole-day replacement'));
     }
     String source(String path) => parseString(content: File(path).readAsStringSync()).unit.toSource();
-    for (final path in [_editor, _coach, _rough, _welcome]) {
+    final editor = source(_editor);
+    const open = 'await repo.journalDays.openEditor()';
+    expect(editor, contains(open));
+    for (final read in ['repo.getJournalFields(', 'repo.getJournalMetrics(', 'repo.getJournalDay(']) {
+      expect(editor.indexOf(read), greaterThan(editor.indexOf(open)), reason: read);
+    }
+    expect(editor, contains('entry.repo.saveJournal(entry.binding,'));
+    expect(editor, contains('JournalDraft(loaded, draft, entry.binding.edit)'));
+    for (final path in [_coach, _rough, _welcome]) {
       expect(source(path), contains('journalDays.capture()'), reason: path);
     }
     expect(source(_csv), contains('JournalDay(row.date, row.tags, row.note)'));

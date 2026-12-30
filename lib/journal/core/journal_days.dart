@@ -131,7 +131,13 @@ final class JournalDraft {
   }
 }
 
+/// The numeric save and the text transform must name the same store.
+typedef JournalBinding = ({JournalEdit edit, Future<void> Function() check});
+
 abstract interface class JournalDays {
+  /// Finish acquiring the store identity before the first form field is read.
+  Future<JournalBinding> openEditor();
+
   /// Read the current day, transform once synchronously and commit atomically.
   Future<Step> edit(String dayId, JournalChange change);
 
@@ -143,6 +149,9 @@ abstract interface class JournalDays {
 /// Read-only repositories and fixtures must fail visibly on a write.
 final class UnavailableJournalDays implements JournalDays {
   const UnavailableJournalDays();
+
+  @override
+  Future<JournalBinding> openEditor() async => (edit: capture(), check: () async {});
 
   @override
   JournalEdit capture() =>

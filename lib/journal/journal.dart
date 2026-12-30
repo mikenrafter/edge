@@ -15,9 +15,20 @@ final class JournalDayStore implements JournalDays {
       capture()(dayId, change);
 
   @override
-  JournalEdit capture() {
+  JournalEdit capture() => _bind().edit;
+
+  @override
+  Future<JournalBinding> openEditor() async {
+    final binding = _bind();
+    // An earlier wipe may be queued behind a writer. Loading even the first
+    // field before our reservation runs could attach old intake to new data.
+    await binding.check();
+    return binding;
+  }
+
+  JournalBinding _bind() {
     final checkStore = LocalDb.captureStoreCheck();
-    return (dayId, change, {bool replace = false}) {
+    Future<Step> edit(String dayId, JournalChange change, {bool replace = false}) {
       if (!isJournalDayId(dayId)) {
         return Future.value(StepFailed(ArgumentError('Invalid journal day')));
       }
@@ -32,7 +43,8 @@ final class JournalDayStore implements JournalDays {
         }
         return LocalDb.editJournalIn(tx, dayId, (replace: replace, apply: apply));
       }, generation: LocalDb.generationForWrite);
-    };
+    }
+    return (edit: edit, check: checkStore);
   }
 }
 
