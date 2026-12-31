@@ -229,6 +229,10 @@ class ActivityHost {
   /// their figures ready by the time they are done.
   final void Function(List<String> keys)? onPlan;
 
+  /// The body weight in the stored profile, or null when it holds none. Read
+  /// again after the picker sent the user to set one.
+  final Future<double?> Function()? readWeightKg;
+
   /// Previous and best set per exercise key, from the user's own log.
   final Map<String, SetHistory> history;
 
@@ -275,6 +279,7 @@ class ActivityHost {
     this.onFinish,
     this.onSets,
     this.onPlan,
+    this.readWeightKg,
     this.history = const {},
     this.countReps,
     this.bandConnected = false,

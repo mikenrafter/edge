@@ -1903,6 +1903,8 @@ ActivityHost activityHost(AppState app,
           ? _feedOf(app, opened, ownRoute: false)
           : _feedOf(app, running ?? opened);
     },
+    readWeightKg: () async =>
+        ((await app.repo?.getProfile())?['weight_kg'] as num?)?.toDouble(),
     onStart: (a) async {
       final ok = await _startSession(app, a);
       if (ok) {

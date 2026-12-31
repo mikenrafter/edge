@@ -567,8 +567,10 @@ class _LogFoodSheetState extends State<LogFoodSheet> {
         if (didPop) return;
         if (_writing ||
             !_dirty ||
-            await confirmDiscard(
-                c, l?.journalComposeDiscardTitle ?? 'Discard this entry?')) {
+            await confirmDiscard(c,
+                title: l?.journalComposeDiscardTitle ?? 'Discard this entry?',
+                cancel: l?.actionCancel ?? 'Cancel',
+                discard: l?.activityDiscard ?? 'Discard')) {
           if (c.mounted) Navigator.of(c).pop();
         }
       },

@@ -309,7 +309,11 @@ class _ReportIssueScreenState extends State<ReportIssueScreen> {
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        if (await confirmDiscard(c, l.reportDiscardTitle) && c.mounted) {
+        if (await confirmDiscard(c,
+                title: l.reportDiscardTitle,
+                cancel: l.actionCancel,
+                discard: l.activityDiscard) &&
+            c.mounted) {
           Navigator.of(c).pop();
         }
       },

@@ -8,10 +8,8 @@ import '../../l10n/display_text.dart';
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../state/app_state.dart' show AppState;
 import '../grammar.dart';
 import '../guides/guide_accordion.dart';
 import '../profile/profile.dart' show openProfile;
@@ -78,10 +76,10 @@ class _ActivityPickerState extends State<ActivityPicker>
 
   /// The weight was read when this route opened; the profile can set one since.
   Future<void> _addWeight(BuildContext c) async {
-    final repo = c.read<AppState>().repo;
+    final read = widget.host.readWeightKg;
     await openProfile(c);
     try {
-      final kg = ((await repo?.getProfile())?['weight_kg'] as num?)?.toDouble();
+      final kg = await read?.call();
       if (mounted && kg != null) setState(() => _weightKg = kg);
     } catch (_) {/* the card stays */}
   }

@@ -2518,8 +2518,10 @@ class _EditProfileViewState extends State<EditProfileView> {
         // A save pops while the form still reads as edited.
         if (_saving ||
             !_dirty ||
-            await confirmDiscard(
-                c, l?.discardChangesTitle ?? 'Discard changes?')) {
+            await confirmDiscard(c,
+                title: l?.discardChangesTitle ?? 'Discard changes?',
+                cancel: l?.actionCancel ?? 'Cancel',
+                discard: l?.activityDiscard ?? 'Discard')) {
           if (c.mounted) Navigator.of(c).pop();
         }
       },

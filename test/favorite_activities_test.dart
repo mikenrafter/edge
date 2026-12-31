@@ -430,11 +430,20 @@ void main() {
     t.view.physicalSize = const Size(390 * 3, 3000 * 3);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
+    final app = AppState.forTesting();
+    addTearDown(app.dispose);
     double? stored;
-    await t.pumpWidget(_frame(ActivityPicker(
-        favorites: null,
-        host: ActivityHost(
-            onStart: (_) async => true, readWeightKg: () async => stored))));
+    await t.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider<LocaleController>.value(
+            value: LocaleController.seed(null)),
+      ],
+      child: _frame(ActivityPicker(
+          favorites: null,
+          host: ActivityHost(
+              onStart: (_) async => true, readWeightKg: () async => stored))),
+    ));
     await t.pumpAndSettle();
 
     Future<void> openAndLeaveProfile() async {
