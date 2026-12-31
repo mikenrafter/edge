@@ -58,6 +58,34 @@ const seedCommand = 'dart run tool/check_borders.dart --seed';
 const seedName = 'borders_timing_seed.json';
 const _coldNotice = '[borders] store was cold, not timed; run again to time it';
 
+const _busyPrefix = '[borders] busy machine';
+
+String? _systemLoad() {
+  if (Platform.isLinux) return File('/proc/loadavg').readAsStringSync();
+  if (Platform.isMacOS) {
+    final result = Process.runSync('sysctl', ['-n', 'vm.loadavg']);
+    if (result.exitCode == 0) return result.stdout as String;
+  }
+  return null;
+}
+
+String? _busyMachine(String? Function() readLoad, int cores) {
+  // Linux starts with the one-minute average. macOS encloses the
+  // three averages in braces. Missing load data keeps timing enabled.
+  try {
+    final text = readLoad();
+    if (text == null) return null;
+    final first = RegExp(r'^\s*\{?\s*([^\s}]+)').firstMatch(text);
+    final load = double.tryParse(first?[1] ?? '');
+    if (load == null || !load.isFinite || load <= cores) return null;
+    return '$_busyPrefix (load $load on $cores cores)';
+  } on IOException {
+    return null;
+  } on FormatException {
+    return null;
+  }
+}
+
 bool _isWarm(File marker, String? key) {
   try {
     return key != null && marker.readAsStringSync() == key;
@@ -121,8 +149,10 @@ typedef Measurement = ({Duration wall, int status, String output});
 // includes Dart startup and build hooks, which the local limit excludes.
 Future<Measurement> _sample(
   CheckerProcess launch,
-  void Function(String) log,
-) async {
+  void Function(String) log, {
+  required bool counted,
+}) async {
+  var busy = false;
   final totals = <Duration>[];
   final child = await launch(fullCheckArgs, (line) {
     final match = RegExp(r'^\[borders\] total=(\d+\.\d+)s ').firstMatch(line);
@@ -130,6 +160,7 @@ Future<Measurement> _sample(
       final seconds = double.parse(match[1]!);
       totals.add(Duration(microseconds: (seconds * 1e6).round()));
     }
+    if (line.startsWith(_busyPrefix)) busy = true;
     // An old or absent seed is expected during calibration.
     if (!line.endsWith('Run $seedCommand') && line != _coldNotice) log(line);
   });
@@ -143,6 +174,11 @@ Future<Measurement> _sample(
       totals.length != 1 ||
       totals.single <= Duration.zero) {
     throw const FormatException('missing or invalid border seed sample');
+  }
+  // A counted child can finish under load even if it started idle.
+  if (counted && busy) {
+    log('[borders] seed unchanged: a sample ran on a busy machine');
+    return (wall: Duration.zero, status: 3, output: output);
   }
   return (wall: totals.single, status: 0, output: output);
 }
@@ -159,6 +195,8 @@ Future<int> runTimedCheck({
   required Future<Measurement> Function() run,
   required void Function(String) write,
   CheckerProcess launch = launchChecker,
+  String? Function() readLoad = _systemLoad,
+  int? cores,
 }) async {
   final ci = isCI(environment);
   final calibrating = seed && !ci;
@@ -178,11 +216,7 @@ Future<int> runTimedCheck({
   final marker = cache == null || calibrating
       ? null
       : File(p.join(cache, '.full-check'));
-  final storeKey = cache == null
-      ? null
-      : environment.containsKey('BORDER_ANALYZER_CACHE')
-      ? analyzerStoreKey(root: root)
-      : p.basename(cache);
+  final storeKey = cache == null ? null : analyzerStoreKey(root: root);
   final cold = marker != null && !_isWarm(marker, storeKey);
   int success() {
     if (cache != null && !environment.containsKey('BORDER_ANALYZER_CACHE')) {
@@ -195,26 +229,40 @@ Future<int> runTimedCheck({
     return 0;
   }
 
+  String? busyMachine() =>
+      ci ? null : _busyMachine(readLoad, cores ?? Platform.numberOfProcessors);
+
   final count = calibrating ? 3 : 1;
   var total = 0;
   // Sample zero primes the persistent store. Its verdict still matters.
   for (var i = calibrating ? 0 : 1; i <= count; i++) {
+    final before = busyMachine();
     if (calibrating) {
+      if (before != null) {
+        log('$before, seed unchanged. Retry when the machine is idle.');
+        return 3;
+      }
       log(
         i == 0 ? '[borders] seed warm-up' : '[borders] seed sample $i/$count',
       );
     }
-    final result = calibrating ? await _sample(launch, log) : await run();
+    final result = calibrating
+        ? await _sample(launch, log, counted: i > 0)
+        : await run();
+    final busy = calibrating ? null : busyMachine() ?? before;
     if (result.status != 0 || i == count) write(result.output);
-    if (cold && (result.status == 0 || result.status == 1)) {
-      if (storeKey != null) {
-        try {
-          marker.writeAsStringSync(storeKey);
-        } on FileSystemException catch (error) {
-          log('[borders] could not write store marker: $error');
-        }
+    if (cold &&
+        storeKey != null &&
+        (result.status == 0 || result.status == 1)) {
+      try {
+        marker.writeAsStringSync(storeKey);
+        if (busy == null) log(_coldNotice);
+      } on FileSystemException catch (error) {
+        log('[borders] could not write store marker: $error');
       }
-      log(_coldNotice);
+    }
+    if (busy != null) log('$busy, not timed');
+    if (busy != null || cold) {
       return result.status == 0 ? success() : result.status;
     }
     if (ci || result.status != 0) return result.status;

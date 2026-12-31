@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 import '../../tool/borders/timing.dart';
 import '../../tool/borders/environment.dart';
 
+String _idle() => '0.00 0.00 0.00 1/100 123';
+
 void main() {
   late File file;
   late File marker;
@@ -43,6 +45,8 @@ void main() {
     int status = 0,
     void Function()? duringRun,
     void Function()? onReport,
+    String? Function() readLoad = _idle,
+    bool busyChild = false,
   }) {
     calls = 0;
     messages.clear();
@@ -53,6 +57,8 @@ void main() {
       root: root,
       environment: environment,
       machine: () => machineKey(host, cores),
+      readLoad: readLoad,
+      cores: cores,
       log: messages.add,
       write: (output) {
         onReport?.call();
@@ -60,6 +66,11 @@ void main() {
       },
       launch: (args, diagnostic) async {
         final micros = seconds[calls++] * unitMicros;
+        if (busyChild && calls == 4) {
+          diagnostic(
+            '[borders] busy machine (load 12.5 on 8 cores), not timed',
+          );
+        }
         diagnostic(
           '[borders] total=${(micros / 1e6).toStringAsFixed(6)}s live=1s',
         );
@@ -120,6 +131,98 @@ void main() {
   const cold = 'store was cold, not timed; run again to time it';
   const memory = {'BORDER_ANALYZER_MEMORY_ONLY': '1'};
 
+  for (final busyAtStart in [true, false]) {
+    test(
+      'busy at ${busyAtStart ? 'start' : 'end'} skips the wall limit',
+      () async {
+        expect(await check([1, 1, 1, 1], seed: true), 0);
+        var samples = 0;
+        String load() {
+          expect(calls, samples);
+          final start = samples++ == 0;
+          if (start != busyAtStart) return _idle();
+          return start ? '8.25 0.1 0.2 1/99 9' : '{ 8.25 0.1 0.2 }';
+        }
+
+        expect(
+          await check(
+            [100],
+            readLoad: load,
+            onReport: () => expect(messages, isEmpty),
+          ),
+          0,
+        );
+        expect(samples, 2);
+        expect(reports, [clean]);
+        expect(
+          messages.single,
+          '[borders] busy machine (load 8.25 on 8 cores), not timed',
+        );
+      },
+    );
+  }
+
+  test('at capacity and unreadable load still enforce the limit', () async {
+    expect(await check([1, 1, 1, 1], seed: true), 0);
+    for (final load in <String? Function()>[
+      () => '8.00 17.0 20.0 4/100 99',
+      () => '{ 7.99 9.35 12.00 }',
+      () => null,
+      () => 'invalid',
+      () => throw const FileSystemException('denied'),
+    ]) {
+      expect(await check([10], readLoad: load), 4);
+      expect(messages.single, contains('timing regression'));
+    }
+  });
+
+  test('busy checks need no seed and keep a failing verdict', () async {
+    for (final status in [0, 1, 2]) {
+      expect(await check([1], status: status, readLoad: () => '9'), status);
+      expect(reports, [clean]);
+      expect(messages.single, contains('busy machine'));
+    }
+  });
+
+  test('busy checks preserve verdicts and complete a cold store', () async {
+    for (final status in [0, 1, 2]) {
+      marker.deleteSync();
+      expect(
+        await check([100], status: status, readLoad: () => '10.1'),
+        status,
+      );
+      expect(reports, [clean]);
+      expect(messages.single, contains('busy machine'));
+      expect(marker.existsSync(), status != 2);
+    }
+  });
+
+  test('busy before any seed launch leaves the previous seed intact', () async {
+    expect(await check([1, 1, 1, 1], seed: true), 0);
+    final saved = file.readAsBytesSync();
+    for (var stop = 0; stop <= 3; stop++) {
+      expect(
+        await check(
+          [1, 2, 3, 4],
+          seed: true,
+          readLoad: () => calls == stop ? '8.01' : _idle(),
+        ),
+        3,
+      );
+      expect(calls, stop);
+      expect(messages.last, contains('busy machine'));
+      expect(file.readAsBytesSync(), saved);
+    }
+  });
+
+  test('a busy final child cannot inflate the seed', () async {
+    expect(await check([1, 1, 1, 1], seed: true), 0);
+    final saved = file.readAsBytesSync();
+    expect(await check([1, 1, 1, 100], seed: true, busyChild: true), 3);
+    expect(calls, 4);
+    expect(file.readAsBytesSync(), saved);
+  });
+
   test('a partial partition is cold until a full report is written', () async {
     expect(await check([10, 1, 1, 1], seed: true), 0);
     marker.deleteSync();
@@ -175,8 +278,12 @@ void main() {
     expect(await check([1]), 0);
     expect(reports, [clean]);
     expect(messages, contains(contains('could not write')));
+    expect(messages.join(), isNot(contains('run again')));
   });
 
+  final canBypassPermissions =
+      Platform.isWindows ||
+      Process.runSync('id', ['-u']).stdout.toString().trim() == '0';
   test('a read-only seed directory fails before warm-up', () async {
     final dir = Directory(p.join(root.path, 'readonly'))..createSync();
     file = File(p.join(dir.path, seedName));
@@ -188,7 +295,7 @@ void main() {
     } finally {
       Process.runSync('chmod', ['755', dir.path]);
     }
-  }, skip: Platform.isWindows);
+  }, skip: canBypassPermissions);
 
   test(
     'a cold partition skips the limit once, then times against the old seed',
@@ -300,6 +407,7 @@ void main() {
         file: file,
         root: root,
         machine: () => machineKey('host A', 8),
+        readLoad: _idle,
         log: messages.add,
         write: reports.add,
         run: () => fail('seeding reused the current Dart process'),
@@ -342,6 +450,7 @@ void main() {
         file: file,
         root: root,
         machine: () => machineKey('host A', 8),
+        readLoad: _idle,
         log: messages.add,
         write: reports.add,
         run: () => fail('expected an independent process'),
@@ -362,6 +471,7 @@ void main() {
             file: file,
             root: root,
             machine: () => fail('CI looked up the CPU'),
+            readLoad: () => fail('CI sampled load'),
             log: messages.add,
             write: reports.add,
             launch: (_, _) => fail('CI launched a seed process'),

@@ -79,7 +79,9 @@ $seedCommand
 Seed once per hostname and logical core count. After an uncounted warm-up,
 three fresh processes check lib with $importInventoryPath.
 Linked worktrees share the seed at \$(git rev-parse --git-common-dir)/$seedName.
-A warm local check fails above 1.5x its saved mean.
+A warm local check fails above 1.5x its saved mean. If the one-minute
+load exceeds the logical CPU count at the start or end, only the verdict
+counts. Wait for the machine to be idle before seeding.
 
 Each worktree reuses summaries in .dart_tool/border_analyzer_cache. Set
 BORDER_ANALYZER_CACHE to override the directory. To disable persistence, set
@@ -91,8 +93,8 @@ Run with CI=true on remote sandboxes. CI or GITHUB_ACTIONS
 skips timing enforcement and uses only an explicit cache. Custom fixtures
 also skip timing enforcement.
 
-Exit codes: 0 clean, 1 violations, 2 IO/usage, 3 missing or invalid timing
-seed, 4 timing regression.''';
+Exit codes: 0 clean, 1 violations, 2 IO/usage, 3 missing, invalid or
+refused timing seed, 4 timing regression.''';
 
 Future<void> main(List<String> args) async {
   exitCode = 2;
