@@ -11,7 +11,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/inputs/canonical.dart';
 import 'package:openstrap_edge/compute/inputs/garmin_inputs.dart';
 import 'package:openstrap_edge/compute/inputs/raw_inputs.dart';
-import 'package:openstrap_edge/store/core/sampling.dart' show kRawStagesMethod;
+import 'package:openstrap_edge/store/core/sampling.dart' show detailedRecordingCursor, kOwnBeatsReadinessMethod, kRawStagesMethod;
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/vendor_sleep.dart';
 import 'package:openstrap_edge/data/db.dart';
@@ -40,6 +40,14 @@ NeutralSample _s(int t,
         beatTsMs: rr.isEmpty ? null : [for (final _ in rr) t * 1000 + 500]);
 
 void main() {
+  test('the stored switch key and method tags keep their names', () {
+    // Written into stores and day results that already exist.
+    expect(detailedRecordingCursor(kPolarLoopFamily),
+        'detailed_recording:polar_loop');
+    expect(kRawStagesMethod, 'accel_hr_1hz');
+    expect(kOwnBeatsReadinessMethod, 'composite_rhr_own_beats');
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     sqfliteFfiInit();
