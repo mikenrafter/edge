@@ -2,6 +2,10 @@ import 'package:intl/intl.dart';
 
 import 'locale_controller.dart';
 
+// Air Nights still uses the old decimal API. Remove this compatibility export
+// when that screen switches to the locale controller.
+export 'locale_controller.dart' show displayFixed;
+
 final RegExp _commaDecimal = RegExp(r'^([+-]?)(\d+),(\d+)$');
 final RegExp _dotGroup = RegExp(r'^[+-]?[1-9]\d{0,2}\.\d{3}$');
 

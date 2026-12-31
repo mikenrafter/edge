@@ -15,7 +15,7 @@ import '../../data/day_label.dart';
 import '../../data/db.dart';
 import '../../integrations/weather.dart';
 import '../../l10n/app_localizations.dart';
-import '../../l10n/locale_controller.dart' show displayFixed;
+import '../../l10n/decimal_text.dart';
 import '../ui2.dart';
 import 'detail_load.dart';
 import 'metric_detail.dart' show detailScaffold;
