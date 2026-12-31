@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import '../../tool/borders/timing.dart';
 import '../../tool/borders/environment.dart';
 
 void main() {
   late File file;
+  late File marker;
   late Directory root;
   late List<String> messages;
   late int calls;
@@ -22,7 +24,10 @@ void main() {
     File('${dir.path}/.dart_tool/package_config.json')
       ..createSync(recursive: true)
       ..writeAsStringSync('{"flutterVersion":"3.41.6"}');
-    Directory(analyzerCachePath({}, root: root)!).createSync(recursive: true);
+    final cache = analyzerCachePath({}, root: root)!;
+    marker = File(p.join(cache, '.full-check'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(p.basename(cache));
     messages = [];
     reports = [];
     calls = 0;
@@ -37,6 +42,7 @@ void main() {
     Map<String, String> environment = const {},
     int status = 0,
     void Function()? duringRun,
+    void Function()? onReport,
   }) {
     calls = 0;
     messages.clear();
@@ -48,7 +54,10 @@ void main() {
       environment: environment,
       machine: () => machineKey(host, cores),
       log: messages.add,
-      write: reports.add,
+      write: (output) {
+        onReport?.call();
+        reports.add(output);
+      },
       launch: (args, diagnostic) async {
         final micros = seconds[calls++] * unitMicros;
         diagnostic(
@@ -111,6 +120,76 @@ void main() {
   const cold = 'store was cold, not timed; run again to time it';
   const memory = {'BORDER_ANALYZER_MEMORY_ONLY': '1'};
 
+  test('a partial partition is cold until a full report is written', () async {
+    expect(await check([10, 1, 1, 1], seed: true), 0);
+    marker.deleteSync();
+    expect(
+      await check([100], onReport: () => expect(marker.existsSync(), isFalse)),
+      0,
+    );
+    expect(reports, [clean]);
+    expect(messages.single, contains(cold));
+    expect(marker.readAsStringSync(), p.basename(marker.parent.path));
+    expect(await check([100]), 4);
+  });
+
+  test('a marker from a different key is cold', () async {
+    marker.writeAsStringSync('old key');
+    expect(await check([100]), 0);
+    expect(messages.single, contains(cold));
+    expect(marker.readAsStringSync(), p.basename(marker.parent.path));
+  });
+
+  test('an explicit cache becomes cold after a repin', () async {
+    final fixed = Directory(p.join(root.path, 'fixed'))..createSync();
+    final env = {'BORDER_ANALYZER_CACHE': fixed.path};
+    expect(await check([10, 1, 1, 1], seed: true, environment: env), 0);
+    expect(await check([100], environment: env), 0);
+    expect(messages.single, contains(cold));
+    expect(await check([100], environment: env), 4);
+    File(p.join(root.path, 'pubspec.lock')).writeAsStringSync('lock B');
+    expect(await check([100], environment: env), 0);
+    expect(messages.single, contains(cold));
+    expect(await check([100], environment: env), 4);
+  });
+
+  test(
+    'a violation completes the store, an error or interrupt does not',
+    () async {
+      marker.deleteSync();
+      await expectLater(
+        check([1], duringRun: () => throw StateError('interrupted')),
+        throwsStateError,
+      );
+      expect(marker.existsSync(), isFalse);
+      expect(await check([1], status: 2), 2);
+      expect(marker.existsSync(), isFalse);
+      expect(await check([1], status: 1), 1);
+      expect(marker.readAsStringSync(), p.basename(marker.parent.path));
+    },
+  );
+
+  test('failure to write the marker leaves the verdict intact', () async {
+    marker.deleteSync();
+    Directory(marker.path).createSync();
+    expect(await check([1]), 0);
+    expect(reports, [clean]);
+    expect(messages, contains(contains('could not write')));
+  });
+
+  test('a read-only seed directory fails before warm-up', () async {
+    final dir = Directory(p.join(root.path, 'readonly'))..createSync();
+    file = File(p.join(dir.path, seedName));
+    expect(Process.runSync('chmod', ['555', dir.path]).exitCode, 0);
+    try {
+      expect(await check([10, 1, 1, 1], seed: true), 3);
+      expect(calls, 0);
+      expect(messages.single, contains('not writable'));
+    } finally {
+      Process.runSync('chmod', ['755', dir.path]);
+    }
+  }, skip: Platform.isWindows);
+
   test(
     'a cold partition skips the limit once, then times against the old seed',
     () async {
@@ -133,7 +212,7 @@ void main() {
     'a new worktree without a seed reports cold before asking for a seed',
     () async {
       final current = Directory(analyzerCachePath({}, root: root)!);
-      current.deleteSync();
+      current.deleteSync(recursive: true);
       expect(await check([100], duringRun: () => current.createSync()), 0);
       expect(messages.single, contains(cold));
       expect(await check([1]), 3);
@@ -145,7 +224,10 @@ void main() {
     () async {
       expect(await check([10, 1, 1, 1], seed: true), 0);
       expect(await check([100], environment: memory), 0);
-      expect(messages.single, contains(cold));
+      expect(
+        messages.single,
+        '[borders] memory-only run, not timed against a store-backed seed',
+      );
       expect(reports, [clean]);
     },
   );
@@ -224,6 +306,7 @@ void main() {
         launch: (args, diagnostic) async {
           launches.add(args);
           final i = launches.length - 1;
+          if (i == 0) diagnostic('[borders] $cold');
           diagnostic('[borders] total=${[900, 2, 4, 12][i]}.000000s live=1s');
           return (
             status: [3, 3, 4, 0][i],
@@ -233,6 +316,7 @@ void main() {
       );
       expect(result, 0);
       expect(launches, hasLength(4));
+      expect(messages, isNot(contains(contains('run again'))));
       for (final args in launches) {
         expect(args, [
           '--lib',

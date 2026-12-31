@@ -83,7 +83,8 @@ A warm local check fails above 1.5x its saved mean.
 
 Each worktree reuses summaries in .dart_tool/border_analyzer_cache. Set
 BORDER_ANALYZER_CACHE to override the directory. To disable persistence, set
-BORDER_ANALYZER_MEMORY_ONLY=1. A new partition skips timing on its first check.
+BORDER_ANALYZER_MEMORY_ONLY=1. Timing starts after a full check finishes
+with the current Flutter and Dart versions and pubspec.lock.
 Seed with the settings used for normal checks.
 
 Run with CI=true on remote sandboxes. CI or GITHUB_ACTIONS

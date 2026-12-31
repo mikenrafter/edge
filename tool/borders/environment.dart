@@ -17,6 +17,17 @@ String? analyzerCachePath(
   if (override != null) return override.isEmpty ? null : override;
   if (isCI(environment)) return null;
 
+  final key = analyzerStoreKey(root: root, dartVersion: dartVersion);
+  if (key == null) return null;
+  return p.join(
+    (root ?? Directory.current).path,
+    '.dart_tool',
+    'border_analyzer_cache',
+    key,
+  );
+}
+
+String? analyzerStoreKey({Directory? root, String? dartVersion}) {
   final project = (root ?? Directory.current).path;
   final tool = p.join(project, '.dart_tool');
   final lock = File(p.join(project, 'pubspec.lock'));
@@ -32,7 +43,7 @@ String? analyzerCachePath(
     ),
     ...lock.readAsBytesSync(),
   ]);
-  return p.join(tool, 'border_analyzer_cache', key.toString());
+  return key.toString();
 }
 
 // Only the default cache has sibling partitions owned by this worktree.

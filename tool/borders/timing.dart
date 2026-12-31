@@ -56,6 +56,15 @@ Future<({int status, String output})> launchChecker(
 
 const seedCommand = 'dart run tool/check_borders.dart --seed';
 const seedName = 'borders_timing_seed.json';
+const _coldNotice = '[borders] store was cold, not timed; run again to time it';
+
+bool _isWarm(File marker, String? key) {
+  try {
+    return key != null && marker.readAsStringSync() == key;
+  } on FileSystemException {
+    return false;
+  }
+}
 
 String get seedPath => seedPathFor(Directory.current);
 
@@ -122,7 +131,7 @@ Future<Measurement> _sample(
       totals.add(Duration(microseconds: (seconds * 1e6).round()));
     }
     // An old or absent seed is expected during calibration.
-    if (!line.endsWith('Run $seedCommand')) log(line);
+    if (!line.endsWith('Run $seedCommand') && line != _coldNotice) log(line);
   });
   final output = withoutHooks(child.output).trim();
   if (child.status == 1 || child.status == 2) {
@@ -153,10 +162,28 @@ Future<int> runTimedCheck({
 }) async {
   final ci = isCI(environment);
   final calibrating = seed && !ci;
-  // Resolution creates the partition, so check its existence before running.
+  if (calibrating) {
+    try {
+      file ??= File(seedPath);
+      // Probe the same directory that will stage the atomic seed replacement.
+      file.parent.createTempSync('border-seed-').deleteSync();
+    } on FileSystemException catch (error) {
+      log('[borders] timing seed directory not writable: $error');
+      return 3;
+    }
+  }
+  // Fixtures and interrupted checks can create the partition without
+  // completing a full check. Each seed child manages its own marker.
   final cache = ci ? null : analyzerCachePath(environment, root: root);
-  final cold = cache != null && !Directory(cache).existsSync();
-  const skipped = '[borders] store was cold, not timed; run again to time it';
+  final marker = cache == null || calibrating
+      ? null
+      : File(p.join(cache, '.full-check'));
+  final storeKey = cache == null
+      ? null
+      : environment.containsKey('BORDER_ANALYZER_CACHE')
+      ? analyzerStoreKey(root: root)
+      : p.basename(cache);
+  final cold = marker != null && !_isWarm(marker, storeKey);
   int success() {
     if (cache != null && !environment.containsKey('BORDER_ANALYZER_CACHE')) {
       try {
@@ -179,8 +206,15 @@ Future<int> runTimedCheck({
     }
     final result = calibrating ? await _sample(launch, log) : await run();
     if (result.status != 0 || i == count) write(result.output);
-    if (cold && !calibrating) {
-      log(skipped);
+    if (cold && (result.status == 0 || result.status == 1)) {
+      if (storeKey != null) {
+        try {
+          marker.writeAsStringSync(storeKey);
+        } on FileSystemException catch (error) {
+          log('[borders] could not write store marker: $error');
+        }
+      }
+      log(_coldNotice);
       return result.status == 0 ? success() : result.status;
     }
     if (ci || result.status != 0) return result.status;
@@ -219,7 +253,7 @@ Future<int> runTimedCheck({
       // A memory-only run always pays the cold cost. A warm run must not
       // inherit the more generous budget of a memory-only calibration.
       if (!memoryOnly) return fail('no store-backed timing seed for $key');
-      log(skipped);
+      log('[borders] memory-only run, not timed against a store-backed seed');
       return 0;
     }
     final limit = mean * 1.5;
