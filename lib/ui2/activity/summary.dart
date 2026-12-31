@@ -44,7 +44,6 @@ import 'package:file_picker/file_picker.dart';
 import '../../data/day_label.dart' show dayLabelOf;
 import '../../days/core/logged_set.dart';
 import '../../gps/gpx_export.dart';
-import '../../health/health_export.dart' show HealthExporter;
 import '../../integrations/intervals_icu.dart';
 import '../../integrations/tcx.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -61,10 +60,9 @@ import '../screens/coach.dart' show AskCoachRow;
 import '../screens/detail_load.dart'
     show About, DetailLoad, LoadCause, SectionValue;
 import '../screens/home_screen.dart' show unitsOf;
-import '../screens/log_workout.dart' show appOf, bumpInsights;
+import '../screens/log_workout.dart' show appOf, bumpInsights, exportEditedWorkout;
 import '../theme.dart';
 import 'catalogue.dart';
-import '../../gps/route_models.dart' show WorkoutRoute;
 import '../skeleton/shown.dart' show Fast;
 import 'conditions.dart';
 import 'critical_speed_read.dart';
@@ -1891,10 +1889,13 @@ class _ActivitySummaryState extends State<ActivitySummary> {
     // exit transition), so only one pick may be in flight or land at all.
     var busy = false;
     final favorites = appOf(c)?.favoriteActivities;
+    final changed = AppLocalizations.of(c)?.activitySummaryTypeChanged ??
+        'Activity type changed';
     await Navigator.of(c).push(MaterialPageRoute(
       builder: (_) => ActivityPicker(favorites: favorites, onPick: (pc, newActivity) async {
         if (busy || picked) return;
         busy = true;
+        final failure = uiText(pc, 'Failed to save changes');
         // The stored key everywhere else uses — `startWorkout(type:
         // a.typeKey)` is the live path's own write. `a.name` here would still
         // resolve through `activityByName`'s normalized lookup, but it would
@@ -1909,13 +1910,13 @@ class _ActivitySummaryState extends State<ActivitySummary> {
           busy = false;
           if (pc.mounted) {
             ScaffoldMessenger.of(pc).showSnackBar(SnackBar(
-                content: Text(uiText(pc, 'Failed to save changes'))));
+                content: Text(failure)));
           }
           return;
         }
         // A finalized day is never exported again, so the health store needs the
         // new type now. No-ops when health sync is off.
-        unawaited(HealthExporter.exportWorkoutId(id));
+        unawaited(exportEditedWorkout(id));
         picked = true;
         if (!pc.mounted) {
           // The picker was left while the write was queued, so the push
@@ -1933,8 +1934,7 @@ class _ActivitySummaryState extends State<ActivitySummary> {
     ));
     if (c.mounted && picked) {
       ScaffoldMessenger.of(c).showSnackBar(SnackBar(
-          content: Text(AppLocalizations.of(c)?.activitySummaryTypeChanged ??
-              'Activity type changed')));
+          content: Text(changed)));
       Navigator.of(c).pop();
     }
   }
@@ -3670,7 +3670,7 @@ class ConditionsNote extends StatefulWidget {
   const ConditionsNote(this.r, {super.key, this.read = workoutConditions});
 
   /// Swappable for tests.
-  final Future<Conditions> Function(WorkoutRoute?, DateTime) read;
+  final ConditionsReader read;
 
   @override
   State<ConditionsNote> createState() => _ConditionsNoteState();

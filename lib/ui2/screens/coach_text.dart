@@ -6,6 +6,8 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/display_text.dart';
 import '../activity/catalogue.dart';
 
+double? specNumber(Object? value) => ChartSpec.asNum(value);
+
 /// Presentation only: never modifies action arguments or the model transcript.
 String coachActionSummary(BuildContext context, ActionRequest request) {
   final l = AppLocalizations.of(context);

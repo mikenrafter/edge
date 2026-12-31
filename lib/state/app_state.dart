@@ -72,7 +72,6 @@ import '../compute/derivation_engine.dart';
 import '../compute/derive_scheduler.dart';
 import '../compute/inputs/garmin_inputs.dart' show isWearableFamily;
 import '../days/core/rep_exercises.dart';
-import '../compute/rep_session.dart';
 import '../compute/inputs/canonical.dart'
     show
         activeWearable,
@@ -104,7 +103,6 @@ import '../compute/inputs/measurement_inputs.dart'
         profileWithWeighing,
         profileWithoutStaleWeighing;
 import '../compute/profile.dart';
-import '../health/health_nap_export.dart' show HealthNapExporter;
 import '../data/backup_extras.dart';
 import '../data/day_label.dart';
 import '../data/journal_fields.dart'
@@ -125,7 +123,7 @@ import 'sync_controller.dart';
 import 'stay_awake.dart';
 import 'bedtime_guard.dart';
 import 'back_to_sleep.dart';
-import '../ui2/activity/live.dart' show LiveDraft;
+import 'rep_session.dart';
 import 'workout_controller.dart';
 import 'smart_wake.dart';
 import '../days/core/live_sleep_policy.dart';
@@ -4314,7 +4312,7 @@ class AppState extends ChangeNotifier {
     if (offsetSec <= onsetSec) return false;
     // Under the nap lock, like the live tap: an hour counts as a nap or as the
     // night, never both.
-    await HealthNapExporter.shared.synchronized(() async {
+    await HealthExporter.naps.synchronized(() async {
       if (await _overlapsNap(onsetSec, offsetSec)) {
         throw SleepCorrectionUnavailable(date, napOverlap: true);
       }
@@ -4433,7 +4431,7 @@ class AppState extends ChangeNotifier {
     }
     // Under the nap lock, so a nap being saved right now is seen. The
     // re-derive stays outside it.
-    final stored = await HealthNapExporter.shared.synchronized(() async {
+    final stored = await HealthExporter.naps.synchronized(() async {
       if (await _overlapsNap(r.onsetSec, r.wakeSec)) return false;
       await _storeSleepOverride(r.dayId, r.onsetSec, r.wakeSec,
           requireSubstrate: false);
@@ -4509,7 +4507,7 @@ class AppState extends ChangeNotifier {
   /// the same time, and nothing is written. The very same window is already
   /// saved.
   Future<LiveSleepVerdict> _saveLiveNap(LiveSleepResult r) async {
-    return HealthNapExporter.shared.synchronized(() async {
+    return HealthExporter.naps.synchronized(() async {
       for (final n in await LocalDb.napEdits(r.dayId)) {
         if (_isKeptNap(n) &&
             n['start_ts'] == r.onsetSec &&
@@ -4525,7 +4523,7 @@ class AppState extends ChangeNotifier {
           startTs: r.onsetSec,
           endTs: r.wakeSec,
           source: 'manual');
-      await HealthNapExporter.exportConfirmedNap(
+      await HealthExporter.naps.exportNap(
           dayId: r.dayId, startTs: r.onsetSec, endTs: r.wakeSec);
       return LiveSleepVerdict.ok;
     });
@@ -5550,7 +5548,7 @@ class AppState extends ChangeNotifier {
     if (session == null || xs == null || ys == null || zs == null) return;
     // Nothing done while paused counts, not even once it is resumed.
     // The same once a stop has begun: the end time is already taken.
-    if (LiveDraft.current?.pausedAt != null || _workoutController.stopping) {
+    if (_workoutController.draftPaused || _workoutController.stopping) {
       return session.reset();
     }
     // Raw counts to g.

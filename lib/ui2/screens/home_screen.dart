@@ -113,6 +113,9 @@ import 'sleep_live_tap.dart' show SleepLiveTap;
 /// Page padding. The bottom inset clears the shell's floating nav.
 const pad = EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x16 + S.x8);
 
+PageRoute<T> themedPage<T>(WidgetBuilder builder, {required String name}) =>
+    themedRoute<T>(builder, name: name);
+
 /// Push a detail screen. Every drill-down in ui2 goes through here.
 ///
 /// This was a raw `PageRouteBuilder` with its own fade+slide, which silently
@@ -122,7 +125,7 @@ const pad = EdgeInsets.fromLTRB(S.x4, 0, S.x4, S.x16 + S.x8);
 /// route keeps the platform's own one, WITH swipe-back on iOS. [themedRoute] also keeps the pushed screen
 /// re-colouring on an appearance change and names the route for Crashlytics.
 void go(BuildContext c, Widget w) => Navigator.of(c)
-    .push(themedRoute((_) => w, name: w.runtimeType.toString()));
+    .push(themedPage((_) => w, name: w.runtimeType.toString()));
 
 /// The repo, or null when there is no AppState above us — which is the case in
 /// every golden. A screen with no repo renders its absent states, which is
@@ -137,12 +140,28 @@ LocalRepository? repoOf(BuildContext c) {
 
 /// The user's unit system, or null in a golden. A screen that cannot reach it
 /// renders what the store holds, which is metric.
-UnitsController? unitsOf(BuildContext c) {
+UnitsController? unitsOf(BuildContext c, {bool listen = true}) {
   try {
-    return c.watch<UnitsController>();
+    return listen ? c.watch<UnitsController>() : c.read<UnitsController>();
   } catch (_) {
     return null;
   }
+}
+
+/// A stored observation's value: whole, or to one decimal.
+String observationValue(num v) =>
+    v == v.roundToDouble() ? '${v.round()}' : displayFixed(v, 1);
+
+/// [observationValue] with its unit, in the user's units. A scale's kg and a
+/// thermometer's °C are absolute readings; null [units] keeps them as stored.
+String observationText(num v, String? unit, UnitsController? units) {
+  if (units != null && units.isImperial) {
+    if (unit == 'kg') return units.weight(v);
+    if (unit == '°C') {
+      return '${observationValue(units.tempValue(v.toDouble()))} ${units.tempUnit}';
+    }
+  }
+  return '${observationValue(v)}${unit?.isNotEmpty == true ? ' $unit' : ''}';
 }
 
 /// "72.4 kg" → `('72.4', 'kg')`. [UnitsController] owns every conversion and
@@ -4457,7 +4476,7 @@ class _HomeScreenState extends State<HomeScreen>
         // some UNRELATED revision bump happens to refresh Home.
         final screen = AiBriefingScreen(period: _resolveBriefingNow(d).period);
         await Navigator.of(c).push(
-            themedRoute<void>((_) => screen, name: screen.runtimeType.toString()),
+            themedPage<void>((_) => screen, name: screen.runtimeType.toString()),
         );
         if (mounted) reload();
       },

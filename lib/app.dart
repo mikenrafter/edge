@@ -638,7 +638,8 @@ class _ShellState extends State<AppMainShell> implements GuideShellLink {
     _app!.screenRequest.addListener(_consumeSoon);
     // Android relaunch from the launcher: close screens left open on the
     // engine that outlived the closed Activity (#650).
-    ActivityRelaunch.listen(_relaunchNavigator);
+    ActivityRelaunch.listen(_relaunchNavigator,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute);
     // Cold launch from a tapped notification: the route may already be set
     // before this shell mounted (so the listener never fired). Consume it once
     // attached.

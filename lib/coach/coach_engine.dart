@@ -196,6 +196,8 @@ const kNoArgumentReadTools = {
 };
 
 class CoachEngine {
+  static String workoutType(String type) => coachWorkoutType(type);
+
   final CoachConfig config;
   final LocalRepository api;
   final String storageKey; // per-user, so accounts don't share a transcript

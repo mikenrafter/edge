@@ -23,7 +23,6 @@ import '../../data/db.dart';
 import '../../l10n/display_text.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
-import '../../coach/coach_actions.dart' show coachWorkoutType;
 import '../../coach/coach_apple.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -44,10 +43,9 @@ import '../../integrations/oauth_loopback.dart';
 import '../../integrations/openrouter.dart';
 import '../guides/guide_runner.dart' show GuideRunner;
 import '../../platform/vitals_only.dart';
-import '../../theme/theme_switcher.dart' show themedRoute;
 import 'coach_figures.dart';
 import 'detail_load.dart';
-import 'home_screen.dart' show go, pad, repoOf;
+import 'home_screen.dart' show go, pad, repoOf, themedPage;
 import 'metric_detail.dart' show detailLinkRow;
 import 'journal_compose.dart' show OsTextField;
 
@@ -241,7 +239,7 @@ class _CoachScreenState extends State<CoachScreen> {
         startLiveWorkout: (type) {
           final running = app.activeWorkout?.workoutId;
           if (running != null) return (id: running, started: false);
-          app.startWorkout(type: coachWorkoutType(type));
+          app.startWorkout(type: CoachEngine.workoutType(type));
           return (id: app.activeWorkout!.workoutId!, started: true);
         },
         stopLiveWorkout: (id) async {
@@ -1473,7 +1471,7 @@ class _CoachSetupState extends State<CoachSetup> with WidgetsBindingObserver {
 
   void _leave(NavigatorState nav) {
     if (widget.ask case final ask?) {
-      nav.pushReplacement(themedRoute(
+      nav.pushReplacement(themedPage(
           (_) => CoachScreen(initialMessage: ask, startNewSession: true),
           name: 'CoachScreen'));
     } else if (nav.canPop()) {

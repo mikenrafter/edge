@@ -583,3 +583,5 @@ Future<File> writeEcgReport(EcgReportData d, {int? resetGeneration}) async {
   }
   return file;
 }
+
+String? ecgCategoryLabel(String? code) => EcgCategory.parse(code)?.label;

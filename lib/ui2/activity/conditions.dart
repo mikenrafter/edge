@@ -25,6 +25,8 @@ const _minAltitudePoints = 10;
 
 typedef Conditions = ({double? altitudeM, double? feelsLikeC, double? aqi});
 
+typedef ConditionsReader = Future<Conditions> Function(WorkoutRoute?, DateTime);
+
 const kNoConditions = (altitudeM: null, feelsLikeC: null, aqi: null);
 
 /// Median of the route's altitudes, or null with too few to trust.

@@ -18,10 +18,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../coach/coach_engine.dart' show ChartSpec;
 import '../../l10n/app_localizations.dart';
 import '../../l10n/clock_format.dart' show formatClockOf;
 import '../ui2.dart';
+import 'coach_text.dart' show specNumber;
 
 // ── loose parsing (the model is not a schema) ────────────────────────────────
 
@@ -32,7 +32,7 @@ List<dynamic> _list(dynamic v) {
   return const [];
 }
 
-double? _num(dynamic v) => ChartSpec.asNum(v);
+double? _num(dynamic v) => specNumber(v);
 
 String _str(dynamic v) => v == null ? '' : v.toString();
 

@@ -7,7 +7,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/days/core/rep_exercises.dart';
-import 'package:openstrap_edge/compute/rep_session.dart';
+import 'package:openstrap_edge/state/rep_session.dart';
 import 'package:openstrap_edge/state/live_stream_controller.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 

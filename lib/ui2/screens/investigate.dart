@@ -30,14 +30,13 @@ import 'dart:math' show sqrt;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:openstrap_analytics/onehz.dart' as ana;
-import 'package:provider/provider.dart';
 
 import '../../data/day_label.dart';
 import '../../data/db.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
-import '../../state/app_state.dart' show AppState;
 import '../ui2.dart';
+import 'log_workout.dart' show appOf;
 import 'day_timeline.dart';
 import 'detail_load.dart';
 import 'home_screen.dart';
@@ -300,7 +299,7 @@ class _InvestigateState extends DetailState<Investigate, InvestigateData> {
 
   @override
   Future<InvestigateData> read(LocalRepository repo) async {
-    final revision = context.read<AppState?>()?.insightsRevision.value;
+    final revision = appOf(context)?.insightsRevision.value;
     // It does not depend on the viewed day, so a day step keeps it while the
     // stored nights are the same. Any other reload reads it again.
     final kept = model.section(model.key)?.cause == LoadCause.day &&

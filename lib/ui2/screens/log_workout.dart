@@ -381,7 +381,7 @@ class _LogWorkoutState extends State<LogWorkout> {
         // health store should hold for that window (#130).
         // Not awaited: it can queue behind a whole day export, and it reads
         // the row itself once its turn comes.
-        unawaited(HealthExporter.exportWorkoutId(
+        unawaited(exportEditedWorkout(
             (r['workout_id'] ?? widget.sessionId) as String?));
       }
       // Say what was actually banked. A window with no 1 Hz substrate left
@@ -718,6 +718,9 @@ class _TypeSheetState extends State<_TypeSheet> {
 }
 
 // ══════════════════ THE WORKOUTS-TAB ENTRY ══════════════════
+
+/// Queue the committed edit even if the editor has already closed.
+Future<bool> exportEditedWorkout(String? id) => HealthExporter.exportWorkoutId(id);
 
 /// Tell the app a session was written, so the Workouts tab re-reads. Null-safe
 /// for a golden or a widget test, which have no AppState above them.

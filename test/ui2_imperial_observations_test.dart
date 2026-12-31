@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
-import 'package:openstrap_edge/ui2/screens/day_timeline.dart';
+import 'package:openstrap_edge/ui2/screens/home_screen.dart' show observationText;
 
 void main() {
   test('timeline readings follow the unit setting', () {

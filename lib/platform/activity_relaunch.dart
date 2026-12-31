@@ -1,8 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../notify/notification_service.dart';
-
 /// Android: the launcher opened the app again after it was closed (issue #650).
 ///
 /// The Activity goes away when the app is swiped from recents, but the Flutter
@@ -23,11 +21,13 @@ class ActivityRelaunch {
 
   /// Handle `relaunched` while [navigator] can answer; it returns null once its
   /// owner is gone. Pass the same function to [stop] when the owner is disposed.
-  static void listen(NavigatorState? Function() navigator) {
+  static void listen(NavigatorState? Function() navigator, {
+    required Future<void> Function() openLaunchRoute,
+  }) {
     _navigator = navigator;
     channel.setMethodCallHandler((call) async {
       if (call.method == 'notificationTap') {
-        await NotificationService.instance.consumeLaunchRoute();
+        await openLaunchRoute();
         return;
       }
       if (call.method != 'relaunched') return;

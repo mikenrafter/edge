@@ -68,6 +68,8 @@ import 'workout_idle.dart';
 import 'zone_alert.dart';
 
 class WorkoutController {
+  bool get draftPaused => LiveDraft.current?.pausedAt != null;
+
   WorkoutController({
     required Map<String, dynamic>? Function() user,
     required String? Function() linkDeviceFamily,

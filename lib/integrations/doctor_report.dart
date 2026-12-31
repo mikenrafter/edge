@@ -17,9 +17,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
 
 import '../data/day_label.dart';
-import '../ecg/ecg_models.dart' show EcgCategory;
 import '../health/cuff_readings.dart';
-import 'ecg_report.dart' show loadReportContext;
+import 'ecg_report.dart' show ecgCategoryLabel, loadReportContext;
 import 'report_style.dart';
 import '../data/db.dart';
 import '../data/med_store.dart';
@@ -114,9 +113,9 @@ const _specs = <(String key, String label, String unit, int dec, double scale)>[
 /// does not know is left out, never printed as its stored name.
 @visibleForTesting
 String ecgEventText(Map<String, Object?> e) {
-  final c = EcgCategory.parse(e['category'] as String?);
+  final c = ecgCategoryLabel(e['category'] as String?);
   return 'ECG reading'
-      '${c != null ? ', band category: ${c.label}' : ''}'
+      '${c != null ? ', band category: $c' : ''}'
       '${e['avg_hr'] != null ? ', avg HR ${e['avg_hr']} bpm' : ''}';
 }
 

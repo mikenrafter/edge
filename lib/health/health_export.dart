@@ -617,6 +617,8 @@ class _AsyncMutex {
 }
 
 class HealthExporter {
+  static HealthNapExporter get naps => HealthNapExporter.shared;
+
   final _health = Health();
   final _workoutLock = _AsyncMutex();
   final _androidSleep = HealthConnectSleepSessionExporter(

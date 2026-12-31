@@ -31,7 +31,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../coach/coach_config.dart';
@@ -47,7 +46,6 @@ import '../../data/nutrition_store.dart';
 import '../../ai/nightly_sweep.dart' show SweepFinding;
 import '../../compute/findings.dart';
 import '../../models/metric.dart';
-import '../../state/app_state.dart' show AppState;
 import '../../models/activity_suggestion.dart';
 import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../screens/detected_activities.dart';
@@ -81,6 +79,7 @@ import '../skeleton/load_memory.dart';
 import '../skeleton/reading_actions.dart';
 import '../skeleton/settling_height.dart';
 import '../ui2.dart';
+import '../screens/log_workout.dart' show appOf;
 import 'devices.dart';
 import 'profile.dart';
 import 'wearable_numbers.dart';
@@ -2853,7 +2852,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   void initState() {
     super.initState();
     // Fetched to look at; the next launch drops the ones not in use.
-    unawaited(context.read<AppState?>()?.syncExerciseClips(also: kGalleryFigures));
+    unawaited(appOf(context)?.syncExerciseClips(also: kGalleryFigures));
   }
 
   @override
