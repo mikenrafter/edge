@@ -22,7 +22,6 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../data/db.dart';
 import '../../data/day_label.dart';
-import '../../data/local_repository.dart';
 import '../../data/nutrition_store.dart';
 import '../../models/metric.dart';
 import '../../data/journal_fields.dart';
@@ -33,13 +32,18 @@ import 'detail_load.dart';
 import 'journal_compose.dart' show OsTextField;
 import 'log_food.dart';
 
+int get waterStepMl => kJournalFieldsByKey['water_ml']!.step.round();
+
 /// One glass of water up or down on [date]; resolves to the day's new total,
 /// null once cleared. See [_NutritionScreenState._stepWater] for the ladder.
-Future<({double? total, double added})> stepWater(LocalRepository repo, String date, int dir) async {
+Future<({double? total, double added})> stepWater(
+    Future<void> Function(String, void Function(Map<String, JournalMetricValue>)) edit,
+    String date,
+    int dir) async {
   final spec = kJournalFieldsByKey['water_ml']!;
   double? next;
   double before = 0;
-  await repo.editJournalMetrics(date, (fields) {
+  await edit(date, (fields) {
     final v = fields.remove('water_ml')?.value;
     before = v ?? 0;
     if (dir > 0) {
@@ -215,7 +219,7 @@ class _NutritionScreenState extends State<NutritionScreen> with RevisionReload {
       // out is what "no answer today" looks like on disk — and spreading the
       // old map back in is exactly what made this un-clearable.
       final date = _date;
-      final next = (await stepWater(repo, date, dir)).total;
+      final next = (await stepWater(repo.editJournalMetrics, date, dir)).total;
       if (!mounted) return;
       final current = _model.section(_model.key);
       if (current is SectionValue<_NutritionData> &&

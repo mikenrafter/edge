@@ -7,7 +7,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/day_label.dart';
-import '../../data/journal_fields.dart' show kJournalFieldsByKey;
 import '../../l10n/app_localizations.dart';
 import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../../state/app_state.dart' show AppState;
@@ -20,7 +19,7 @@ import 'home_screen.dart' show clockOfTs, go;
 import 'journal_compose.dart';
 import 'log_food.dart';
 import 'log_workout.dart';
-import 'nutrition_screen.dart' show stepWater;
+import 'nutrition_screen.dart' show stepWater, waterStepMl;
 import 'wellness_screen.dart';
 import 'workout_screen.dart' show startWorkout;
 
@@ -84,7 +83,7 @@ class LogSheet extends StatelessWidget {
     final repo = home.read<AppState>().repo;
     try {
       if (repo == null) return;
-      final ml = (await stepWater(repo, todayLabel(), 1)).added.round();
+      final ml = (await stepWater(repo.editJournalMetrics, todayLabel(), 1)).added.round();
       _toast(l?.logWaterAdded(ml) ?? '$ml ml of water added');
     } catch (_) {
       _toast(l?.wellnessCouldNotSave ?? 'Could not save. Try again.');
@@ -104,7 +103,7 @@ class LogSheet extends StatelessWidget {
   Widget build(BuildContext c) {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
-    final ml = kJournalFieldsByKey['water_ml']!.step.round();
+    final ml = waterStepMl;
     // In bed already: Home shows the card with "I'm awake" right behind this.
     bool inBed;
     try {

@@ -1198,7 +1198,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       ],
       for (final g in gaps) ...[const SizedBox(height: S.x3), g],
       // Only while the weather integration is on.
-      const AirNightsEntryCard(),
+      AirNightsEntryCard(read: repoOf(c)?.getNightValues),
       // OBSERVATIONS — the illness watch, wrapped, plus a door to the other
       // three detectors.
       //

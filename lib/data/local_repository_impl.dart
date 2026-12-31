@@ -16,12 +16,13 @@
 import '../days/core/sleep_span.dart' as sleep_span;
 import '../store/core/small_stores.dart' show StepFailed;
 import '../journal/core/journal_days.dart';
+import '../days/core/night_values.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart' show compute, debugPrint, visibleForTesting;
 
 import '../days/core/staging_provenance.dart';
 import '../store/core/sampling.dart';
@@ -3615,6 +3616,30 @@ class LocalRepositoryImpl extends LocalRepository {
   }
 
   @override
+  Future<NightValues> getNightValues(
+      NightComparison comparison, String? from) async {
+    // Keep the order of these independent reads. Quit skips malformed rows,
+    // while Air reports a failed read instead of comparing incomplete data.
+    final quit = comparison == NightComparison.quit;
+    final imported = quit ? await LocalDb.importedDates() : null;
+    final series = <String, Map<String, double>>{
+      for (final key in comparison.keys)
+        key: {
+          for (final r in await LocalDb.metricSeries(key, from: from))
+            if (!quit || (r['date'] is String && r['value'] is num))
+              r['date'] as String: (r['value'] as num).toDouble(),
+        },
+    };
+    return (series: series, imported: imported ?? await LocalDb.importedDates());
+  }
+
+  @override
+  Future<List<ana.BestEffort>?> getRunCurves(String sessionId, int from, int to,
+          {required bool Function(String?) isRun, bool Function()? wanted}) =>
+      loadRunCurves(getWorkoutRoute, sessionId, from, to,
+          isRun: isRun, wanted: wanted);
+
+  @override
   Future<WorkoutRoute?> getWorkoutRoute(String id) async {
     final points = await _sessionRoutePoints(id);
     if (points == null) return null;
@@ -5083,3 +5108,53 @@ const _kSynthLabels = <String, String>{
 };
 
 const _kSynthUnits = <String, String>{'caffeine_last_min': 'min past midnight'};
+
+const _maxRuns = 40;
+const _maxAccuracyM = 30.0;
+
+/// Best efforts inside one route. Runs in an isolate: top level, plain values.
+List<ana.BestEffort> routeEfforts(List<RoutePoint> points) {
+  final t = <double>[], d = <double>[];
+  RoutePoint? last;
+  var metres = 0.0;
+  for (final p in points) {
+    if ((p.accuracy ?? 0) > _maxAccuracyM) continue;
+    if (last != null) {
+      metres += rmath.haversineMeters(last.lat, last.lng, p.lat, p.lng);
+    }
+    t.add(p.tsMs / 1000);
+    d.add(metres);
+    last = p;
+  }
+  return ana.bestEfforts(t, d);
+}
+
+/// Reduce each route in its own isolate so we keep only the measured
+/// effort pairs, never forty raw routes, while the summary is open.
+Future<List<ana.BestEffort>?> loadRunCurves(
+    Future<WorkoutRoute?> Function(String) route,
+    String sessionId, int from, int to,
+    {required bool Function(String?) isRun, bool Function()? wanted}) async {
+  final efforts = <ana.BestEffort>[];
+  var runs = 0;
+  bool stopped() => !(wanted?.call() ?? true);
+  Future<bool> add(String id) async {
+    final points = (await route(id))?.points ?? const [];
+    if (points.length < 2 || stopped()) return false;
+    efforts.addAll(await compute(routeEfforts, points));
+    runs++;
+    return true;
+  }
+
+  if (!await add(sessionId) || stopped()) return null;
+  // Newest first, so the cap keeps the most recent runs.
+  for (final row in await LocalDb.sessionsInRange(from, to)) {
+    if (runs >= _maxRuns) break;
+    if (stopped()) return null;
+    final id = row['id'] as String?;
+    if (id == null || id == sessionId || row['status'] == 'live') continue;
+    if (isRun(row['type'] as String?)) await add(id);
+  }
+  if (stopped()) return null;
+  return efforts;
+}

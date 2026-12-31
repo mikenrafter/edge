@@ -5,7 +5,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_analytics/onehz.dart' show BestEffort;
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/data/local_repository_impl.dart'
+    show loadRunCurves, routeEfforts;
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/gps/route_math.dart' show haversineMeters;
 import 'package:openstrap_edge/gps/route_models.dart';
@@ -54,6 +57,12 @@ class _Repo extends LocalRepository {
   final Map<String, WorkoutRoute> routes;
   final asked = <String>[];
   final held = <String, Completer<void>>{};
+  @override
+  Future<List<BestEffort>?> getRunCurves(String sessionId, int from, int to,
+          {required bool Function(String?) isRun, bool Function()? wanted}) =>
+      loadRunCurves(getWorkoutRoute, sessionId, from, to,
+          isRun: isRun, wanted: wanted);
+
   @override
   Future<WorkoutRoute?> getWorkoutRoute(String id) async {
     asked.add(id);
@@ -203,16 +212,16 @@ void main() {
 
     test('is fitted over this run and the runs before it', () async {
       await _putOthers();
-      expect(await readCriticalSpeed(_fourRuns(), 'd', _start),
+      expect(await readCriticalSpeed(_fourRuns().getRunCurves, 'd', _start),
           closeTo(3.72, .02));
     });
 
     test('one short run, or no route on this one, is not enough', () async {
       final repo = _fourRuns();
-      expect(await readCriticalSpeed(repo, 'a', _start), isNull);
+      expect(await readCriticalSpeed(repo.getRunCurves, 'a', _start), isNull);
       await _putOthers();
       repo.routes.remove('d');
-      expect(await readCriticalSpeed(repo, 'd', _start), isNull);
+      expect(await readCriticalSpeed(repo.getRunCurves, 'd', _start), isNull);
     });
 
     test('a read dropped during its last route gives nothing', () async {
@@ -221,7 +230,7 @@ void main() {
       final gate = repo.held['a'] = Completer<void>(); // the oldest, read last
       var wanted = true;
       final read =
-          readCriticalSpeed(repo, 'd', _start, wanted: () => wanted);
+          readCriticalSpeed(repo.getRunCurves, 'd', _start, wanted: () => wanted);
       await until(() => repo.asked.contains('a'), what: 'the last route read');
       wanted = false;
       gate.complete();
@@ -231,10 +240,10 @@ void main() {
     test('rides, and runs from over 84 days before, are not read', () async {
       final repo = _fourRuns();
       await _putOthers(type: 'cycling');
-      await readCriticalSpeed(repo, 'd', _start);
+      await readCriticalSpeed(repo.getRunCurves, 'd', _start);
       expect(repo.asked, ['d']);
       await _putOthers(daysBack: 85);
-      await readCriticalSpeed(repo, 'd', _start);
+      await readCriticalSpeed(repo.getRunCurves, 'd', _start);
       expect(repo.asked, ['d', 'd']);
     });
 

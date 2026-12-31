@@ -12,10 +12,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../days/core/air_nights.dart';
 import '../../data/day_label.dart';
-import '../../data/db.dart';
-import '../../integrations/weather.dart';
+import '../../days/core/night_values.dart';
 import '../../l10n/app_localizations.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
+import '../activity/conditions.dart'
+    show outdoorAirByDay, outdoorAirEnabled, outdoorAirSwitch;
 import '../ui2.dart';
 import 'detail_load.dart';
 import 'metric_detail.dart' show detailScaffold;
@@ -23,10 +24,8 @@ import 'metric_detail.dart' show detailScaffold;
 /// Null when the weather integration is off: [fetch] then asks for nothing.
 /// Throws when the air history or the stored nights cannot be read.
 Future<AirNights?> loadAirNights({
-  Future<Map?> Function() fetch = pm25History,
-  Future<Map<String, double>> Function(String key, String from) nights =
-      _storedNights,
-  Future<Set<String>> Function() imported = LocalDb.importedDates,
+  Future<Map?> Function() fetch = outdoorAirByDay,
+  required ReadNights? read,
   DateTime? now,
 }) async {
   final reply = await fetch();
@@ -35,22 +34,20 @@ Future<AirNights?> loadAirNights({
   // The service answered with no readings: not the same as no bad-air days.
   if (pm25.isEmpty) throw StateError('no air readings');
   final first = pm25.keys.reduce((a, b) => a.compareTo(b) < 0 ? a : b);
+  if (read == null) throw StateError('night readings unavailable');
+  final nights = await read(NightComparison.air, first);
   return compareAirNights(
     pm25: pm25,
-    rhr: await nights('rhr', first),
-    hrv: await nights('rmssd', first),
-    imported: await imported(),
+    rhr: nights.series['rhr']!,
+    hrv: nights.series['rmssd']!,
+    imported: nights.imported,
   );
 }
 
-Future<Map<String, double>> _storedNights(String key, String from) async => {
-      for (final r in await LocalDb.metricSeries(key, from: from))
-        r['date'] as String: (r['value'] as num).toDouble(),
-    };
-
 /// The way in, on Health. Drawn only while the weather integration is on.
 class AirNightsEntryCard extends StatefulWidget {
-  const AirNightsEntryCard({super.key});
+  const AirNightsEntryCard({super.key, required this.read});
+  final ReadNights? read;
 
   @override
   State<AirNightsEntryCard> createState() => _AirNightsEntryCardState();
@@ -60,13 +57,13 @@ class _AirNightsEntryCardState extends State<AirNightsEntryCard> {
   @override
   void initState() {
     super.initState();
-    // Fills weatherSwitch. A switch that cannot be read is an off one.
-    unawaited(weatherEnabled().catchError((_) => false));
+    // Fills outdoorAirSwitch. A switch that cannot be read is an off one.
+    unawaited(outdoorAirEnabled().catchError((_) => false));
   }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-        valueListenable: weatherSwitch,
+        valueListenable: outdoorAirSwitch,
         builder: (c, on, _) {
           if (!on) return const SizedBox.shrink();
           final l = AppLocalizations.of(c);
@@ -79,8 +76,12 @@ class _AirNightsEntryCardState extends State<AirNightsEntryCard> {
               l?.bpOpen ?? 'Open',
               LucideIcons.wind,
               C.domHealth,
-              onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(
-                  builder: (_) => const AirNightsScreen())),
+              onTap: () {
+                final read = widget.read;
+                Navigator.of(c).push(MaterialPageRoute<void>(
+                    builder: (_) => AirNightsScreen(
+                        load: () => loadAirNights(read: read))));
+              },
             ),
           );
         },
@@ -88,7 +89,7 @@ class _AirNightsEntryCardState extends State<AirNightsEntryCard> {
 }
 
 class AirNightsScreen extends StatefulWidget {
-  const AirNightsScreen({super.key, this.load = loadAirNights});
+  const AirNightsScreen({super.key, required this.load});
 
   /// Swappable for tests.
   final Future<AirNights?> Function() load;

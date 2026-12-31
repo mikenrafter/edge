@@ -12,7 +12,10 @@
 // run server-side. The screen DATA layer is therefore a clean, localized seam:
 // nothing above this file references HTTP, JWT, or a backend URL anymore.
 
+import 'package:openstrap_analytics/onehz.dart' show BestEffort;
+
 import '../journal/core/journal_days.dart';
+import '../days/core/night_values.dart';
 import '../models/activity_suggestion.dart';
 import '../days/core/manual_window.dart' show SessionSpan;
 import '../gps/route_models.dart';
@@ -347,6 +350,15 @@ abstract class LocalRepository {
   /// form's overlap check.
   Future<List<SessionSpan>> savedSessionSpans() =>
       throw UnimplementedError('re-layer: savedSessionSpans');
+  Future<NightValues> getNightValues(NightComparison comparison, String? from) =>
+      throw UnimplementedError('re-layer: getNightValues');
+
+  /// Time over distance for this route and up to 39 earlier runs. Null
+  /// when the current route is missing or the caller stopped the read.
+  Future<List<BestEffort>?> getRunCurves(String sessionId, int from, int to,
+          {required bool Function(String?) isRun, bool Function()? wanted}) =>
+      throw UnimplementedError('re-layer: getRunCurves');
+
   // GPS route for a run/ride/walk (on-device only). Null when none recorded.
   Future<WorkoutRoute?> getWorkoutRoute(String id) =>
       throw UnimplementedError('re-layer: getWorkoutRoute');

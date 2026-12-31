@@ -1452,7 +1452,7 @@ class _ActivitySummaryState extends State<ActivitySummary> {
       unawaited(_speed.refresh(
           _speedAbout(id),
           LoadCause.initial,
-          () => readCriticalSpeed(repo, id, start,
+          () => readCriticalSpeed(repo.getRunCurves, id, start,
               wanted: () => mounted && _speedId == id),
           (_) => _speedAbout(id)));
     });

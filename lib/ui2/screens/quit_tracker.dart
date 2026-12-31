@@ -10,8 +10,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../days/core/quit_compare.dart';
 import '../../data/day_label.dart';
-import '../../data/db.dart';
-import '../../data/local_repository.dart';
+import '../../days/core/night_values.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/display_text.dart';
 import '../../platform/prefs.dart';
@@ -24,7 +23,6 @@ const String kQuitKind = 'quit.kind';
 const String kQuitDate = 'quit.date';
 
 const _kinds = ['smoking', 'vaping', 'alcohol'];
-const _seriesKeys = ['rhr', 'rmssd', 'tst_min'];
 
 /// The stored tracker, or null when none is set. A restored value that is not
 /// a known kind and a real calendar date counts as none.
@@ -35,26 +33,11 @@ const _seriesKeys = ['rhr', 'rmssd', 'tst_min'];
   return (kind: kind, date: date);
 }
 
-typedef QuitNights = ({
-  Map<String, Map<String, double>> series,
-  Set<String> imported,
-});
+typedef QuitNights = NightValues;
 
 /// Every nightly value from the start of the "before" window on.
-Future<QuitNights> loadQuitNights(String quitDate) async {
-  final from = dayLabelBefore(quitDate, kQuitBeforeDays);
-  return (
-    imported: await LocalDb.importedDates(),
-    series: {
-      for (final key in _seriesKeys)
-        key: {
-          for (final r in await LocalDb.metricSeries(key, from: from))
-            if (r['date'] is String && r['value'] is num)
-              r['date'] as String: (r['value'] as num).toDouble(),
-        },
-    },
-  );
-}
+Future<QuitNights> loadQuitNights(String quitDate, ReadNights read) =>
+    read(NightComparison.quit, dayLabelBefore(quitDate, kQuitBeforeDays));
 
 class QuitTracker extends StatefulWidget {
   /// Non-null skips the database, and [now] replaces the clock, for tests.
@@ -125,9 +108,9 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
   QuitNights shape(QuitNights? last) => (series: const {}, imported: const {});
 
   @override
-  Future<QuitNights> read(LocalRepository repo) async {
+  Future<QuitNights> read(repo) async {
     final quit = readQuit();
-    return quit == null ? shape(null) : loadQuitNights(quit.date);
+    return quit == null ? shape(null) : loadQuitNights(quit.date, repo.getNightValues);
   }
 
   Future<void> _pickDate() async {

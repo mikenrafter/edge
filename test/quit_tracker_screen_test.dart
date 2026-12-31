@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/days/core/quit_compare.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/screens/quit_tracker.dart';
@@ -242,7 +243,8 @@ void main() {
     await LocalDb.putMetricSeriesValue('2026-05-17', 'rhr', 70);
     await LocalDb.putMetricSeriesValue('2026-05-18', 'rhr', 60);
     await LocalDb.putMetricSeriesValue('2026-06-10', 'tst_min', 420);
-    final d = await loadQuitNights(_quit);
+    final repo = createLocalRepository(getProfileMap: () => null);
+    final d = await loadQuitNights(_quit, repo.getNightValues);
     expect(d.series['rhr'], {'2026-05-18': 60.0});
     expect(d.series['rmssd'], isEmpty);
     expect(d.series['tst_min'], {'2026-06-10': 420.0});

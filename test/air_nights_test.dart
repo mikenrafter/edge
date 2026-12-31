@@ -239,10 +239,13 @@ void main() {
     Future<AirNights?> load(Future<Map?> Function() fetch, int bad, int clean) =>
         loadAirNights(
           fetch: fetch,
-          nights: (key, _) async => key == 'rhr'
-              ? _nights(bad, clean, 58.2, 55.1)
-              : _nights(bad, clean, 40, 46.5),
-          imported: () async => const {},
+          read: (_, _) async => (
+            series: {
+              'rhr': _nights(bad, clean, 58.2, 55.1),
+              'rmssd': _nights(bad, clean, 40, 46.5),
+            },
+            imported: <String>{},
+          ),
           now: _now,
         );
 
@@ -328,7 +331,7 @@ void main() {
         theme: buildTheme(Brightness.light),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const Scaffold(body: AirNightsEntryCard()),
+        home: const Scaffold(body: AirNightsEntryCard(read: null)),
       ));
       await t.pumpAndSettle();
       expect(find.text('Air and your nights'), findsOneWidget);

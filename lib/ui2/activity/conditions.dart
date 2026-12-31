@@ -5,8 +5,14 @@
 // It never touches a stored zone, strain, calorie or score: those stay what the
 // band measured, and the note is the reader's reason to weigh them.
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import '../../gps/route_models.dart';
 import '../../integrations/weather.dart';
+
+Future<Map?> outdoorAirByDay() => pm25History();
+Future<bool> outdoorAirEnabled() => weatherEnabled();
+ValueListenable<bool> get outdoorAirSwitch => weatherSwitch;
 
 /// Feels-like at which the note appears. A population threshold, a candidate
 /// for personalization (heat tolerance differs a lot between people).
