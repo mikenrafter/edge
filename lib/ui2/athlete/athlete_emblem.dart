@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show rootBundle;
 
-import '../../compute/athlete_type.dart';
+import '../../days/core/athlete_type.dart';
 import '../skeleton/guide_plot.dart' show GuideDecoration;
 import '../theme.dart';
 import 'emblem_model.dart';

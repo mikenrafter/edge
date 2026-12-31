@@ -17,6 +17,7 @@ import '../models/activity_suggestion.dart';
 import '../days/core/manual_window.dart' show SessionSpan;
 import '../gps/route_models.dart';
 import 'journal_fields.dart';
+import '../days/core/athlete_type.dart' show AthleteReadings;
 import '../days/core/year_wrap_rows.dart';
 
 /// The single source of truth for "no step goal configured yet" (8k/day is
@@ -127,6 +128,10 @@ abstract class LocalRepository {
   /// whole history.
   Future<List<({int startTs, int? minutes})>> workoutStartsForStreak() =>
       throw UnimplementedError('re-layer: workoutStartsForStreak');
+
+  /// What the athlete type is read from, over the last 90 days of sessions.
+  Future<AthleteReadings> getAthleteReadings() =>
+      throw UnimplementedError('re-layer: getAthleteReadings');
 
   /// What the year wrap adds up for [year].
   Future<YearWrapRows> yearWrapRows(int year) =>

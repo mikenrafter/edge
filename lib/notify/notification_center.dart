@@ -36,13 +36,23 @@ import '../ai/reminder_plan.dart';
 import '../data/day_label.dart';
 import '../data/journal_fields.dart';
 import '../data/med_store.dart';
+import '../days/core/athlete_type.dart' show AthleteType;
 import '../l10n/clock_format.dart' show formatClockMinute;
+import 'athlete_type_watch.dart';
 import 'fired_keys.dart';
 import 'notification_event.dart';
 import 'notification_prefs.dart';
 import '../integrations/hue.dart' show hueWindDownAt;
 import 'notification_service.dart';
 import 'tap_router.dart';
+
+/// A derive finished: follow the athlete type and tell a change once. See
+/// [checkAthleteTypeChange], which [load] and [log] go to.
+Future<bool> athleteTypeChanged(
+  Future<AthleteType?> Function() load, {
+  void Function(String line)? log,
+}) =>
+    checkAthleteTypeChange(load, log: log);
 
 class NotificationCenter {
   NotificationCenter._();

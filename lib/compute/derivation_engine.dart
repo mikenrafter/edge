@@ -44,6 +44,11 @@ export '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../data/activity_store.dart';
 import '../store/core/reset_gate.dart';
 import '../days/core/activity_kind.dart' show ActivityKind;
+import '../days/core/athlete_type.dart'
+    show AthleteReadings, AthleteType, athleteTypeOf, kAthleteTypeSidesKey;
+import 'athlete_type.dart' show readAthleteReadings;
+import 'vo2max_standing_read.dart'
+    show kVo2maxStandingWindowSec, vo2maxAverageFor;
 import '../platform/prefs.dart';
 import '../platform/vitals_only.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1825,6 +1830,27 @@ class DerivationEngine {
       _running = false;
     }
   }
+
+  /// The readings behind the athlete type, off the stored session rows. Health,
+  /// the type's own screen and [athleteType] all use this, so they cannot
+  /// disagree.
+  static Future<AthleteReadings> athleteReadings() async {
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await LocalDb.clearPreGuardVo2maxEstimates();
+    final rows = await LocalDb.sessionsInRange(
+        nowSec - kVo2maxStandingWindowSec, nowSec);
+    await Prefs.ensureLoaded();
+    return readAthleteReadings(rows,
+        nowSec: nowSec,
+        decodeCurve: SeriesCodec.decodeCurve,
+        previous:
+            AthleteType.fromSides(Prefs.getString(kAthleteTypeSidesKey, '')));
+  }
+
+  /// The type those readings give for [profile], or null while one is missing.
+  static Future<AthleteType?> athleteType(Map<String, dynamic> profile) async =>
+      athleteTypeOf(await athleteReadings(), average: vo2maxAverageFor(profile))
+          .type;
 
   /// Run [body] under the derive latch if no pass is in flight, or return
   /// [busy] without running it. For opportunistic storage work (the

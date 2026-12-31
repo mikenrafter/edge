@@ -153,7 +153,6 @@ import '../gps/route_tracker.dart';
 import '../gps/screen_wake.dart';
 import '../data/local_repository_impl.dart';
 import '../data/series_codec.dart';
-import '../notify/athlete_type_watch.dart' show checkAthleteTypeChange;
 import '../notify/battery_forecast.dart';
 import '../notify/hr_threshold_alert.dart';
 import '../notify/habit_reminders.dart';
@@ -237,6 +236,7 @@ LocalRepositoryImpl createLocalRepository({
   wearableBeats: _wearableBeats,
   trainingZones: trainingZones,
   skinTempBaselineNights: skinTempBaselineNights,
+  athleteReadings: DerivationEngine.athleteReadings,
   commands: _ManualActivityCommands.new,
 );
 
@@ -428,7 +428,9 @@ class AppState extends ChangeNotifier {
     maybeNotifyRecoveryReady: () async {
       await _maybeNotifyRecoveryReady();
       // Its own guards are inside.
-      await checkAthleteTypeChange(user ?? const {}, log: _log);
+      final profile = user ?? const <String, dynamic>{};
+      await athleteTypeChanged(() => DerivationEngine.athleteType(profile),
+          log: _log);
     },
     runHealthExport: _runHealthExport,
     healthSyncEnabled: () => healthSyncEnabled,

@@ -1,14 +1,10 @@
 // The athlete type over time: which type was last resolved, which one the user
 // was last told about, and the note when those differ. The rules are in
-// lib/compute/athlete_type.dart.
+// lib/days/core/athlete_type.dart.
 import 'dart:async';
 
-
-import '../compute/athlete_type.dart';
-import '../compute/vo2max_standing_read.dart' show kVo2maxStandingWindowSec;
 import '../data/day_label.dart';
-import '../data/db.dart';
-import '../l10n/athlete_type_text.dart';
+import '../days/core/athlete_type.dart';
 import '../platform/prefs.dart' show Prefs;
 import '../platform/vitals_only.dart';
 import '../store/core/reset_gate.dart';
@@ -18,28 +14,11 @@ import 'notification_event.dart';
 import 'notification_prefs.dart';
 import 'tap_router.dart';
 
-/// The sides last resolved ([AthleteType.sides]): what the margins hold on to.
-/// Written only by [checkAthleteTypeChange]; the screens just read it.
-const String kAthleteTypeSidesKey = 'athlete_type.sides';
-
 /// The type the user was last told about, as `sides:count`; the count goes up
-/// each time it is set, so every change has its own number. Apart from the key
-/// above because a note held back by quiet hours has to be sent later, while
+/// each time it is set, so every change has its own number. Apart from
+/// [kAthleteTypeSidesKey] because a note held back by quiet hours has to be sent later, while
 /// the margins must already follow the new type.
 const String kAthleteTypeToldKey = 'athlete_type.told';
-
-/// The readings behind the type, off the stored session rows. Health, the
-/// type's own screen and the check below all use this, so they cannot disagree.
-Future<AthleteReadings> loadAthleteReadings() async {
-  final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-  await LocalDb.clearPreGuardVo2maxEstimates();
-  final rows =
-      await LocalDb.sessionsInRange(nowSec - kVo2maxStandingWindowSec, nowSec);
-  await Prefs.ensureLoaded();
-  return readAthleteReadings(rows,
-      nowSec: nowSec,
-      previous: AthleteType.fromSides(Prefs.getString(kAthleteTypeSidesKey, '')));
-}
 
 /// [checkAthleteTypeChange] is running. Derives can finish close together, and
 /// two checks reading the same stored type would both act on it. One asked for
@@ -50,14 +29,13 @@ Future<bool> Function()? _again;
 /// Store the current type and, when it is not the one the user was last told
 /// about, say so. Called after a derive, never by a screen. True iff a note was
 /// shown. The first type ever is stored silently, and a missing axis changes
-/// nothing. [load] is for tests.
+/// nothing. [load] reads the current type, null while an axis is missing.
 Future<bool> checkAthleteTypeChange(
-  Map<String, dynamic> profile, {
+  Future<AthleteType?> Function() load, {
   void Function(String line)? log,
-  Future<AthleteReadings> Function() load = loadAthleteReadings,
 }) async {
   if (_checking) {
-    _again = () => checkAthleteTypeChange(profile, log: log, load: load);
+    _again = () => checkAthleteTypeChange(load, log: log);
     return false;
   }
   _checking = true;
@@ -70,7 +48,7 @@ Future<bool> checkAthleteTypeChange(
     // READ. Reloaded: a headless run may have written these from its own
     // isolate, and a stale copy would tell the same change again.
     await Prefs.reload();
-    final type = athleteTypeOf(await load(), profile).type;
+    final type = await load();
     if (type == null || wiped()) return false;
     final (told, count) = _parseTold(Prefs.getString(kAthleteTypeToldKey, ''));
 

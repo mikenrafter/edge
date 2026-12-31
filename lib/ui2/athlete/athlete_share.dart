@@ -7,8 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../compute/athlete_type.dart';
-import '../../l10n/app_localizations.dart';
+import '../../days/core/athlete_type.dart';
 import '../activity/poster.dart';
 import '../activity/share.dart' show shareBoundary, shareOrigin;
 import '../grammar.dart';
@@ -16,6 +15,7 @@ import '../skeleton/guide_plot.dart' show GuideDecoration;
 import '../streak/streak_card.dart' show kStreakCardRatio;
 import '../theme.dart';
 import 'athlete_emblem.dart';
+import 'athlete_text.dart';
 import 'emblem_painter.dart';
 
 const _side = S.x5; // 20 pt, the story safe zone at the sides
@@ -62,12 +62,6 @@ Future<Map<PosterFormat, EmblemArt>> loadAthleteCardArt(AthleteType t) async {
   }
 }
 
-String _axis(AppLocalizations? l, AthleteAxis a) => switch (a) {
-      AthleteAxis.engine => l?.atypeEngine ?? 'Power',
-      AthleteAxis.rebound => l?.atypeRebound ?? 'Regen',
-      AthleteAxis.durability => l?.atypeDurability ?? 'Endurance',
-    };
-
 /// One line that shrinks rather than wraps or is cut. [base] is an F token
 /// scaled to [size]: the card is a poster with its own proportions.
 Widget _line(
@@ -103,18 +97,18 @@ Widget _line(
 /// with no emblem on it.
 class AthleteCard extends StatelessWidget {
   final AthleteType type;
+  final AthleteTexts texts;
   final PosterFormat format;
   final Color core;
   final EmblemArt? art;
-  const AthleteCard(this.type,
+  const AthleteCard(this.type, this.texts,
       {super.key, required this.format, required this.core, this.art});
 
   @override
   Widget build(BuildContext c) {
-    final l = AppLocalizations.of(c);
     final story = format == PosterFormat.story;
     final align = story ? Alignment.center : Alignment.centerLeft;
-    final high = l?.atypeHigh ?? 'High', low = l?.atypeLow ?? 'Low';
+    final high = texts.high, low = texts.low;
     final sides = {
       AthleteAxis.engine: type.engine,
       AthleteAxis.rebound: type.rebound,
@@ -125,7 +119,7 @@ class AthleteCard extends StatelessWidget {
           crossAxisAlignment:
               story ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           children: [
-            _line(_axis(l, a), F.cap,
+            _line(texts.axis(a), F.cap,
                 size: 10,
                 height: 13,
                 weight: FontWeight.w500,
@@ -141,7 +135,7 @@ class AthleteCard extends StatelessWidget {
         );
     final said = [
       for (final e in sides.entries)
-        '${_axis(l, e.key)} ${e.value ? high : low}',
+        '${texts.axis(e.key)} ${e.value ? high : low}',
     ].join(', ');
     return Semantics(
       image: true,
@@ -301,7 +295,8 @@ class _CardPainter extends CustomPainter implements GuideDecoration {
 /// is what is sent, so the emblem does not turn here.
 class AthleteShareScreen extends StatefulWidget {
   final AthleteType type;
-  const AthleteShareScreen(this.type, {super.key});
+  final AthleteTextsOf texts;
+  const AthleteShareScreen(this.type, this.texts, {super.key});
 
   @override
   State<AthleteShareScreen> createState() => _AthleteShareScreenState();
@@ -355,8 +350,7 @@ class _AthleteShareScreenState extends State<AthleteShareScreen> {
     // Both read the tree, so both are read before the first await.
     final origin = shareOrigin(context);
     final messenger = ScaffoldMessenger.of(context);
-    final failed = AppLocalizations.of(context)?.activityShareOpenFailed ??
-        'Could not open the share sheet.';
+    final failed = widget.texts(context).shareFailed;
     try {
       await shareBoundary(_card,
           pixelRatio: kStreakCardRatio,
@@ -373,7 +367,7 @@ class _AthleteShareScreenState extends State<AthleteShareScreen> {
   @override
   Widget build(BuildContext c) {
     final p = P.of(c);
-    final l = AppLocalizations.of(c);
+    final w = widget.texts(c);
     final hex = AthleteEmblems.specNow?.types[widget.type.name]?.color['core'];
     final core = hex == null ? C.orange : emblemColor(hex);
     return Scaffold(
@@ -383,7 +377,7 @@ class _AthleteShareScreenState extends State<AthleteShareScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: S.x4),
-              child: NavBar(l?.activityShareTitle ?? 'Share'),
+              child: NavBar(w.share),
             ),
             Expanded(
               child: ListView(
@@ -404,7 +398,7 @@ class _AthleteShareScreenState extends State<AthleteShareScreen> {
                             key: _card,
                             child: Material(
                               type: MaterialType.transparency,
-                              child: AthleteCard(widget.type,
+                              child: AthleteCard(widget.type, w,
                                   format: _format,
                                   core: core,
                                   art: _art[_format]),
@@ -423,7 +417,7 @@ class _AthleteShareScreenState extends State<AthleteShareScreen> {
                   ),
                   const SizedBox(height: S.x6),
                   BigButton(
-                    l?.activityShareTitle ?? 'Share',
+                    w.share,
                     icon: LucideIcons.share2,
                     color: core,
                     onTap: _ready ? _share : null,

@@ -34,7 +34,6 @@ import 'ui2/onboarding/welcome.dart';
 import 'ui2/profile/alarm.dart';
 import 'ui2/profile/profile.dart';
 import 'ui2/screens/ai_briefing.dart';
-import 'ui2/screens/athlete_type.dart';
 import 'ui2/screens/calm_breathing.dart';
 import 'ui2/screens/what_changed.dart';
 import 'ui2/screens/health_screen.dart';
@@ -606,7 +605,7 @@ Widget? screenForRoute(String route) => switch (routePath(route)) {
       // findings, which the app has been computing every night and delivering
       // only as a notification you could dismiss into nothing.
       kRouteRecap => const WhatChangedScreen(),
-      kRouteAthleteType => const AthleteTypeScreen(),
+      kRouteAthleteType => athleteTypeScreen(),
       _ => null,
     };
 

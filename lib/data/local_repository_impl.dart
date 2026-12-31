@@ -47,6 +47,7 @@ import 'json_fallback.dart' show crossdayInputFirstDateOf;
 import 'activity_store.dart';
 import '../models/activity_suggestion.dart';
 import '../days/core/activity_kind.dart' show ActivityKind;
+import '../days/core/athlete_type.dart' show AthleteReadings;
 import 'journal_fields.dart';
 import 'storage_operation.dart' show withStorageOperation;
 import '../band/core/device_catalogue.dart' show deviceLabel;
@@ -85,6 +86,7 @@ class LocalRepositoryImpl extends LocalRepository {
     required this.wearableBeats,
     required this.trainingZones,
     required this.skinTempBaselineNights,
+    required this.athleteReadings,
     required ManualActivityCommands Function(ManualSessionData) commands,
   }) {
     _commands = commands(ManualSessionData._(this));
@@ -98,6 +100,7 @@ class LocalRepositoryImpl extends LocalRepository {
   final Future<(List<double>, List<double>)> Function((String, String), int, int) wearableBeats;
   final TrainingZones trainingZones;
   final Future<int> Function() skinTempBaselineNights;
+  final Future<AthleteReadings> Function() athleteReadings;
 
   /// Reads the live AppState profile map (age/weight/height/sex/step_goal…).
   final Map<String, dynamic>? Function() getProfileMap;
@@ -2333,6 +2336,9 @@ class LocalRepositoryImpl extends LocalRepository {
   @override
   Future<List<({int startTs, int? minutes})>> workoutStartsForStreak() =>
       LocalDb.workoutStartsForStreak();
+
+  @override
+  Future<AthleteReadings> getAthleteReadings() => athleteReadings();
 
   @override
   Future<YearWrapRows> yearWrapRows(int year) async {

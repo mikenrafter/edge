@@ -2,8 +2,8 @@
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show NumberFormat;
+import '../days/core/athlete_type.dart';
 import 'app_localizations.dart';
-import 'athlete_type_text.dart';
 import 'sweep_text.dart';
 
 String uiText(BuildContext context, String text) =>
@@ -153,7 +153,7 @@ String localizedNotificationText(AppLocalizations? l, String text) {
     return l.notifFindingsCountTitle(int.parse(things[1]!));
   }
   if (text == 'Habit') return l.notifHabitTitle;
-  if (localizedAthleteTypeChange(l, text) case final changed?) return changed;
+  if (_localizedAthleteTypeChange(l, text) case final changed?) return changed;
   // The evening sweep notification's body is the finding line itself.
   final sweep = sweepText(l, text);
   if (sweep != text) return sweep;
@@ -916,4 +916,33 @@ String localizedText(AppLocalizations? l, String text) {
     "Wrist band" || "wrist optical" => l.devicesKindWristBand,
     _ => text,
   };
+}
+
+/// The line under an athlete type's name, for the screens and for the
+/// notification. English without localizations.
+String athleteTypeLine(AppLocalizations? l, AthleteType t) => l == null
+    ? t.line
+    : switch (t) {
+        AthleteType.gladiator => l.atypeGladiator,
+        AthleteType.raider => l.atypeRaider,
+        AthleteType.knight => l.atypeKnight,
+        AthleteType.berserker => l.atypeBerserker,
+        AthleteType.ranger => l.atypeRanger,
+        AthleteType.ninja => l.atypeNinja,
+        AthleteType.guardian => l.atypeGuardian,
+        AthleteType.adventurer => l.atypeAdventurer,
+      };
+
+/// [athleteTypeChangeBody] read back and translated, or null when [text] is
+/// something else.
+String? _localizedAthleteTypeChange(AppLocalizations l, String text) {
+  final m = RegExp(r'^(\w+) to (\w+)\. ').firstMatch(text);
+  if (m == null) return null;
+  for (final from in AthleteType.values.where((t) => t.label == m[1])) {
+    for (final to in AthleteType.values.where((t) => t.label == m[2])) {
+      if (text != athleteTypeChangeBody(from, to)) continue;
+      return l.atypeChangedBody(from.label, to.label, athleteTypeLine(l, to));
+    }
+  }
+  return null;
 }

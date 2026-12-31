@@ -20,19 +20,18 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:provider/provider.dart';
 
-import '../../compute/athlete_type.dart';
 import '../../compute/findings.dart';
 import '../../compute/vo2max_standing_read.dart';
 import '../../data/day_label.dart';
 import '../../data/db.dart';
 import '../../data/lab_catalogue.dart';
 import '../../data/local_repository.dart';
+import '../../days/core/athlete_type.dart';
 import '../../import/journal_csv_import.dart' show isValidDayLabel;
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
 import '../../models/metric.dart';
 import '../../models/payloads.dart' show todayHeadlineOf;
-import '../../notify/athlete_type_watch.dart' show loadAthleteReadings;
 import '../../state/app_state.dart';
 import '../../state/units_controller.dart';
 import '../../platform/vitals_only.dart';
@@ -40,6 +39,7 @@ import '../profile/profile.dart' show ProfileAvatar, SetRow, settingsGroup;
 import '../profile/wearable_numbers.dart'
     show WearableCells, kHealthWearableRows;
 import '../athlete/athlete_emblem.dart';
+import '../athlete/athlete_text.dart';
 import '../ui2.dart';
 import 'detail_load.dart';
 import '../guides/help_entry.dart';
@@ -249,7 +249,7 @@ class HealthData {
     // the screen is unaffected.
     AthleteReadings? athlete;
     try {
-      athlete = await loadAthleteReadings();
+      athlete = await repo.getAthleteReadings();
     } catch (_) {}
 
     return HealthData(
@@ -804,7 +804,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
         null => null,
         final t => AthleteEmblem(t, size: S.x10),
       },
-      onTap: () => go(c, const AthleteTypeScreen()),
+      onTap: () => go(c, athleteTypeScreen()),
     );
   }
 
@@ -1191,7 +1191,10 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       // A name read off three numbers, not a measurement: Vitals only drops it.
       if (d.athlete case final a? when !vitalsOnly) ...[
         const SizedBox(height: S.x3),
-        _athleteCard(c, athleteTypeOf(a, _liveProfile(c) ?? d.profile)),
+        _athleteCard(
+            c,
+            athleteTypeOf(a,
+                average: vo2maxAverageFor(_liveProfile(c) ?? d.profile))),
       ],
       for (final g in gaps) ...[const SizedBox(height: S.x3), g],
       // Only while the weather integration is on.
@@ -2164,4 +2167,51 @@ bool _cycleTrackingOn(BuildContext c) {
   } on ProviderNotFoundException {
     return false;
   }
+}
+
+/// The athlete type screen, with its texts and the average it is judged by.
+Widget athleteTypeScreen({AthleteResult? data}) => AthleteTypeScreen(
+    texts: athleteTexts, average: vo2maxAverageFor, data: data);
+
+/// The athlete type's texts in the app language, English without one.
+AthleteTexts athleteTexts(BuildContext c) {
+  final l = AppLocalizations.of(c);
+  return AthleteTexts(
+    title: l?.atypeTitle ?? 'Athlete type',
+    failedTitle: l?.wellnessLoadFailedTitle ?? 'This could not be read',
+    failedBody: l?.wellnessLoadFailedBody ??
+        'Reading your stored data failed. Nothing was deleted, this is '
+            'a read that went wrong, not missing data.',
+    tryAgain: l?.homeTryAgain ?? 'Try again',
+    share: l?.activityShareTitle ?? 'Share',
+    shareFailed:
+        l?.activityShareOpenFailed ?? 'Could not open the share sheet.',
+    noneTitle: l?.atypeNoneTitle ?? 'No type yet',
+    noneBody: (measured) =>
+        l?.atypeNoneBody(measured) ??
+        'A type needs all three readings below. $measured of 3 measured.',
+    line: (type) => athleteTypeLine(l, type),
+    readings: l?.atypeReadings ?? 'Your three readings',
+    axis: (a) => switch (a) {
+      AthleteAxis.engine => l?.atypeEngine ?? 'Power',
+      AthleteAxis.rebound => l?.atypeRebound ?? 'Regen',
+      AthleteAxis.durability => l?.atypeDurability ?? 'Endurance',
+    },
+    high: l?.atypeHigh ?? 'High',
+    low: l?.atypeLow ?? 'Low',
+    needs: (a) => switch (a) {
+      AthleteAxis.engine => l?.atypeNeedsEngine ??
+          'Needs a few outdoor runs with a route and heart rate, '
+              'and your age and sex in Profile',
+      AthleteAxis.rebound => l?.atypeNeedsRebound ??
+          'Needs 3 workouts with heart rate for at least a minute '
+              'after they end',
+      AthleteAxis.durability => l?.atypeNeedsDurability ??
+          'Needs 3 steady runs, walks, rides or rows of 30 minutes or '
+              'more, with heart rate',
+    },
+    closest: (axis) => l?.atypeClosest(axis) ?? 'Closest change: $axis',
+    window: l?.atypeWindow ??
+        'Estimated from your last 90 days of data. Adapts as you train.',
+  );
 }

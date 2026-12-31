@@ -84,7 +84,7 @@ import '../ui2.dart';
 import 'devices.dart';
 import 'profile.dart';
 import 'wearable_numbers.dart';
-import '../../compute/athlete_type.dart' show AthleteType;
+import '../../days/core/athlete_type.dart' show AthleteType;
 import '../athlete/athlete_emblem.dart';
 import '../athlete/athlete_share.dart' show AthleteCard;
 import '../streak/streak_gallery_award.dart';
@@ -855,10 +855,12 @@ Map<String, Widget> extraCases() => {
             AthleteEmblem(AthleteType.raider, size: s, turns: s == 72),
         ],
       ),
-      'athlete card, post': const AthleteCard(AthleteType.gladiator,
-          format: PosterFormat.post, core: C.orange),
-      'athlete card, story': const AthleteCard(AthleteType.adventurer,
-          format: PosterFormat.story, core: C.purple),
+      'athlete card, post': Builder(
+          builder: (c) => AthleteCard(AthleteType.gladiator, athleteTexts(c),
+              format: PosterFormat.post, core: C.orange)),
+      'athlete card, story': Builder(
+          builder: (c) => AthleteCard(AthleteType.adventurer, athleteTexts(c),
+              format: PosterFormat.story, core: C.purple)),
       // The edge treatment that tells a horizontal row it continues. Swept
       // rather than photographed because the state worth seeing is the one a
       // still cannot hold: it is ABSENT when the content fits, present when it
