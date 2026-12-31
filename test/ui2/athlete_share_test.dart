@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:openstrap_edge/compute/athlete_type.dart';
+import 'package:openstrap_edge/days/core/athlete_type.dart';
 import 'package:openstrap_edge/ui2/activity/poster.dart' show PosterFormat;
 import 'package:openstrap_edge/ui2/athlete/athlete_share.dart';
 import 'package:openstrap_edge/ui2/athlete/emblem_painter.dart';
-import 'package:openstrap_edge/ui2/screens/athlete_type.dart';
+import 'package:openstrap_edge/ui2/screens/health_screen.dart';
 import 'package:openstrap_edge/ui2/streak/streak_card.dart'
     show kStreakCardRatio;
 import 'package:openstrap_edge/ui2/ui2.dart';
@@ -20,7 +20,10 @@ void main() {
     testWidgets('${f.name}: all eight fit and say their sides', (t) async {
       for (final type in AthleteType.values) {
         await pumpAthlete(t,
-            Center(child: AthleteCard(type, format: f, core: C.orange)));
+            Center(
+                child: Builder(
+                    builder: (c) => AthleteCard(type, athleteTexts(c),
+                        format: f, core: C.orange))));
         expect(t.takeException(), isNull, reason: type.label);
         expect(t.getSize(find.byType(AthleteCard)), f.size);
         expect(find.text(type.label), findsOneWidget);
@@ -46,8 +49,9 @@ void main() {
           Center(
             child: RepaintBoundary(
               key: key,
-              child: AthleteCard(AthleteType.raider,
-                  format: f, core: C.orange, art: art![f]),
+              child: Builder(
+                  builder: (c) => AthleteCard(AthleteType.raider, athleteTexts(c),
+                      format: f, core: C.orange, art: art![f])),
             ),
           ));
       await t.runAsync(() async {
@@ -69,7 +73,7 @@ void main() {
   });
 
   testWidgets('the share screen: the button waits for the emblem', (t) async {
-    await pumpAthlete(t, const AthleteShareScreen(AthleteType.guardian));
+    await pumpAthlete(t, const AthleteShareScreen(AthleteType.guardian, athleteTexts));
     BigButton button() => t.widget<BigButton>(find.byType(BigButton));
     expect(button().onTap, isNull);
     await pumpUntil(t, () => button().onTap != null);
@@ -86,13 +90,14 @@ void main() {
 
   testWidgets('the way in is there for a full type only', (t) async {
     await pumpAthlete(
-        t, AthleteTypeScreen(data: athleteResult(AthleteType.ninja)));
+        t, athleteTypeScreen(data: athleteResult(AthleteType.ninja)));
     expect(find.byIcon(LucideIcons.share2), findsOneWidget);
     await pumpAthlete(
         t,
-        AthleteTypeScreen(
+        KeyedSubtree(
             key: UniqueKey(),
-            data: athleteResult(AthleteType.ninja, partial: true)));
+            child: athleteTypeScreen(
+                data: athleteResult(AthleteType.ninja, partial: true))));
     expect(find.byIcon(LucideIcons.share2), findsNothing);
   });
 }

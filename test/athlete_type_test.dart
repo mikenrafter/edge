@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/athlete_type.dart';
 import 'package:openstrap_edge/compute/vo2max_standing_read.dart';
+import 'package:openstrap_edge/data/series_codec.dart';
+import 'package:openstrap_edge/days/core/athlete_type.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/platform/vitals_only.dart';
-import 'package:openstrap_edge/ui2/screens/athlete_type.dart';
+import 'package:openstrap_edge/ui2/athlete/athlete_share.dart';
 import 'package:openstrap_edge/ui2/screens/health_screen.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +32,9 @@ AthleteReadings _r({double? vo2 = 60, double? hrr = 25, double? drift = 2,
       driftCount: drift == null ? 0 : driftCount,
       previous: previous,
     );
+
+AthleteResult _typeOf(AthleteReadings r, Map<String, dynamic> profile) =>
+    athleteTypeOf(r, average: vo2maxAverageFor(profile));
 
 /// A session whose heart rate is 140 for the first [split] minutes, then
 /// [later]. Minutes in [missing] have no point in the stored curve.
@@ -70,7 +75,7 @@ void main() {
         (false, false, false): 'Adventurer',
       };
       names.forEach((k, name) {
-        final r = athleteTypeOf(
+        final r = _typeOf(
             _r(vo2: k.$1 ? 60 : 40, hrr: k.$2 ? 25 : 10, drift: k.$3 ? 2 : 9),
             _man20);
         expect(r.type?.label, name);
@@ -78,11 +83,11 @@ void main() {
     });
 
     test('on the line: engine and rebound are high, durability is not', () {
-      final r = athleteTypeOf(_r(vo2: 54.4, hrr: 18, drift: 5), _man20);
+      final r = _typeOf(_r(vo2: 54.4, hrr: 18, drift: 5), _man20);
       expect(r.axes[AthleteAxis.engine]!.high, isTrue);
       expect(r.axes[AthleteAxis.rebound]!.high, isTrue);
       expect(r.axes[AthleteAxis.durability]!.high, isFalse);
-      final under = athleteTypeOf(_r(vo2: 54.3, hrr: 17.9, drift: 4.9), _man20);
+      final under = _typeOf(_r(vo2: 54.3, hrr: 17.9, drift: 4.9), _man20);
       expect(under.axes[AthleteAxis.engine]!.high, isFalse);
       expect(under.axes[AthleteAxis.rebound]!.high, isFalse);
       expect(under.axes[AthleteAxis.durability]!.high, isTrue);
@@ -94,7 +99,7 @@ void main() {
         (_r(hrr: null), AthleteAxis.rebound),
         (_r(drift: null), AthleteAxis.durability),
       ]) {
-        final out = athleteTypeOf(r, _man20);
+        final out = _typeOf(r, _man20);
         expect(out.axes.containsKey(axis), isFalse);
         expect(out.measured, 2);
         expect(out.type, isNull);
@@ -103,7 +108,7 @@ void main() {
     });
 
     test('two readings are not enough for rebound or durability', () {
-      final r = athleteTypeOf(_r(hrrCount: 2, driftCount: 2), _man20);
+      final r = _typeOf(_r(hrrCount: 2, driftCount: 2), _man20);
       expect(r.axes.keys, [AthleteAxis.engine]);
     });
 
@@ -113,15 +118,15 @@ void main() {
         {'age': 20},
         {'sex': 'm'},
       ]) {
-        final r = athleteTypeOf(_r(), p);
+        final r = _typeOf(_r(), p);
         expect(r.axes.containsKey(AthleteAxis.engine), isFalse);
       }
     });
 
     test('the closest change is the smallest share of its threshold', () {
-      expect(athleteTypeOf(_r(hrr: 18.5), _man20).closest, AthleteAxis.rebound);
-      expect(athleteTypeOf(_r(vo2: 54), _man20).closest, AthleteAxis.engine);
-      expect(athleteTypeOf(_r(drift: 5.1), _man20).closest,
+      expect(_typeOf(_r(hrr: 18.5), _man20).closest, AthleteAxis.rebound);
+      expect(_typeOf(_r(vo2: 54), _man20).closest, AthleteAxis.engine);
+      expect(_typeOf(_r(drift: 5.1), _man20).closest,
           AthleteAxis.durability);
     });
 
@@ -150,7 +155,7 @@ void main() {
 
     test('every axis holds its side, durability the other way round', () {
       AthleteType? type(AthleteType was, double vo2, double hrr, double drift) =>
-          athleteTypeOf(
+          _typeOf(
                   _r(vo2: vo2, hrr: hrr, drift: drift, previous: was), _man20)
               .type;
       // Just past all three lines, from both ends.
@@ -172,7 +177,8 @@ void main() {
 
   group('readings', () {
     AthleteReadings read(List<Map<String, dynamic>> rows) =>
-        readAthleteReadings(rows, nowSec: _now);
+        readAthleteReadings(rows,
+        nowSec: _now, decodeCurve: SeriesCodec.decodeCurve);
 
     test('nothing stored reads as nothing', () {
       final r = read(const []);
@@ -268,7 +274,7 @@ void main() {
     testWidgets('a full type shows its name, line, sides and closest change',
         (t) async {
       await pump(t,
-          AthleteTypeScreen(data: athleteTypeOf(_r(hrr: 18.5), _man20)));
+          athleteTypeScreen(data: _typeOf(_r(hrr: 18.5), _man20)));
       expect(find.text('Gladiator'), findsOneWidget);
       expect(
           find.text('High power, fast regen, strong endurance.'),
@@ -289,7 +295,7 @@ void main() {
 
     testWidgets('a low axis says Low', (t) async {
       await pump(
-          t, AthleteTypeScreen(data: athleteTypeOf(_r(drift: 9), _man20)));
+          t, athleteTypeScreen(data: _typeOf(_r(drift: 9), _man20)));
       expect(find.text('Raider'), findsOneWidget);
       expect(find.text('High'), findsNWidgets(2));
       expect(find.text('Low'), findsOneWidget);
@@ -297,7 +303,7 @@ void main() {
 
     testWidgets('a missing axis: no name, and what it needs', (t) async {
       await pump(t,
-          AthleteTypeScreen(data: athleteTypeOf(_r(hrr: null), _man20)));
+          athleteTypeScreen(data: _typeOf(_r(hrr: null), _man20)));
       expect(find.text('No type yet'), findsOneWidget);
       expect(find.textContaining('2 of 3 measured'), findsOneWidget);
       expect(find.textContaining('Needs 3 workouts with heart rate'),
@@ -307,7 +313,7 @@ void main() {
     });
 
     testWidgets('nothing measured: all three say so', (t) async {
-      await pump(t, const AthleteTypeScreen(data: AthleteResult({})));
+      await pump(t, athleteTypeScreen(data: const AthleteResult({})));
       expect(find.textContaining('0 of 3 measured'), findsOneWidget);
       expect(find.textContaining('Needs '), findsNWidgets(3));
     });
@@ -315,11 +321,55 @@ void main() {
     testWidgets('a failed read is an error with a retry, not an empty state',
         (t) async {
       // No repository above the screen, so its read fails.
-      await pump(t, const AthleteTypeScreen());
+      await pump(t, athleteTypeScreen());
       expect(find.text('This could not be read'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
       expect(find.text('No type yet'), findsNothing);
     });
+
+    for (final (name, screen, texts) in [
+      (
+        'type',
+        () => athleteTypeScreen(data: _typeOf(_r(drift: 9), _man20)),
+        (AppLocalizations l) => [
+              l.atypeTitle, l.atypeRaider, l.atypeReadings, l.atypeEngine, //
+              l.atypeRebound, l.atypeDurability, l.atypeLow, l.atypeWindow,
+            ],
+      ),
+      (
+        'share',
+        () => const AthleteShareScreen(AthleteType.raider, athleteTexts),
+        (AppLocalizations l) => [
+              l.atypeEngine, l.atypeRebound, l.atypeDurability, l.atypeLow, //
+            ],
+      ),
+    ]) {
+      testWidgets('the open $name screen follows a language change', (t) async {
+        t.view.physicalSize = const Size(1200, 3600);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final locale = ValueNotifier(const Locale('en'));
+        addTearDown(locale.dispose);
+        final home = screen();
+        await t.pumpWidget(ValueListenableBuilder(
+            valueListenable: locale,
+            builder: (_, value, _) => MaterialApp(
+                  theme: buildTheme(Brightness.light),
+                  locale: value,
+                  localizationsDelegates:
+                      AppLocalizations.localizationsDelegates,
+                  supportedLocales: AppLocalizations.supportedLocales,
+                  home: home,
+                )));
+        for (final code in ['en', 'de', 'es']) {
+          locale.value = Locale(code);
+          await t.pumpAndSettle();
+          for (final text in texts(lookupAppLocalizations(Locale(code)))) {
+            expect(find.text(text), findsOneWidget, reason: '$code: $text');
+          }
+        }
+      });
+    }
 
     testWidgets('the Health card: name, partial count, unread, Vitals only',
         (t) async {

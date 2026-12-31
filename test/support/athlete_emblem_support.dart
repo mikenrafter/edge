@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/compute/athlete_type.dart';
+import 'package:openstrap_edge/days/core/athlete_type.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/ui2/athlete/athlete_emblem.dart';
 import 'package:openstrap_edge/ui2/theme.dart';

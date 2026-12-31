@@ -150,6 +150,8 @@ const _indirectKeys = <String, List<String>>{
   'lib/notify/device_alerts.dart:key': [
     'device_alerts.last_charge_event_ts', 'device_alerts.last_charge_wall_sec',
     'device_alerts.charge_shown_day', 'device_alerts.low_armed_mask'],
+  'lib/notify/athlete_type_watch.dart:kAthleteTypeSidesKey': [
+    'athlete_type.sides'], // declared in days/core/athlete_type.dart
   'lib/notify/notification_center.dart:prefsKey': [
     'last_recovery_notif_day', 'last_stepgoal_day'],
   'lib/health/health_import_state.dart:what.key': [

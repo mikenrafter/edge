@@ -1,7 +1,7 @@
 // Where the athlete type emblem shows, and when it can be turned.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/compute/athlete_type.dart';
+import 'package:openstrap_edge/days/core/athlete_type.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/athlete/athlete_emblem.dart';
 import 'package:openstrap_edge/ui2/screens/athlete_type.dart';
@@ -22,7 +22,7 @@ void main() {
   testWidgets('a full type has its emblem, and it turns and comes back',
       (t) async {
     await pumpAthlete(
-        t, AthleteTypeScreen(data: athleteResult(AthleteType.raider)));
+        t, athleteTypeScreen(data: athleteResult(AthleteType.raider)));
     final emblem = t.widget<AthleteEmblem>(find.byType(AthleteEmblem));
     expect(emblem.type, AthleteType.raider);
     expect(emblem.size, closeTo(288, .01), reason: '72% of 400');
@@ -52,7 +52,7 @@ void main() {
     testWidgets('$name with large text: nothing overflows, all reachable',
         (t) async {
       await pumpAthlete(
-          t, AthleteTypeScreen(data: athleteResult(AthleteType.adventurer)),
+          t, athleteTypeScreen(data: athleteResult(AthleteType.adventurer)),
           screen: screen, textScale: 3.1);
       await pumpUntil(t, () => emblemDrawn(t));
       expect(t.takeException(), isNull);
@@ -66,7 +66,7 @@ void main() {
   testWidgets('on the emblem, up and down scrolls and sideways turns',
       (t) async {
     await pumpAthlete(
-        t, AthleteTypeScreen(data: athleteResult(AthleteType.raider)),
+        t, athleteTypeScreen(data: athleteResult(AthleteType.raider)),
         screen: const Size(390, 500));
     await pumpUntil(t, () => emblemDrawn(t));
     double at() => t
@@ -85,7 +85,7 @@ void main() {
   testWidgets('a partial type has none', (t) async {
     await pumpAthlete(
         t,
-        AthleteTypeScreen(
+        athleteTypeScreen(
             data: athleteResult(AthleteType.raider, partial: true)));
     await t.pump();
     expect(find.text('No type yet'), findsOneWidget);
@@ -94,7 +94,7 @@ void main() {
 
   testWidgets('reduced motion: the still, and nothing to drag', (t) async {
     await pumpAthlete(
-        t, AthleteTypeScreen(data: athleteResult(AthleteType.raider)),
+        t, athleteTypeScreen(data: athleteResult(AthleteType.raider)),
         reducedMotion: true);
     await pumpUntil(t, () => emblemDrawn(t));
     expect(gesture, findsNothing);

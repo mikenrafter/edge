@@ -2,9 +2,9 @@
 // file of its own because a file that was read once stays in memory.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/compute/athlete_type.dart';
+import 'package:openstrap_edge/days/core/athlete_type.dart';
 import 'package:openstrap_edge/ui2/athlete/athlete_emblem.dart';
-import 'package:openstrap_edge/ui2/screens/athlete_type.dart';
+import 'package:openstrap_edge/ui2/screens/health_screen.dart';
 
 import '../support/athlete_emblem_support.dart';
 
@@ -14,7 +14,7 @@ void main() {
     messenger.setMockMessageHandler('flutter/assets', (_) async => null);
     addTearDown(() => messenger.setMockMessageHandler('flutter/assets', null));
     await pumpAthlete(
-        t, AthleteTypeScreen(data: athleteResult(AthleteType.knight)));
+        t, athleteTypeScreen(data: athleteResult(AthleteType.knight)));
     await pumpUntil(
         t, () => t.getSize(find.byType(AthleteEmblem)) == Size.zero);
     expect(find.text('Knight'), findsOneWidget);

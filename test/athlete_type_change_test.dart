@@ -7,9 +7,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/compute/athlete_type.dart';
+import 'package:openstrap_edge/compute/vo2max_standing_read.dart';
+import 'package:openstrap_edge/days/core/athlete_type.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
-import 'package:openstrap_edge/l10n/athlete_type_text.dart';
 import 'package:openstrap_edge/l10n/display_text.dart';
 import 'package:openstrap_edge/notify/athlete_type_watch.dart';
 import 'package:openstrap_edge/notify/notification_center.dart';
@@ -20,6 +20,15 @@ import 'package:openstrap_edge/sync/reset_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _man20 = <String, dynamic>{'age': 20, 'sex': 'm'};
+
+/// The app's own call, with [load] in place of the stored sessions.
+Future<bool> _check(Future<AthleteReadings> Function() load,
+        {void Function(String line)? log}) =>
+    athleteTypeChanged(
+        () async => athleteTypeOf(await load(),
+                average: vo2maxAverageFor(_man20))
+            .type,
+        log: log);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +54,7 @@ void main() {
 
   /// One check with the readings a real load would return.
   Future<bool> check({double? hrr = 25, double drift = 2}) =>
-      checkAthleteTypeChange(_man20, load: () async {
+      _check(() async {
         final prefs = await SharedPreferences.getInstance();
         return AthleteReadings(
           vo2max: 60,
@@ -132,7 +141,7 @@ void main() {
     await start();
     await check();
     final hold = Completer<void>();
-    final first = checkAthleteTypeChange(_man20, load: () async {
+    final first = _check(() async {
       await hold.future;
       return const AthleteReadings(
           vo2max: 60, hrrBpm: 25, hrrCount: 3, driftPct: 2, driftCount: 3,
@@ -148,7 +157,7 @@ void main() {
 
   test('a reset during the check: nothing shown, nothing written', () async {
     await start({kAthleteTypeSidesKey: 'HHH', kAthleteTypeToldKey: 'HHH:1'});
-    final fired = await checkAthleteTypeChange(_man20, load: () async {
+    final fired = await _check(() async {
       ResetGate.enter();
       await (await SharedPreferences.getInstance()).clear();
       ResetGate.leave();
@@ -205,7 +214,7 @@ void main() {
   test('Vitals only turned on while the check runs withdraws the note',
       () async {
     await start({kAthleteTypeSidesKey: 'HHH', kAthleteTypeToldKey: 'HHH'});
-    final fired = await checkAthleteTypeChange(_man20, load: () async {
+    final fired = await _check(() async {
       await (await SharedPreferences.getInstance())
           .setBool(Prefs.vitalsOnly, true);
       return const AthleteReadings(
@@ -220,8 +229,8 @@ void main() {
     await start({kAthleteTypeSidesKey: 'HHH', kAthleteTypeToldKey: 'HHH'});
     final log = <String>[];
     expect(
-        await checkAthleteTypeChange(_man20,
-            log: log.add, load: () async => throw StateError('no database')),
+        await _check(() async => throw StateError('no database'),
+            log: log.add),
         isFalse);
     expect(shown, isEmpty);
     expect(log.single, contains('no database'));
