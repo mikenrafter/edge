@@ -18,6 +18,7 @@ import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository_impl.dart';
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
+import 'package:openstrap_edge/l10n/locale_controller.dart';
 import 'package:openstrap_edge/models/payloads.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show readinessBand;
 import 'package:openstrap_edge/ui2/charts.dart' show Hypnogram, SleepStage;
@@ -733,6 +734,18 @@ void main() {
           'No night long enough to score was recorded.');
       expect(await why({'activity_state': 'ready'}),
           'No night long enough to score was recorded.');
+    });
+
+    test('the coach target uses the display separator without a widget tree', () async {
+      final controller = LocaleController.seed('de')..useForPresentation();
+      addTearDown(controller.dispose);
+      await WidgetService.push(TodayData.fromJson({
+        'daily': {'strain': 9.1},
+        'coach': {
+          'strain_target': {'value': 11.56, 'low': 9, 'high': 14},
+        },
+      }));
+      expect(written['coach_line'], 'Ziel: Strain 11,6');
     });
 
     test('the coach line gives the strain target Home gives', () async {
