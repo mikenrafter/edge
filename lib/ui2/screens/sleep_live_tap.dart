@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
 import '../../l10n/clock_format.dart';
-import '../../state/live_sleep_policy.dart';
+import '../../days/core/live_sleep_policy.dart';
 import '../ui2.dart';
 import 'home_screen.dart' show clockOfTs;
 

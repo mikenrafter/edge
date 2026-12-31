@@ -1,6 +1,6 @@
 // The quit tracker's windows and night-count gates.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/compute/quit_compare.dart';
+import 'package:openstrap_edge/days/core/quit_compare.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 
 /// [n] nights ending on [last], each worth [v].

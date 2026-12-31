@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/state/live_sleep_policy.dart';
+import 'package:openstrap_edge/days/core/live_sleep_policy.dart';
 
 int _s(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
 

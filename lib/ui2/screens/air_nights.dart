@@ -10,7 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../compute/air_nights.dart';
+import '../../days/core/air_nights.dart';
 import '../../data/day_label.dart';
 import '../../data/db.dart';
 import '../../integrations/weather.dart';

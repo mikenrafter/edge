@@ -50,7 +50,7 @@ import 'journal_fields.dart';
 import 'storage_operation.dart' show withStorageOperation;
 import '../band/core/device_catalogue.dart' show deviceLabel;
 import 'local_repository.dart';
-import 'year_wrap_rows.dart';
+import '../days/core/year_wrap_rows.dart';
 import 'series_codec.dart';
 import '../gps/route_models.dart';
 import '../gps/route_math.dart' as rmath;

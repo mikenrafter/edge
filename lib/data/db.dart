@@ -84,7 +84,7 @@ import 'nutrition_store.dart';
 import 'observation.dart';
 import 'series_codec.dart';
 import 'substrate_archive.dart';
-import 'year_wrap_rows.dart';
+import '../days/core/year_wrap_rows.dart';
 
 part 'db_export.dart';
 part 'db_restore_open.dart';

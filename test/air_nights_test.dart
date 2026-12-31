@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:openstrap_edge/compute/air_nights.dart';
+import 'package:openstrap_edge/days/core/air_nights.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/integrations/weather.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';

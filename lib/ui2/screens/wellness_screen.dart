@@ -24,7 +24,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../compute/quit_compare.dart' show quitDayNumber;
+import '../../days/core/quit_compare.dart' show quitDayNumber;
 import '../../data/db.dart';
 import 'package:intl/intl.dart';
 

@@ -71,7 +71,7 @@ import '../cloud/companion_client.dart';
 import '../compute/derivation_engine.dart';
 import '../compute/derive_scheduler.dart';
 import '../compute/inputs/garmin_inputs.dart' show isWearableFamily;
-import '../compute/rep_exercises.dart';
+import '../days/core/rep_exercises.dart';
 import '../compute/rep_session.dart';
 import '../compute/inputs/canonical.dart'
     show
@@ -128,7 +128,7 @@ import 'back_to_sleep.dart';
 import '../ui2/activity/live.dart' show LiveDraft;
 import 'workout_controller.dart';
 import 'smart_wake.dart';
-import 'live_sleep_policy.dart';
+import '../days/core/live_sleep_policy.dart';
 import '../platform/prefs.dart';
 import '../platform/vitals_only.dart';
 import '../ble/adapters/signals.dart' show InputSignal;

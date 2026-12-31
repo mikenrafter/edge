@@ -1,7 +1,7 @@
 // Quit tracker: a person's own nights before a quit date against the last week.
 // Means and counts over stored nightly values, nothing more.
 
-import '../data/day_label.dart';
+import '../../data/day_label.dart';
 
 const int kQuitBeforeDays = 14;
 const int kQuitNowDays = 7;

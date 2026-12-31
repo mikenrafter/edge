@@ -4,7 +4,7 @@
 // each time the screen opens. A description of two groups of nights: it says
 // nothing about why they differ, and it is never written anywhere.
 
-import '../data/day_label.dart';
+import '../../data/day_label.dart';
 
 /// Daily mean PM2.5 (ug/m3) above which a day counts as bad air: the top of the
 /// US EPA 24-hour "moderate" band, so anything over it is AQI 101 or more.

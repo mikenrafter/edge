@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
-import 'package:openstrap_edge/data/year_wrap_rows.dart';
+import 'package:openstrap_edge/days/core/year_wrap_rows.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/yearwrap/wrap_entry.dart';

@@ -3,7 +3,7 @@
 import 'dart:math' as math;
 
 import 'package:openstrap_edge/data/day_label.dart';
-import 'package:openstrap_edge/data/year_wrap_rows.dart';
+import 'package:openstrap_edge/days/core/year_wrap_rows.dart';
 
 class FakeYear {
   final int year;

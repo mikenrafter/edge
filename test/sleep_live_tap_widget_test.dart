@@ -8,7 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
-import 'package:openstrap_edge/state/live_sleep_policy.dart';
+import 'package:openstrap_edge/days/core/live_sleep_policy.dart';
 import 'package:openstrap_edge/ui2/screens/sleep_live_tap.dart';
 
 /// The wake tap stores the night without a database.

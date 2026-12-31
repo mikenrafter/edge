@@ -17,7 +17,7 @@ import '../models/activity_suggestion.dart';
 import '../days/core/manual_window.dart' show SessionSpan;
 import '../gps/route_models.dart';
 import 'journal_fields.dart';
-import 'year_wrap_rows.dart';
+import '../days/core/year_wrap_rows.dart';
 
 /// The single source of truth for "no step goal configured yet" (8k/day is
 /// the commonly-cited optimal benefit/cost ratio for step count). Both the

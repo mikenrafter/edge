@@ -4,7 +4,7 @@
 import 'dart:math' as math;
 
 import '../../data/day_label.dart';
-import '../../data/year_wrap_rows.dart';
+import '../../days/core/year_wrap_rows.dart';
 import '../activity/catalogue.dart';
 
 /// The year on offer, and whether it is still running.

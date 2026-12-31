@@ -48,7 +48,7 @@ import 'investigate.dart';
 import 'metric_detail.dart';
 import 'naps.dart';
 import 'rough_night.dart';
-import '../../state/live_sleep_policy.dart' show LiveSleepResult;
+import '../../days/core/live_sleep_policy.dart' show LiveSleepResult;
 import 'sleep_live_tap.dart';
 
 /// Nights of history before a personal normal is claimed at all. Below this the

@@ -14,7 +14,7 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/health/health_nap_export.dart';
 import 'package:openstrap_edge/state/app_state.dart';
-import 'package:openstrap_edge/state/live_sleep_policy.dart';
+import 'package:openstrap_edge/days/core/live_sleep_policy.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 
 /// Answers every day with the one detected night it holds.

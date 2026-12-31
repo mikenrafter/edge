@@ -1,5 +1,5 @@
-import '../compute/nap_edits.dart' show manualNapWindowIsValid;
-import '../data/day_label.dart';
+import '../../data/day_label.dart';
+import 'nap_edits.dart' show manualNapWindowIsValid;
 
 /// What a "going to bed" / "I'm awake" pair of taps means. Pure: no clock, no
 /// storage, so the edge cases are testable.
