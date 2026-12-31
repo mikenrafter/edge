@@ -211,6 +211,16 @@ void main() {
       expect(priorityPath, isNot(contains('shouldAttemptHealthExport(')));
     });
 
+    test('the priority sleep write is skipped once sync is off', () {
+      final source = File('lib/health/health_export.dart').readAsStringSync();
+      final beforeWrite = source.substring(
+        source.indexOf('final found = await findDuePrioritySleepDay('),
+        source.indexOf('await exportPrioritySleepBeforeBulk('),
+      );
+
+      expect(beforeWrite, contains('stillEnabled()'));
+    });
+
     test('priority success leaves shared retry state for the bulk export', () {
       final source = File('lib/health/health_export.dart').readAsStringSync();
       final priorityCallback = source.substring(
@@ -381,6 +391,44 @@ void main() {
         previousWake: DateTime(2026, 8, 9, 1),
       )!;
       expect(overlapping.start, DateTime(2026, 8, 8, 12));
+    });
+
+    test("a night that woke after noon stops short of the next day's night", () {
+      // Sunday's sleep ran 03:00-12:30, Monday's starts Sun 23:30: Sunday's
+      // window runs to Monday noon.
+      final night = HealthSleepSession(
+        start: DateTime(2026, 8, 9, 3),
+        end: DateTime(2026, 8, 9, 12, 30),
+        stages: const [],
+      );
+      ({DateTime start, DateTime end}) window(DateTime? nextOnset) =>
+          sleepCleanupWindow(
+            dayStart: DateTime(2026, 8, 9),
+            night: night,
+            nextOnset: nextOnset,
+          )!;
+
+      final clamped = window(DateTime(2026, 8, 9, 23, 30));
+      // Reaches back past the onset: an earlier export of this night may have
+      // started at 02:00.
+      expect(clamped.start, DateTime(2026, 8, 8, 12));
+      expect(clamped.end, DateTime(2026, 8, 9, 23, 29, 59));
+      // But not into Saturday's night when that one also woke after noon.
+      expect(
+        sleepCleanupWindow(
+          dayStart: DateTime(2026, 8, 9),
+          night: night,
+          previousWake: DateTime(2026, 8, 8, 13),
+        )!.start,
+        DateTime(2026, 8, 8, 13, 0, 1),
+      );
+
+      expect(window(null).end, DateTime(2026, 8, 10, 12));
+      // An onset inside this night is not a separate night.
+      expect(
+        window(DateTime(2026, 8, 9, 12)).end,
+        DateTime(2026, 8, 10, 12),
+      );
     });
 
     test(
@@ -739,13 +787,19 @@ void main() {
         writer: MethodChannelHealthConnectSleepSessionWriter(channel: channel),
       );
       final wake = DateTime(2026, 8, 4, 14);
+      final next = DateTime(2026, 8, 5, 23, 30);
 
       expect(
-        await exporter.replace(_overnightBundle(), previousWake: wake),
+        await exporter.replace(
+          _overnightBundle(),
+          previousWake: wake,
+          nextOnset: next,
+        ),
         isTrue,
       );
       final args = (calls.single.arguments as Map).cast<String, Object?>();
       expect(args['previousWake'], wake.millisecondsSinceEpoch);
+      expect(args['nextOnset'], next.millisecondsSinceEpoch);
     });
 
     test(
@@ -1282,6 +1336,7 @@ class _RecordingClearWriter implements HealthConnectSleepSessionWriter {
   Future<bool> replace(
     HealthSleepSession session, {
     DateTime? previousWake,
+    DateTime? nextOnset,
   }) async => true;
 
   @override

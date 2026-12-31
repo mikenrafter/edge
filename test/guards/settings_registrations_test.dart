@@ -99,6 +99,7 @@ void main() {
       expect(folder.contents, isNotEmpty);
       expect(File('lib/${folder.creator}').existsSync(), isTrue);
     }
-    expect(folders, hasLength(18));
+    expect(folders, contains(('import/import_container.dart', 'tmp.path/file_picker')));
+    expect(folders, hasLength(20));
   });
 }

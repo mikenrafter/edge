@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import '../../l10n/date_text.dart';
@@ -34,11 +35,12 @@ import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/metric.dart' show whyFromNote;
 import '../../state/app_state.dart';
+import '../profile/settings.dart' show EditProfile;
 import '../screens/detail_load.dart';
 import '../screens/journal_compose.dart' show OsTextField;
 import '../screens/metric_detail.dart' show detailScaffold;
 import '../ui2.dart';
-import 'catalogue.dart' show activityByName;
+import 'catalogue.dart' show activityByName, zonesWhy;
 
 /// 'YYYY-MM-DD' → '3 Aug'. Returns the raw label if it does not parse — a date
 /// we cannot format is still better than dropping the attribution.
@@ -185,7 +187,7 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
   /// and falls straight back to the computed default; it is never discarded
   /// silently, only when the user asks for the computed set back.
   Future<void> _editManualZones(BuildContext c, ZonesData d,
-      {List<String>? seed}) async {
+      {List<String>? seed, String? message}) async {
     final app = c.read<AppState>();
     final current = (app.user?['hr_zone_bounds'] as List?)
         ?.map((v) => (v as num).round())
@@ -205,6 +207,7 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
     final saved = await showModalBottomSheet<bool>(
       context: c,
       isScrollControlled: true,
+      useSafeArea: true,
       sheetAnimationStyle: sheetMotion(c),
       backgroundColor: P.of(c).card,
       shape: const RoundedRectangleBorder(
@@ -228,11 +231,29 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
             Text(l?.activityZonesEditYourOwnTitle ?? 'Set your own zones',
                 style: F.head.copyWith(color: P.of(s).ink)),
             const SizedBox(height: S.x2),
+            // Why the last Save was refused. In the sheet, because a snackbar
+            // goes to the page under it; at the top, because the fields can
+            // outgrow the screen.
+            if (message != null) ...[
+              Semantics(
+                liveRegion: true,
+                child: Text(message,
+                    style: F.cap.copyWith(color: P.of(s).on(C.red))),
+              ),
+              const SizedBox(height: S.x2),
+            ],
             Text(
               l?.activityZonesEditYourOwnBody ??
                   'Five bpm thresholds, lowest to highest — where each zone '
                       'starts. Clear all five to go back to the zones we '
                       'compute for you.',
+              style: F.cap.copyWith(color: P.of(s).ink3, height: 1.4),
+            ),
+            const SizedBox(height: S.x1),
+            Text(
+              l?.activityZonesManualHidesChart ??
+                  'While your own zones are set, the 28-day intensity chart '
+                      'is hidden.',
               style: F.cap.copyWith(color: P.of(s).ink3, height: 1.4),
             ),
             const SizedBox(height: S.x4),
@@ -242,7 +263,10 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
                 label:
                     l?.supplementZoneStartsAt(i + 1, localizedText(l, names[i])) ??
                     'Z${i + 1} · ${names[i]} starts at',
-                hint: l?.activityZonesBpmUnit ?? 'bpm',
+                // the edge in force now, so one change needs no recall
+                hint: d.zones.length == 5
+                    ? '${d.zones[i].lo} ${l?.activityZonesBpmUnit ?? 'bpm'}'
+                    : l?.activityZonesBpmUnit ?? 'bpm',
                 keyboard: TextInputType.number,
               ),
               const SizedBox(height: S.x3),
@@ -259,56 +283,43 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
     // Not disposed: the sheet's exit animation still builds the fields after
     // this returns, and a bare controller holds nothing once they are gone.
     if (saved != true || !c.mounted) return;
+    // Refused: the sheet again, with what was typed and why.
+    Future<void> again(String why) => _editManualZones(c, d,
+        seed: [for (final x in ctrls) x.text], message: why);
     final bad = [
       for (var i = 0; i < 5; i++) if (typed[i].bad) 'Z${i + 1}',
     ];
-    if (bad.isNotEmpty) {
-      sayUnreadable(c, bad);
-      return _editManualZones(c, d, seed: [for (final x in ctrls) x.text]);
-    }
+    if (bad.isNotEmpty) return again(unreadableText(c, bad));
     // A refused prefs write rethrows from updateProfile; say so and put the
     // typed numbers back instead of losing them.
     Future<void> save(Object? bounds) async {
+      final previous = app.user;
       try {
         await app.updateProfile({'hr_zone_bounds': bounds});
       } catch (_) {
         if (!c.mounted) return;
-        ScaffoldMessenger.of(c).showSnackBar(SnackBar(
-          content: Text(l?.wellnessCouldNotSave ?? 'Could not save. Try again.'),
-        ));
-        return _editManualZones(c, d, seed: [for (final x in ctrls) x.text]);
+        return again(l?.wellnessCouldNotSave ?? 'Could not save. Try again.');
       }
+      unawaited(app.rederiveAfterBodyEdit(previous));
       if (mounted) await load(LoadCause.background);
     }
 
     final allBlank = typed.every((t) => t.blank);
     if (allBlank) return save(null);
     if (typed.any((t) => t.blank)) {
-      if (mounted) {
-        ScaffoldMessenger.of(c).showSnackBar(SnackBar(
-          content: Text(l?.activityZonesNeedAllFive ??
-              'All five thresholds are needed, lowest to highest. Nothing '
-                  'was saved.'),
-        ));
-      }
-      if (!c.mounted) return;
-      return _editManualZones(c, d, seed: [for (final x in ctrls) x.text]);
+      return again(l?.activityZonesNeedAllFive ??
+          'All five thresholds are needed, lowest to highest. Nothing '
+              'was saved.');
     }
     final vals = [for (final t in typed) t.value!.round()];
     if (!validManualZoneBounds(vals)) {
-      if (mounted) {
-        ScaffoldMessenger.of(c).showSnackBar(SnackBar(
-          content: Text(vals.last > kHrHardCeilBpm
-              ? (l?.activityZonesTooHigh ??
-                  "The top threshold can't be above $kHrHardCeilBpm bpm. "
-                      'Nothing was saved.')
-              : l?.activityZonesMustAscend ??
+      return again(vals.last > kHrHardCeilBpm
+          ? (l?.activityZonesTooHigh ??
+              "The top threshold can't be above $kHrHardCeilBpm bpm. "
+                  'Nothing was saved.')
+          : l?.activityZonesMustAscend ??
               'Each zone must start higher than the last, at 30 bpm or '
-                  'above. Nothing was saved.'),
-        ));
-      }
-      if (!c.mounted) return;
-      return _editManualZones(c, d, seed: [for (final x in ctrls) x.text]);
+                  'above. Nothing was saved.');
     }
     return save(vals);
   }
@@ -334,12 +345,8 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
         const SizedBox(height: S.x2),
         StatusCard(
           l?.wellnessLoadFailedTitle ?? 'This could not be read',
-          // NOT `homeLoadFailedBody`: this screen reads zone anchors, not a
-          // stored day, so "the stored day failed to load" would name the wrong
-          // thing. The generic body says what actually failed.
           l?.wellnessLoadFailedBody ??
-              'Reading your stored data failed. Nothing was deleted — this is a '
-                  'read that went wrong, not missing data.',
+              'Nothing was deleted.',
           fix: l?.homeTryAgain ?? 'Try again',
           icon: LucideIcons.databaseZap,
           onFix: () => load(LoadCause.retry),
@@ -385,7 +392,7 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
       return StatusCard(
         l?.activityZonesNoCeilingTitle ?? 'No measured ceiling yet',
         why != null
-            ? '$why$tail'
+            ? '${localizedText(l, why)}$tail'
             : (l?.activityZonesNoCeilingDefaultBody ??
                     'We only count a high reading the band held for 15 seconds while '
                         'you were moving. A one-second spike is not a heart '
@@ -417,8 +424,8 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l?.activityZonesHighestSeenLabel ?? 'HIGHEST WE HAVE SEEN',
-              style: F.over.copyWith(color: p.ink3)),
+          Text(l?.activityZonesHighestSeenLabel ?? 'Highest we have seen',
+              style: F.cap.copyWith(color: p.ink3)),
           const SizedBox(height: S.x2),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -458,7 +465,9 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
       // field, and nothing changed. It is offered now only when the age really
       // is missing, which is the only state in which it does anything.
       final why = whyFromNote(d.note, unit: 'days');
-      final noAge = (d.age ?? 0) <= 0;
+      // The repository's note also covers an implausible stored age.
+      final noAge =
+          (d.age ?? 0) <= 0 || (d.note?.contains('name=age') ?? false);
       return StatusCard(
         l?.activityZonesNoZonesTitle ?? 'No zones yet',
         why ??
@@ -469,6 +478,13 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
                 : (l?.activityZonesNoZonesDefaultBody ??
                     'Nothing recorded says why there are no zone edges yet.')),
         fix: noAge ? (l?.activityZonesAddAgeFix ?? 'Add your age in Profile') : '',
+        onFix: noAge
+            ? () async {
+                await Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const EditProfile()));
+                if (mounted) await load(LoadCause.background);
+              }
+            : null,
         icon: LucideIcons.activity,
       );
     }
@@ -557,6 +573,8 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
       case 'tanaka':
         return l?.activityZonesAnchorTanaka(max ?? 0) ??
             'From $max bpm, estimated from your age, so it can be 20 bpm out. The zones move once the band sees a hard enough session.';
+      case 'entered':
+        return zonesWhy(d.source, max, l);
       case 'manual':
         return l?.activityZonesAnchorManual ??
             'Set by you, not computed — these five thresholds override '
@@ -643,8 +661,7 @@ class _ZonesDetailState extends DetailState<ZonesDetail, ZonesData> {
     final summary = l?.activityZonesShapeSummary(
             d.distEasy, d.distModerate, d.distHard, d.distSessions) ??
         '${d.distEasy} min easy, ${d.distModerate} moderate, '
-            '${d.distHard} hard, over ${d.distSessions} recorded sessions. A '
-            'description, not a target.';
+            '${d.distHard} hard, over ${d.distSessions} recorded sessions.';
     return '$shape $summary';
   }
 }

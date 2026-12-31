@@ -82,9 +82,12 @@ Future<List<Map<String, dynamic>>> _ldbImportedMeasurementsOfKinds(
 Future<List<Map<String, dynamic>>> _ldbImportedWorkouts(
   DatabaseExecutor db,
   int limit,
+  int? sinceTs,
 ) async {
   return db.query(
     'imported_workout',
+    where: sinceTs == null ? null : 'start_ts >= ?',
+    whereArgs: sinceTs == null ? null : [sinceTs],
     orderBy: 'start_ts DESC',
     limit: limit,
   );

@@ -484,8 +484,8 @@ void main() {
     await LocalDb.addLiveCoverage(100, 160, 100, day, deviceId: 'a');
     await LocalDb.addLiveCoverage(250, 240, 80, day);
     await LocalDb.addLiveCoverage(300, 300, 40, day, source: 'legacy');
-    expect(await LocalDb.hasLiveCoverageWindow(250, 240), isFalse);
-    expect(await LocalDb.hasLiveCoverageWindow(300, 310), isTrue);
+    expect(await LocalDb.hasLiveCoverageWindow(250, 240, source: 'band'), isFalse);
+    expect(await LocalDb.hasLiveCoverageWindow(300, 310, source: 'legacy'), isTrue);
     await LocalDb.replacePhoneCoverageForDay(day, [
       (startTs: 100, endTs: 220, steps: 160),
       (startTs: 200, endTs: 180, steps: 10),

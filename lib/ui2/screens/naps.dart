@@ -34,10 +34,13 @@ import '../../data/db.dart';
 import '../../data/local_repository.dart';
 import '../../health/health_nap_export.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/activity_suggestion.dart' show ActivityKind;
 import '../../models/metric.dart' show whyFromNote;
 import '../../state/app_state.dart';
+import '../../platform/vitals_only.dart';
 import '../ui2.dart';
-import 'detected_activities.dart' show NapAutoLogRow;
+import 'detected_activities.dart'
+    show DetectedActivitiesScreen, NapAutoLogRow;
 import 'detail_load.dart';
 import 'home_screen.dart' show clockOfTs, hm;
 import 'metric_detail.dart' show dayNavRow, detailScaffold, pickDay;
@@ -51,6 +54,7 @@ class NapsData {
     this.note,
     this.judged = false,
     this.rejected = const [],
+    this.pending = false,
   });
 
   final String? day;
@@ -74,10 +78,26 @@ class NapsData {
   /// reversible. A suppression nobody can see is one nobody can undo.
   final List<Map<String, dynamic>> rejected;
 
+  /// A nap on [day] still waits for an answer, or was just confirmed or logged
+  /// and its review has not reached [naps] yet, so an empty list is not "no
+  /// naps".
+  final bool pending;
+
   static Future<NapsData> load(LocalRepository repo, {String? want}) async {
     final days = await repo.availableDays();
     final day = pickDay(days, want, todayLabel()) ?? todayLabel();
+    // Before the list: a review that lands in between is then in the list.
+    final reviewQueued = await LocalDb.activityReviewQueued(day);
     final d = await repo.getDayNaps(day);
+    final edits = await LocalDb.napEdits(day);
+    var pending =
+        reviewQueued && edits.any((r) => r['source'] != 'rejected');
+    try {
+      pending = pending || (await repo.pendingActivities()).any((s) =>
+          s.kind == ActivityKind.nap &&
+          dayLabelOf(DateTime.fromMillisecondsSinceEpoch(s.startTs * 1000)) ==
+              day);
+    } catch (_) {/* the list above says it could not load */}
     return NapsData(
       day: day,
       days: days,
@@ -89,9 +109,10 @@ class NapsData {
       note: d['note'] as String?,
       judged: d['naps'] is List,
       rejected: [
-        for (final r in await LocalDb.napEdits(day))
+        for (final r in edits)
           if (r['source'] == 'rejected') r,
       ],
+      pending: pending,
     );
   }
 }
@@ -105,8 +126,15 @@ class NapsScreen extends StatefulWidget {
   State<NapsScreen> createState() => _NapsScreenState();
 }
 
-class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
+class _NapsScreenState extends DetailState<NapsScreen, NapsData>
+    with RevisionReload {
   _NapsScreenState() : super('naps');
+
+  /// A nap confirmed above lands in the day's list once its review has run.
+  @override
+  void reload() {
+    if (handed == null && !_busy) load(LoadCause.background);
+  }
 
   bool _busy = false;
   String? _failed;
@@ -203,13 +231,31 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
         });
       });
 
-  Future<void> _restore(String day, int start) => _edit(day, () async {
-        await HealthNapExporter.shared.synchronized(() async {
-          await LocalDb.deleteNapEdit(day, start);
-          // "Put it back" restores the row as 'confirmed' — re-export it.
-          await HealthNapExporter.exportNapRow(dayId: day, startTs: start);
-        });
+  Future<void> _restore(String day, int start, int end) async {
+    // The hours may have been logged again since the removal. The nap itself
+    // is still listed when the removal has not been re-analysed yet.
+    if (_refuseOverlap(start, end, except: start)) return;
+    await _edit(day, () async {
+      await HealthNapExporter.shared.synchronized(() async {
+        await LocalDb.deleteNapEdit(day, start);
+        // "Put it back" restores the row as 'confirmed' — re-export it.
+        await HealthNapExporter.exportNapRow(dayId: day, startTs: start);
       });
+    });
+  }
+
+  /// Says why and returns true when the window overlaps a nap on this day.
+  bool _refuseOverlap(int start, int end, {int? except}) {
+    final others = [
+      for (final n in model.last?.naps ?? const <Map<String, dynamic>>[])
+        if (except == null || n['start'] != except) n,
+    ];
+    if (!napOverlapsExisting(start, end, others)) return false;
+    setState(() => _failed = AppLocalizations.of(context)?.napsOverlap ??
+        'That overlaps a nap already on this day. '
+            'Remove that one first, rather than counting the same hour twice.');
+    return true;
+  }
 
   /// Two pickers on the day being shown. Deliberately not a duration: people
   /// remember when they lay down and when they got up, not how long it was.
@@ -255,12 +301,7 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
           "That nap hasn't finished yet. Log it once you're awake.");
       return;
     }
-    if (napOverlapsExisting(s, e, model.last?.naps ?? const [])) {
-      setState(() => _failed = l?.napsOverlap ??
-          'That overlaps a nap already on this day. '
-              'Remove that one first, rather than counting the same hour twice.');
-      return;
-    }
+    if (_refuseOverlap(s, e)) return;
     if (await LocalDb.napOverlapsMainSleep(s, e)) {
       if (!mounted) return;
       setState(() => _failed = l?.napsOverlapsSleep ??
@@ -302,8 +343,7 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
         StatusCard(
           l?.wellnessLoadFailedTitle ?? 'This could not be read',
           l?.wellnessLoadFailedBody ??
-              'Reading your stored data failed. Nothing was deleted — this is '
-                  'a read that went wrong, not missing data.',
+              'Nothing was deleted.',
           fix: l?.homeTryAgain ?? 'Try again',
           icon: LucideIcons.databaseZap,
           onFix: () => load(LoadCause.retry),
@@ -319,6 +359,7 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
       ]);
     }
     return detailScaffold(c, l?.napsTitle ?? 'Naps', [
+      const DetectedActivitiesScreen.inline(ActivityKind.nap),
       ...dayNavRow(requestedDay, model.last?.days ?? const [], showDay),
       detailBody(c, (d) {
         final day = d.day;
@@ -331,19 +372,20 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
             l?.napsNoReadingTitle ?? 'No nap reading for this day',
             whyFromNote(d.note, unit: 'days') ??
                 l?.napsNoReadingBody ??
-                    'Naps are worked out from the same 1 Hz recording the rest of '
-                        'the day is, and this day does not have enough of it.',
+                    'This day has not been checked for naps.',
             icon: LucideIcons.circleHelp,
           )
-        else if (d.naps.isEmpty)
-          StatusCard(
-            l?.napsEmptyTitle ?? 'No naps on this day',
-            l?.napsEmptyBody ??
-                'Nothing on this day was still enough, for long enough, with the '
-                    'heart-rate dip that goes with sleeping through it.',
-            icon: LucideIcons.sun,
-          )
-        else ...[
+        else if (d.naps.isEmpty) ...[
+          // The card above is asking about a nap on this day.
+          if (!d.pending)
+            StatusCard(
+              l?.napsEmptyTitle ?? 'No naps on this day',
+              l?.napsEmptyBody ??
+                  'Nothing on this day was still enough, for long enough, with the '
+                      'heart-rate dip that goes with sleeping through it.',
+              icon: LucideIcons.sun,
+            ),
+        ] else ...[
           Surface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -359,14 +401,18 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
               ],
             ),
           ),
-          if (d.napMin != null) ...[
+          if (d.napMin != null &&
+              !VitalsOnlyMode.instance.hides('sleep_need')) ...[
             const SizedBox(height: S.x3),
             Text(
               // The number that MOVES, said plainly, because that is why the
               // edit is a recompute: these minutes come off tonight's sleep
               // need and your sleep debt one for one.
-              l?.napsCountsToward(hm(d.napMin)) ??
-                  '${hm(d.napMin)} of nap counts toward tonight’s sleep need.',
+              day == todayLabel()
+                  ? (l?.napsCountsToward(hm(d.napMin)) ??
+                      '${hm(d.napMin)} of nap counts toward tonight’s sleep need.')
+                  : (l?.napsCountedThatDay(hm(d.napMin)) ??
+                      '${hm(d.napMin)} of nap counted toward that day’s sleep need.'),
               style: F.cap.copyWith(color: p.ink3, height: 1.5),
             ),
           ],
@@ -396,19 +442,20 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final r in d.rejected) ...[
-                    Row(children: [
-                      Expanded(
-                        child: Text(
-                          '${clockOfTs(r['start_ts'] as num)} – '
-                          '${clockOfTs(r['end_ts'] as num)}',
-                          style: F.body.copyWith(color: p.ink2),
-                        ),
+                    _besideOrBelow(
+                      c,
+                      Text(
+                        '${clockOfTs(r['start_ts'] as num)} – '
+                        '${clockOfTs(r['end_ts'] as num)}',
+                        style: F.body.copyWith(color: p.ink2),
                       ),
                       Pressable(
                         onTap: _busy
                             ? null
                             : () => _restore(
-                                day!, (r['start_ts'] as num).toInt()),
+                                day!,
+                                (r['start_ts'] as num).toInt(),
+                                (r['end_ts'] as num).toInt()),
                         semanticLabel:
                             l?.napsPutBackSemantic ?? 'Put this nap back',
                         child: Text(l?.napsPutBackLabel ?? 'Put it back',
@@ -416,7 +463,7 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
                                 color: p.on(C.blue),
                                 fontWeight: FontWeight.w600)),
                       ),
-                    ]),
+                    ),
                   ],
                 ],
               ),
@@ -435,21 +482,24 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
     ]);
   }
 
+  /// The action sits beside the text, and under it at big text, where a long
+  /// label would otherwise take the width first.
+  Widget _besideOrBelow(BuildContext c, Widget text, Widget action) =>
+      bigText(c)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [text, action])
+          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: text),
+              const SizedBox(width: S.x2),
+              action,
+            ]);
+
   Widget _nap(BuildContext c, P p, String day, Map<String, dynamic> nap) {
     final l = AppLocalizations.of(c);
     final mine = nap['source'] == 'manual';
     final mins = nap['duration_min'] as int?;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: S.x1),
-          child: Icon(mine ? LucideIcons.userCheck : LucideIcons.moon,
-              size: 16, color: p.on(mine ? C.green : C.indigo)),
-        ),
-        const SizedBox(width: S.x3),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final about = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
               '${clockOfTs(nap['start'] as num)} – '
               '${clockOfTs(nap['end'] as num)}',
@@ -472,10 +522,8 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
                           '${hm(mins)} asleep · detected')),
               style: F.cap.copyWith(color: p.ink3),
             ),
-          ]),
-        ),
-        const SizedBox(width: S.x2),
-        Pressable(
+          ]);
+    final action = Pressable(
           onTap: _busy
               ? null
               : () async {
@@ -483,7 +531,7 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
                       !await confirmRemove(c,
                           title: l?.napsDeleteConfirmTitle ?? 'Delete this nap?',
                           body: l?.napsDeleteConfirmBody ??
-                              'It no longer counts toward tonight’s sleep need, and it is removed from Health if sync is on. You can log it again.',
+                              'It is removed from your naps, and from Health if sync is on. You can log it again.',
                           remove: l?.napsDeleteLabel ?? 'Delete')) {
                     return;
                   }
@@ -498,7 +546,17 @@ class _NapsScreenState extends DetailState<NapsScreen, NapsData> {
                   : (l?.napsNotANapLabel ?? 'Not a nap'),
               style: F.cap
                   .copyWith(color: p.on(C.blue), fontWeight: FontWeight.w600)),
+        );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: S.x1),
+          child: Icon(mine ? LucideIcons.userCheck : LucideIcons.moon,
+              size: 16, color: p.on(mine ? C.green : C.indigo)),
         ),
+        const SizedBox(width: S.x3),
+        Expanded(child: _besideOrBelow(c, about, action)),
       ],
     );
   }

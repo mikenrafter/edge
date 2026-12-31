@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'dart:async';
+import 'dart:convert' show base64Decode;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -18,6 +19,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 import 'package:openstrap_edge/ui2/activity/poster.dart';
@@ -48,11 +50,8 @@ void main() {
     setMapTilesAllowed(true);
   });
 
-  group('the tile fetch is consented, not assumed', () {
-    // The app's whole positioning is that nothing leaves the device, and a
-    // tile request is addressed BY WHERE THE ROUTE IS — so opening the share
-    // sheet used to tell openstreetmap.org roughly where the session was,
-    // before the user had touched anything.
+  group('the tile fetch obeys its switch', () {
+    // A tile request is addressed BY WHERE THE ROUTE IS.
     test('no consent, no request — and the card still draws', () async {
       setMapTilesAllowed(false);
       expect(
@@ -67,15 +66,14 @@ void main() {
       );
     });
 
-    // The default is the `false` fallback in [mapTilesAllowed] — a key that
-    // was never written reads off, which is what a fresh install is. It cannot
-    // be asserted here because `Prefs` caches its store for the process.
-    test('a yes given for the old openstreetmap.org prompt is not consent',
-        () {
-      setMapTilesAllowed(false);
-      Prefs.setBool('share.map_tiles', true);
-      expect(mapTilesAllowed, isFalse);
+    test('on until switched off, and an old no still holds', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      await Prefs.reload();
+      expect(mapTilesAllowed, isTrue);
       Prefs.setBool('share.map_tiles', false);
+      expect(mapTilesAllowed, isFalse);
+      setMapTilesAllowed(true);
+      expect(mapTilesAllowed, isTrue);
     });
 
     test('the switch is persisted, and off means off', () {
@@ -304,6 +302,48 @@ void main() {
     expect(find.textContaining('12.42'), findsOneWidget);
   });
 
+  testWidgets('an already sized photo is not wrapped again', (t) async {
+    final photo = ResizeImage(
+        MemoryImage(_png),
+        width: 100,
+        height: 100,
+        policy: ResizeImagePolicy.fit);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: Scaffold(body: Center(child: PosterCard(_run, photo: photo))),
+      ),
+    );
+    expect(t.widget<Image>(find.byType(Image)).image, same(photo));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a lifted total is named, and no padlock is exported', (t) async {
+    final at = DateTime(2026, 8, 13, 18, 20);
+    await t.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.dark),
+        home: Scaffold(
+          body: Center(
+            child: PosterCard(ActivityResult(
+              allActivities.firstWhere((a) => archOf(a) == Arch.strength),
+              start: at,
+              duration: const Duration(minutes: 40),
+              private: true,
+              strength: StrengthLog([
+                LoggedSet('bench_press', 8, loadKg: 80, at: at),
+                LoggedSet('pull_up', 9, at: at),
+              ]),
+            )),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Volume of the loaded sets'), findsOneWidget);
+    expect(find.byIcon(LucideIcons.lock), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('the poster draws without a basemap', (t) async {
     // The no-signal card. It must render the route on its own surface and
     // keep every number, rather than showing a hole where the map was.
@@ -379,6 +419,45 @@ void main() {
     expect(canvas.draws, greaterThan(n));
   });
 
+  test('a route over the antimeridian is framed, not the whole world',
+      () async {
+    final tmp = Directory.systemTemp.createTempSync('tiles');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    PathProviderPlatform.instance = _TmpPaths(tmp.path);
+    resetTileCache();
+    addTearDown(resetTileCache);
+    // The tiles around the dateline, from the cache: no network here.
+    final f = routeFrame(
+        loLat: -16.81,
+        hiLat: -16.80,
+        loLng: 179.99,
+        hiLng: 180.01,
+        width: 300,
+        height: 300)!;
+    expect(f.zoom, greaterThan(10));
+    final n = 1 << f.zoom;
+    for (var x = f.x0; x < f.x1; x++) {
+      for (var y = f.y0; y < f.y1; y++) {
+        (await tileCacheFile(f.zoom, x % n, y))!.writeAsBytesSync(_png);
+      }
+    }
+    final m = await buildRouteMosaic(
+        const [(-16.80, 179.99), (-16.805, 179.999), (-16.81, -179.99)],
+        width: 300,
+        height: 300,
+        bg: C.n900,
+        ink: C.white);
+    expect(m, isNotNull);
+    addTearDown(m!.dispose);
+    for (final o in m.path) {
+      expect(o.dx, inInclusiveRange(0, 300));
+      expect(o.dy, inInclusiveRange(0, 300));
+    }
+    // West to east, across a good part of the card.
+    expect(m.path[1].dx, greaterThan(m.path[0].dx));
+    expect(m.path[2].dx - m.path[0].dx, greaterThan(100));
+  });
+
   test('tile cache init drops pre-carto tiles and keeps carto ones', () async {
     final tmp = Directory.systemTemp.createTempSync('tiles');
     addTearDown(() => tmp.deleteSync(recursive: true));
@@ -395,6 +474,10 @@ void main() {
     expect(f.existsSync(), isTrue);
   });
 }
+
+final _png = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk'
+    'YPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
 
 class _CountingCanvas implements Canvas {
   // Blurred per-segment lines; the pins' own soft shadow is not counted.

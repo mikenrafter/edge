@@ -13,9 +13,12 @@
 // the house form for "the number exists but the series behind the picture does
 // not".
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../coach/coach_engine.dart' show ChartSpec;
 import '../../l10n/app_localizations.dart';
 import '../../l10n/clock_format.dart' show formatClockOf;
 import '../ui2.dart';
@@ -29,19 +32,7 @@ List<dynamic> _list(dynamic v) {
   return const [];
 }
 
-double? _num(dynamic v) {
-  if (v == null) return null;
-  if (v is num) return v.isFinite ? v.toDouble() : null;
-  if (v is String) {
-    final d = double.tryParse(v.trim());
-    if (d != null) return d.isFinite ? d : null;
-    // '62 ms' — units glued on. Take the first number.
-    final m = RegExp(r'-?\d+(\.\d+)?').firstMatch(v);
-    return m == null ? null : double.tryParse(m.group(0)!);
-  }
-  if (v is Map) return _num(v['value'] ?? v['y'] ?? v['v']);
-  return null;
-}
+double? _num(dynamic v) => ChartSpec.asNum(v);
 
 String _str(dynamic v) => v == null ? '' : v.toString();
 
@@ -178,8 +169,10 @@ class CoachFigure extends StatelessWidget {
     if (axis == null) {
       return _frame(c, title, unit, const SizedBox.shrink(), empty: const NoData());
     }
-    final l = AppLocalizations.of(c);
     final inks = _inks(p);
+    // Each painter spreads its own list over the full width, so a short series
+    // is padded to the longest to keep every value at its own x position.
+    final n = series.map((s) => s.values.length).reduce(math.max);
     return _frame(
       c,
       title,
@@ -191,7 +184,10 @@ class CoachFigure extends StatelessWidget {
               child: CustomPaint(
                 size: Size.infinite,
                 painter: LineChart(
-                  series[i].values,
+                  [
+                    ...series[i].values,
+                    for (var k = series[i].values.length; k < n; k++) null,
+                  ],
                   inks[i % inks.length],
                   // A filled area reads as a quantity from a baseline, so it is
                   // only honest for ONE series against a stated axis.
@@ -205,34 +201,52 @@ class CoachFigure extends StatelessWidget {
       ),
       yAxis: axis,
       xLabels: _xLabels(spec['x_labels'] ?? spec['labels'] ?? spec['x']),
-      legend: series.length < 2
-          ? const []
-          : [
-              for (var i = 0; i < series.length; i++)
-                (
-                  series[i].name.isEmpty
-                      ? (l?.coachFiguresSeriesN(i + 1) ?? 'Series ${i + 1}')
-                      : series[i].name,
-                  inks[i % inks.length],
-                ),
-            ],
+      legend: _legend(c, p, series),
       series: series.length == 1 ? series.first.values : const [],
     );
+  }
+
+  /// Names the marks when there is more than one series to tell apart.
+  List<(String, Color)> _legend(BuildContext c, P p, List<_Series> series) {
+    if (series.length < 2) return const [];
+    final l = AppLocalizations.of(c);
+    final inks = _inks(p);
+    return [
+      for (var i = 0; i < series.length; i++)
+        (
+          series[i].name.isEmpty
+              ? (l?.coachFiguresSeriesN(i + 1) ?? 'Series ${i + 1}')
+              : series[i].name,
+          inks[i % inks.length],
+        ),
+    ];
   }
 
   // ── bars ───────────────────────────────────────────────────────────────────
   Widget _bars(BuildContext c, P p, String title, String unit) {
     final series = _seriesOf(spec);
-    final d = series.isEmpty ? _values(spec['values']) : series.first.values;
+    final sets = series.isEmpty
+        ? [_values(spec['values'])]
+        : [for (final s in series) s.values];
+    // Several series sit side by side: one slot each per x position, then an
+    // empty slot between groups.
+    final many = sets.length > 1;
+    final groups = sets.map((s) => s.length).reduce(math.max);
+    final stride = many ? sets.length + 1 : 1;
+    // Past this [Bars] merges neighbouring slots on a phone, which would put
+    // two series in one column.
+    if (many && groups * stride > 72) return _lines(c, p, title, unit);
+    final inks = _inks(p);
     // Bars are measured from a baseline; a bar axis that does not include zero
     // is the truncated-axis lie with the truncation hidden.
     final finite = [
-      for (final v in d)
-        if (v != null && v.isFinite) v,
+      for (final d in sets)
+        for (final v in d)
+          if (v != null && v.isFinite) v,
     ];
     final axis = finite.isEmpty
         ? null
-        : AxisSpec.of(finite, floor: 0, format: axisFixedOrInt);
+        : AxisSpec.of(finite, floor: 0, ceil: 0, format: axisFixedOrInt);
     if (axis == null) {
       return _frame(c, title, unit, const SizedBox.shrink(), empty: const NoData());
     }
@@ -240,13 +254,31 @@ class CoachFigure extends StatelessWidget {
       c,
       title,
       unit,
-      CustomPaint(
-        size: Size.infinite,
-        painter: Bars(d, p.on(C.blue), axis: axis),
+      Stack(
+        children: [
+          for (var i = 0; i < sets.length; i++)
+            Positioned.fill(
+              child: CustomPaint(
+                size: Size.infinite,
+                painter: Bars(
+                  many
+                      ? [
+                          for (var g = 0; g < groups; g++)
+                            for (var k = 0; k < stride; k++)
+                              k == i && g < sets[i].length ? sets[i][g] : null,
+                        ]
+                      : sets[i],
+                  inks[i % inks.length],
+                  axis: axis,
+                ),
+              ),
+            ),
+        ],
       ),
       yAxis: axis,
       xLabels: _xLabels(spec['x_labels'] ?? spec['labels'] ?? spec['x']),
-      series: d,
+      legend: _legend(c, p, series),
+      series: many ? const [] : sets.first,
     );
   }
 
@@ -272,10 +304,12 @@ class CoachFigure extends StatelessWidget {
     // from the longest one — they are on different clocks — so compacting the
     // nulls out of a lane with one missing reading would make the whole lane
     // silently disappear.
-    final lanes = [
+    // Filtered as whole series, so each lane keeps its own name.
+    final drawn = [
       for (final s in series)
-        if (s.values.any((v) => v != null && v.isFinite)) s.values,
+        if (s.values.any((v) => v != null && v.isFinite)) s,
     ];
+    final lanes = [for (final s in drawn) s.values];
     if (lanes.isEmpty) {
       return _frame(c, title, '', const SizedBox.shrink(), empty: const NoData());
     }
@@ -283,7 +317,10 @@ class CoachFigure extends StatelessWidget {
     final inks = _inks(p);
     final units = [
       for (final k in const ['left', 'right'])
-        if (spec[k] is Map) _str((spec[k] as Map)['unit']),
+        if (spec[k] is Map &&
+            _values((spec[k] as Map)['values'])
+                .any((v) => v != null && v.isFinite))
+          _str((spec[k] as Map)['unit']),
     ];
     return _frame(
       c,
@@ -304,11 +341,11 @@ class CoachFigure extends StatelessWidget {
       height: 60.0 * lanes.length + 40,
       xLabels: _xLabels(spec['x_labels'] ?? spec['labels'] ?? spec['x']),
       legend: [
-        for (var i = 0; i < series.length && i < lanes.length; i++)
+        for (var i = 0; i < drawn.length; i++)
           (
-            series[i].name.isEmpty
+            drawn[i].name.isEmpty
                 ? (loc?.coachFiguresLaneN(i + 1) ?? 'Lane ${i + 1}')
-                : series[i].name,
+                : drawn[i].name,
             inks[i % inks.length],
           ),
       ],
@@ -335,21 +372,26 @@ class CoachFigure extends StatelessWidget {
     if (t1 <= t0) {
       return _frame(c, title, 'stage', const SizedBox.shrink(), empty: noSegs);
     }
-    final grid = List<SleepStage>.filled(slots, SleepStage.awake);
+    // Null is time nobody recorded, and it draws as a gap.
+    final grid = List<SleepStage?>.filled(slots, null);
     for (final s in segs) {
       final a = _num(s['start']), b = _num(s['end']);
       if (a == null || b == null || b <= a) continue;
       final stage = switch (_str(s['stage']).toLowerCase()) {
         'deep' => SleepStage.deep,
         'rem' => SleepStage.rem,
-        'light' => SleepStage.light,
-        _ => SleepStage.awake,
+        'light' || 'nrem' => SleepStage.light,
+        'wake' || 'awake' => SleepStage.awake,
+        _ => null,
       };
       final i0 = ((a - t0) / (t1 - t0) * slots).floor().clamp(0, slots - 1);
       final i1 = ((b - t0) / (t1 - t0) * slots).ceil().clamp(0, slots);
       for (var i = i0; i < i1; i++) {
         grid[i] = stage;
       }
+    }
+    if (grid.every((s) => s == null)) {
+      return _frame(c, title, 'stage', const SizedBox.shrink(), empty: noSegs);
     }
     String hhmm(double epochSec) {
       final d = DateTime.fromMillisecondsSinceEpoch(
@@ -362,7 +404,20 @@ class CoachFigure extends StatelessWidget {
       c,
       title,
       'stage',
-      CustomPaint(size: Size.infinite, painter: Hypnogram(grid, p)),
+      Row(
+        children: [
+          for (final (st, cols) in Hypnogram.runs(grid))
+            Expanded(
+              flex: cols,
+              child: st == null
+                  ? const SizedBox.expand()
+                  : CustomPaint(
+                      size: Size.infinite,
+                      painter: Hypnogram(st, p),
+                    ),
+            ),
+        ],
+      ),
       height: 130,
       xLabels: [hhmm(t0), hhmm(t1)],
       legend: Hypnogram.legend(p, AppLocalizations.of(c)),
@@ -375,18 +430,22 @@ class CoachFigure extends StatelessWidget {
   // No bpm ranges: a figure spec carries minutes, not the edges they were cut at.
   Widget _zones(BuildContext c, P p, String title) {
     final l = AppLocalizations.of(c);
-    var z = [
-      for (final v in _values(spec['zones'] ?? spec['values']))
-        if (v != null && v.isFinite && v >= 0) v,
-    ];
+    // Position is the zone number, so an unreadable zone stays in its place as
+    // NaN, which ZoneRows prints as a dash.
+    double zone(double? v) => v != null && v >= 0 ? v : double.nan;
+    var z = [for (final v in _values(spec['zones'] ?? spec['values'])) zone(v)];
     // {zones:[{name, values:[…]}]} — sum each zone across the window.
-    if (z.isEmpty) {
+    if (!z.any((v) => v.isFinite)) {
       z = [
         for (final s in _seriesOf(spec))
-          s.values.fold<double>(0, (a, v) => a + (v ?? 0)),
+          zone(s.values.nonNulls.isEmpty
+              ? null
+              : s.values.nonNulls.fold<double>(0, (a, v) => a + v)),
       ];
     }
-    final total = z.fold<double>(0, (a, v) => a + v);
+    z = [...z.take(5)];
+    final total =
+        z.where((v) => v.isFinite).fold<double>(0, (a, v) => a + v);
     if (z.length < 2 || total <= 0) {
       return _frame(
         c,
@@ -398,10 +457,13 @@ class CoachFigure extends StatelessWidget {
       );
     }
     return ZoneRows(
-      [...z.take(5)],
+      z,
       title: title.isEmpty ? (l?.coachFiguresFigure ?? 'Figure') : title,
-      footnote: l?.coachFiguresMinTotal(total.round()) ??
-          '${total.round()} min total',
+      // A total over a missing zone would be short, so it is not printed.
+      footnote: z.any((v) => !v.isFinite)
+          ? null
+          : l?.coachFiguresMinTotal(total.round()) ??
+              '${total.round()} min total',
     );
   }
 
@@ -410,7 +472,10 @@ class CoachFigure extends StatelessWidget {
     final l = AppLocalizations.of(c);
     final v = _num(spec['value']);
     final lo = _num(spec['min']) ?? 0, hi = _num(spec['max']) ?? 100;
-    if (v == null || hi <= lo) {
+    // A bound that was sent but cannot be read is not the 0–100 default.
+    final badBound = ['min', 'max']
+        .any((k) => spec[k] != null && _num(spec[k]) == null);
+    if (v == null || badBound || hi <= lo) {
       return StatusCard(
         title.isEmpty ? (l?.coachFiguresGauge ?? 'Gauge') : title,
         l?.coachFiguresGaugeNoValue ?? 'The coach sent a gauge with no value.',
@@ -528,13 +593,21 @@ class CoachFigure extends StatelessWidget {
     if (weeks.isEmpty || weeks.every((w) => w.every((v) => v == null))) {
       return _frame(c, title, unit, const SizedBox.shrink(), empty: const NoData());
     }
+    // The painter shades 0..1; the coach sends real values.
+    final all = [for (final w in weeks) ...w.nonNulls];
+    final lo = all.reduce(math.min), hi = all.reduce(math.max);
+    double shade(double v) =>
+        hi > lo ? (v - lo) / (hi - lo) : (v > 0 ? 1 : 0);
+    final shades = [
+      for (final w in weeks) [for (final v in w) v == null ? null : shade(v)],
+    ];
     return _frame(
       c,
       title,
       unit,
       CustomPaint(
         size: Size.infinite,
-        painter: HeatMap(weeks, p.on(C.blue), p.track),
+        painter: HeatMap(shades, p.on(C.blue), p.track),
       ),
       height: 110,
       xLabels: _xLabels(spec['x_labels'] ?? spec['labels']),

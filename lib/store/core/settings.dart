@@ -44,6 +44,7 @@ const Map<String, String> kPrefsNotBackedUp = {
   'paired_remote_id': 'BLE address bonded to this phone; pair again',
   'paired_serial': 'identity mirror of the band paired to this phone',
   'paired_generation': 'hardware generation of the band paired to this phone',
+  'paired_at_ms': 'when the band was paired to this phone; pair again',
   'paired_worn_on': 'wearing mirror includes a BLE handle; the device-row merge restores the choice',
   'consent_telemetry': 'consent is asked again on each install',
   'consent_health_data': 'consent is asked again on each install',
@@ -64,6 +65,11 @@ const Map<String, String> kPrefsNotBackedUp = {
       'a non-default one is reported for re-entry',
   'companion_url': 'a server address a restored file must not be able to set; '
       'it redirects announcements, updates and uploads',
+  'med_slot_armed': 'which reminder ids this phone\'s OS holds and when each '
+      'is due; the new phone has armed none of them',
+  'habit_slot_armed': 'as med_slot_armed, for the habit reminders',
+  'db.health_ok': 'when this install\'s database last passed its check; a '
+      'restored stamp would skip checking the new one',
   'backup.folder': 'storage-access URI permission belongs to this phone',
   'backup.last_run_ms': 'status of this install\'s automatic backup',
   'backup.last_error': 'status of this install\'s automatic backup',
@@ -77,6 +83,8 @@ const Map<String, String> kPrefsNotBackedUp = {
       'restoring it silences the first alert here',
   'device_alerts.low_armed': 'low-battery latch belongs to the old band; '
       'the new band must establish its own battery state',
+  'device_alerts.low_armed_mask': 'low-battery level latches belong to the '
+      'old band; the new band must establish its own battery state',
   'alarm_schedule_cleared': 'records that Cancel-all ran on this phone, so an '
       'import cannot bring a cancelled alarm back',
   'alarm_epoch': 'arm belongs to the old band; the restored schedule must arm again',
@@ -104,8 +112,6 @@ const Map<String, String> kPrefsNotBackedUp = {
       'which does not travel; connect again on the new phone',
   'hue_room': 'names a room on the bridge linked to this phone; link the '
       'bridge again on the new phone',
-  'integration_weather_on': 'needs location access granted on this phone; '
-      'turn it on again here',
   'integration_calendar_on': 'needs calendar access granted on this phone; '
       'turn it on again here',
   'app_lock': 'the lock is tied to the biometric or passcode set up on this '
@@ -134,6 +140,8 @@ const Map<String, String> kPrefTypes = {
   'ai_journal_min': 'int',
   'ai_morning_enabled': 'bool',
   'ai_morning_min': 'int',
+  'athlete_type.sides': 'string',
+  'athlete_type.told': 'string',
   'backup.cadence': 'string',
   'band.strap_name': 'string',
   'clock_format': 'string',
@@ -143,6 +151,7 @@ const Map<String, String> kPrefTypes = {
   'coach_timeout_seconds': 'int',
   'coach_use_apple': 'bool',
   'coach_use_chatgpt': 'bool',
+  'count_reps': 'bool',
   'cycle_tracking_enabled': 'bool',
   'dev.mode': 'bool',
   'device_alerts.charge_shown_day': 'int',
@@ -166,6 +175,7 @@ const Map<String, String> kPrefTypes = {
   'notif_alarm_latch_failed': 'bool',
   'notif_alarm_night_check': 'bool',
   'notif_auto_detect': 'bool',
+  'notif_battery_levels': 'int',
   'notif_battery_pct': 'int',
   'notif_checkin': 'bool',
   'notif_critical_override': 'bool',
@@ -191,18 +201,25 @@ const Map<String, String> kPrefTypes = {
   'onboarding_choice': 'string',
   'phone_steps': 'bool',
   'phone_steps_healthstore_purged': 'bool',
+  'quit.date': 'string',
+  'quit.kind': 'string',
   'rough_night.ask': 'string',
   'rough_night.dismissed': 'string',
+  'rough_night.no_drink': 'string',
+  'share.map_tiles': 'bool',
   'share.map_tiles.carto': 'bool',
+  'integration_weather_on': 'bool',
   'sleep.bedtime_guard_enabled': 'bool',
   'sleep_hmm_stages': 'bool',
   'theme_choice': 'string',
   'ui.shell_tab': 'int',
   'ui.shell_tab.v2': 'int',
   'ui.whats_new_seen_version': 'string',
+  'ui.year_wrap_watched': 'int',
   'ui.wearable_show_estimates': 'bool',
   'ui.wearable_side_by_side': 'bool',
   'ui.vitals_only': 'bool',
+  'ui.workouts_range': 'string',
   'units_system': 'string',
   'update_checks_enabled': 'bool',
   'whoop_import_deleted_workouts': 'stringList',
@@ -216,6 +233,7 @@ const Map<String, String> kPrefTypes = {
   'workout.load_carried_last': 'string',
   'habit_reminders': 'string',
   'workout.routines': 'string',
+  'workout.rest_by_exercise': 'string',
   'workout.favorite_activities': 'string',
   'workout.show_map': 'bool',
   'workout.live_map': 'bool',
@@ -258,3 +276,5 @@ String? expectedPrefType(String key) {
   }
   return null;
 }
+
+const defaultBatteryAlertPercent = 15;

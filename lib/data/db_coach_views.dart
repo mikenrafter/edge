@@ -20,6 +20,7 @@ Future<void> _ldbEnsureCoachViews(Database db, String servedDayJoin) async {
     await db.execute('''
       CREATE VIEW IF NOT EXISTS v_metric AS
       SELECT date, key, value FROM metric_series
+      WHERE key <> 'spo2' OR (key = 'spo2'${LocalDb._validSql('spo2')})
     ''');
     // One row per day, common scalars pivoted from metric_series (no JSON path
     // drift; metric_series is the canonical scalar store).
@@ -184,6 +185,7 @@ Future<void> _ldbEnsureCoachViews(Database db, String servedDayJoin) async {
       WHERE private = 0
     ''');
     // Rolling personal baselines (json_extract; missing paths return NULL safely).
+    // Stored in milliseconds; the coach is told every timestamp is in seconds.
     await db.execute('''
       CREATE VIEW IF NOT EXISTS v_baselines AS
       SELECT key,
@@ -193,7 +195,7 @@ Future<void> _ldbEnsureCoachViews(Database db, String servedDayJoin) async {
              json_extract(payload_json,'\$.delta')           AS delta,
              json_extract(payload_json,'\$.ratio')           AS ratio,
              json_extract(payload_json,'\$.n')               AS n,
-             updated_at
+             updated_at / 1000                               AS updated_at
       FROM baselines
     ''');
     // Locally-generated insight / notification feed.

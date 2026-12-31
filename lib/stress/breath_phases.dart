@@ -32,19 +32,6 @@ extension BreathPhaseKindLabel on BreathPhaseKind {
     BreathPhaseKind.work => 'Work',
     BreathPhaseKind.rest => 'Rest',
   };
-
-  /// Whether the visual should be expanding, contracting, or still. Holds are
-  /// still on purpose: an animation that keeps moving during a hold tells you
-  /// to keep breathing.
-  double get targetScale => switch (this) {
-    BreathPhaseKind.inhale || BreathPhaseKind.work => 1.0,
-    BreathPhaseKind.exhale || BreathPhaseKind.rest => 0.0,
-    BreathPhaseKind.holdIn => 1.0,
-    BreathPhaseKind.holdOut => 0.0,
-  };
-
-  bool get isHold =>
-      this == BreathPhaseKind.holdIn || this == BreathPhaseKind.holdOut;
 }
 
 @immutable
@@ -145,6 +132,12 @@ const kBreathPatterns = <BreathPattern>[
 final Map<String, BreathPattern> kBreathPatternsByKey = {
   for (final p in kBreathPatterns) p.key: p,
 };
+
+/// Whether a session can have been banked under [key]: a shipped pattern, or a
+/// resonance pace of the user's own (`resonance_4_5`, see `paceAt`).
+bool isBreathPatternKey(String key) =>
+    kBreathPatternsByKey.containsKey(key) ||
+    RegExp(r'^resonance_\d+_\d$').hasMatch(key);
 
 /// Where a repeating [pattern] is at [elapsed], and how far through that phase.
 ///

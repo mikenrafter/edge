@@ -13,6 +13,7 @@ import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/platform/vitals_only.dart';
 import 'package:openstrap_edge/ui2/screens/compare_days.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show prettyDay;
+import 'package:openstrap_edge/ui2/onboarding/profile_setup.dart' show formatDay;
 import 'package:openstrap_edge/ui2/theme.dart';
 
 
@@ -90,7 +91,8 @@ Future<void> pump(WidgetTester t, CompareDaysSource src) async {
   await t.pump();
 }
 
-String lbl(String day) => prettyDay(day, lookupAppLocalizations(const Locale('en')));
+String lbl(String day) => formatDay(
+    DateTime.parse(day), lookupAppLocalizations(const Locale('en')));
 
 /// Opens the left or right dropdown and taps the item for [label].
 Future<void> choose(WidgetTester t, int picker, String label) async {
@@ -238,8 +240,33 @@ void main() {
     expect(find.text('\u22123'), findsOneWidget);
     await choose(t, 0, lbl('2026-05-20')); // left takes the right's day
     expect(find.text('+3'), findsOneWidget);
-    expect(find.text('0'), findsNothing); // never a day against itself
+    // never a day against itself (the rows with equal figures do read 0)
+    final rhrRow = find.ancestor(
+        of: find.text('Resting heart rate'), matching: find.byType(Row)).first;
+    expect(
+        find.descendant(of: rhrRow, matching: find.text('0')), findsNothing);
     expect(src.calls.sublist(src.calls.length - 2), ['2026-05-20', '2026-05-19']);
+  });
+
+  testWidgets('at big text nothing overflows and a value is spoken with its day',
+      (t) async {
+    t.view.physicalSize = const Size(360, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    t.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final src = FakeSource({
+      '2026-05-19': {...full, 'rhr': 55},
+      '2026-05-20': {...full, 'rhr': 52},
+    });
+    await pump(t, src);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(
+        find.bySemanticsLabel(
+            RegExp(RegExp.escape('${prettyDay('2026-05-19', en)}: 55'))),
+        findsOneWidget);
   });
 
   group('compareFiguresFrom', () {

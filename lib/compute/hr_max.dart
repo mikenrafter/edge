@@ -24,6 +24,7 @@ export '../days/core/manual_zones.dart';
 /// * `tanaka` — no observed ceiling yet, OR one that does not reach the age
 ///   line: %HRmax off `208 − 0.7·age`, i.e. the AGE ESTIMATE. Byte-for-byte
 ///   what this app did before TS-03 landed.
+/// * `entered` — as `tanaka`, off the maximum the user typed ([enteredMaxHr]).
 ///
 /// THE CEILING IS `max(observed, estimate)`, AND THAT ASYMMETRY IS THE WHOLE
 /// RULE. An observed ceiling is ONE-SIDED evidence. Holding 195 proves the
@@ -78,10 +79,11 @@ ana.HeartRateZoneSet? trainingZones({
   double? observedCeilingBpm,
   List<double> restingHrHistory = const [],
   List<int>? manualZoneLowerBpm,
+  int? enteredMaxHr,
 }) {
   final manual = manualZoneLowerBpm;
   if (manual != null && manual.length == 5) return _manualZones(manual);
-  final est = estimatedMaxHr(age, deviceFamily);
+  final est = estimatedMaxHr(age, deviceFamily, entered: enteredMaxHr);
   if (observedCeilingBpm != null &&
       observedCeilingBpm > 0 &&
       (est == null || observedCeilingBpm >= est)) {
@@ -96,7 +98,8 @@ ana.HeartRateZoneSet? trainingZones({
   }
   return est == null
       ? null
-      : ana.HeartRateZones.zonesFromMaxHr(est, source: 'tanaka');
+      : ana.HeartRateZones.zonesFromMaxHr(est,
+          source: enteredMaxHr == null ? 'tanaka' : 'entered');
 }
 
 /// Builds a zone set straight from five user-set bpm thresholds — no

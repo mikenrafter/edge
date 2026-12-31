@@ -39,6 +39,7 @@ import 'adapters/gatt_link.dart';
 import 'adapters/host.dart';
 import '../store/core/reset_gate.dart';
 import 'ble_state.dart' show withSecondaryLinkSlot;
+import 'night_stream.dart';
 import 'sensor_firmware.dart';
 
 String _hex(List<int> b) =>
@@ -123,7 +124,6 @@ class GarminLink {
   /// does not connect, whatever its `_deviceId` says.
   int _forgets = 0;
 
-  bool _busy = false;
 
   /// Connect to the paired watch, hold the session for its bounded window,
   /// disconnect.
@@ -132,11 +132,23 @@ class GarminLink {
   /// never opened its data channel ([lastSyncRefused]). SERIALISED:
   /// a second call while one is in flight is a no-op rather than a second
   /// radio session over the same peripheral.
-  Future<bool> sync() {
-    if (_busy) return Future.value(false);
-    _busy = true;
-    return _sync().whenComplete(() => _busy = false);
-  }
+  ///
+  /// With detailed recording on, a night's sync stays connected and banks what
+  /// the watch only sends live ([NightStream]); this still answers once the
+  /// files are in.
+  Future<bool> sync() => _night.sync();
+
+  /// [NightStream.fetching].
+  bool get fetching => _night.fetching;
+
+  /// Has tonight's recording start by itself ([NightStream.arm]).
+  Future<void> armNight() => _night.arm();
+
+  late final NightStream _night = NightStream(_sync, stop: stop,
+      wanted: () async {
+    final id = (await pairedRow())?['id'] as String?;
+    return id != null && await detailedRecording(kGarmin.id, id);
+  });
 
   Future<bool> _sync() async {
     // Read before the first await: a "delete everything" that lands while
@@ -145,6 +157,7 @@ class GarminLink {
     final resetGen = ResetGate.generation;
     final forgets = _forgets;
     lastSyncRefused = false;
+    lastSyncUnfinished = false;
     final row = await pairedRow();
     if (row == null) return false;
     final deviceId = row['id'] as String?;
@@ -203,6 +216,7 @@ class GarminLink {
                 priorSteps: await _priorSteps(deviceId),
                 mlChars: ml,
                 maxWrite: device.mtuNow - 3,
+                streamUntilSec: await nightStreamUntil(kGarmin.id, deviceId),
               ));
           _host = h;
           await h.run(link);
@@ -213,6 +227,7 @@ class GarminLink {
         // Read only after [stop]: notes ride the host's vendor-write chain,
         // which stop drains. A connect alone is not a sync. A failed vendor
         // write holds every later note back, so it is read off the host.
+        _noteUnfinished(host);
         return !lastSyncRefused && !host.sessionFailed;
       });
     } catch (e) {
@@ -276,8 +291,28 @@ class GarminLink {
   /// ([kGarminRefusedNote]). Cleared at the start of every session.
   bool lastSyncRefused = false;
 
+  /// The watch answered, but the last session ended before every file was read
+  /// and stored. Cleared with [lastSyncRefused].
+  bool lastSyncUnfinished = false;
+
+  void _noteUnfinished(BandHost host) =>
+      lastSyncUnfinished = !lastSyncRefused && host.sessionFailed;
+
+  /// The files are in and the session goes on: derive them, then answer the
+  /// sync that asked.
+  Future<void> _streaming(bool whole) async {
+    final host = _host;
+    final stored = await host?.deriveSoFar() ?? false;
+    final ok =
+        whole && stored && !lastSyncRefused && !(host?.sessionFailed ?? true);
+    lastSyncUnfinished = !ok && !lastSyncRefused;
+    await _night.started(ok);
+  }
+
   void _handleNote(String key, Object? value) {
     switch (key) {
+      case kNightStreamNote:
+        unawaited(_streaming(value == true));
       case kGarminRefusedNote:
         lastSyncRefused = true;
         debugPrint('[garmin] $key = $value');
@@ -302,9 +337,11 @@ class GarminLink {
     String deviceId,
     List<List<int>> Function(List<int> written) reply, {
     required int Function() nowSeconds,
+    int? streamUntilSec,
   }) async {
     _deviceId = deviceId;
     lastSyncRefused = false;
+    lastSyncUnfinished = false;
     final link = ReplayBandLink();
     final host = _makeHost(
         deviceId,
@@ -317,6 +354,8 @@ class GarminLink {
           notReadyDelay: const Duration(milliseconds: 10),
           readFiles: await _readFilesAfterReconcile(deviceId),
           priorSteps: await _priorSteps(deviceId),
+          streamUntilSec: streamUntilSec,
+          streamQuiet: const Duration(milliseconds: 100),
         ));
     _host = host;
     var finished = false;
@@ -333,6 +372,7 @@ class GarminLink {
     await link.close();
     await done.timeout(const Duration(seconds: 5), onTimeout: () {});
     await host.stop();
+    _noteUnfinished(host);
     _host = null;
     _readFiles = null;
     _deviceId = null;

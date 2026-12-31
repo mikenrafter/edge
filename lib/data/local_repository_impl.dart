@@ -13,6 +13,7 @@
 // Honesty: a metric whose value is absent stays absent ("—"); we never fabricate.
 // Profile-gated metrics are null when the profile field is missing.
 
+import '../days/core/sleep_span.dart' as sleep_span;
 import '../store/core/small_stores.dart' show StepFailed;
 import '../journal/core/journal_days.dart';
 import 'dart:async';
@@ -49,6 +50,7 @@ import 'journal_fields.dart';
 import 'storage_operation.dart' show withStorageOperation;
 import '../band/core/device_catalogue.dart' show deviceLabel;
 import 'local_repository.dart';
+import 'year_wrap_rows.dart';
 import 'series_codec.dart';
 import '../gps/route_models.dart';
 import '../gps/route_math.dart' as rmath;
@@ -69,6 +71,7 @@ typedef TrainingZones = ana.HeartRateZoneSet? Function({
   required double? observedCeilingBpm,
   required List<double> restingHrHistory,
   required List<int>? manualZoneLowerBpm,
+  required int? enteredMaxHr,
 });
 
 class LocalRepositoryImpl extends LocalRepository {
@@ -78,6 +81,7 @@ class LocalRepositoryImpl extends LocalRepository {
     this.saveProfileFields,
     this.onActivitiesChanged,
     required this.wearableClasses,
+    required this.wearableBeats,
     required this.trainingZones,
     required this.skinTempBaselineNights,
     required ManualActivityCommands Function(ManualSessionData) commands,
@@ -90,6 +94,7 @@ class LocalRepositoryImpl extends LocalRepository {
   late final ManualActivityCommands _commands;
 
   final WearableClasses wearableClasses;
+  final Future<(List<double>, List<double>)> Function((String, String), int, int) wearableBeats;
   final TrainingZones trainingZones;
   final Future<int> Function() skinTempBaselineNights;
 
@@ -246,8 +251,11 @@ class LocalRepositoryImpl extends LocalRepository {
     for (final m in days) {
       final day = m['day_id']?.toString();
       if (day == null || day == skipDay) continue;
-      final b = await _bundle(day);
-      if (b == null) continue;
+      final bundle = await _bundle(day);
+      if (bundle == null) continue;
+      // A frozen payload may lack a date. Its row still identifies the day
+      // we served, even when the caller asked for today.
+      final b = bundle['date'] == null ? {...bundle, 'date': day} : bundle;
       newest ??= b;
       if (b['skipped'] == true) continue;
       final scalars = b['scalars'];
@@ -291,6 +299,11 @@ class LocalRepositoryImpl extends LocalRepository {
     final r = await LocalDb.baseline('crossday', executor: db);
     final cd = _decode(r?['payload_json']);
     if (cd == null) return null;
+    // The readiness inputs are ONE night's, the build day's. The multi-day
+    // families may outlive that day; these would be shown as today's.
+    if (cd['built_for_day'] != _todayLocalLabel()) {
+      cd.remove('readiness_glassbox');
+    }
     // A wearable's estimated TRIMP anywhere in the crossday input (a ring's,
     // say) moves the load and the strain target built on it: the load's EWMA
     // runs over the input's whole span (90 day rows), not 42 days. Labelled
@@ -299,6 +312,14 @@ class LocalRepositoryImpl extends LocalRepository {
     if (notOurs.isEmpty) return cd;
     final now = DateTime.now();
     var from = dayLabelOf(DateTime(now.year, now.month, now.day - 90));
+    Map<String, dynamic> flagged() => {
+      ...cd,
+      for (final k in const ['load', 'strain_coach'])
+        if (cd[k] is Map) k: {...cd[k] as Map, 'estimated': true},
+    };
+    // The input's oldest date can only widen the window: skip reading it when
+    // a date is already inside the 90-day floor.
+    if (notOurs.any((d) => d.compareTo(from) >= 0)) return flagged();
     // 90 rows can span more than 90 calendar days: the input's oldest wins.
     // Only the oldest input date is needed: read it in SQL instead of
     // decoding the whole 90-day input on the UI isolate.
@@ -317,11 +338,7 @@ class LocalRepositoryImpl extends LocalRepository {
     }
     if (first is String && first.compareTo(from) < 0) from = first;
     if (!notOurs.any((d) => d.compareTo(from) >= 0)) return cd;
-    return {
-      ...cd,
-      for (final k in const ['load', 'strain_coach'])
-        if (cd[k] is Map) k: {...cd[k] as Map, 'estimated': true},
-    };
+    return flagged();
   });
 
   Future<Map<String, dynamic>?> _freshness(String key) async {
@@ -361,14 +378,16 @@ class LocalRepositoryImpl extends LocalRepository {
     if (b['date'] != today) return raw;
     final pin = await LocalDb.headlinePinFor(today);
     if (pin != null) return pin;
+    return await _nightHeld() ? null : raw;
+  }
+
+  /// Whether today's night is held back until the rest of its data is in (#448).
+  Future<bool> _nightHeld() async {
     final fresh = await _freshness('today');
     final recheckAt = (fresh?['overnight_recheck_at'] as num?)?.toInt();
-    if (recheckAt != null &&
+    return recheckAt != null &&
         _nowSec() < recheckAt &&
-        fresh?['today_day']?.toString() == today) {
-      return null;
-    }
-    return raw;
+        fresh?['today_day']?.toString() == _todayLocalLabel();
   }
 
   /// THE read seam for the compact curve format: every bundle this class serves
@@ -607,6 +626,10 @@ class LocalRepositoryImpl extends LocalRepository {
         : null;
 
     final rmssd = showOvernight ? _scalar(sleepBundle, 'rmssd') : null;
+    // A night whose beats were refused says so, or the tile is blank with no
+    // reason. Note only, no value.
+    final hrvSession = clinical['rmssd_sleep_session'];
+    final hrvNote = hrvSession is Map ? '${hrvSession['note']}' : '';
     // Readiness/recovery: when the composite abstains for lack of baseline, the
     // envelope carries a `need_baseline:have=H,need=N` note. Pass that note
     // through so the hero can render "Need N more nights" instead of a number.
@@ -748,7 +771,7 @@ class LocalRepositoryImpl extends LocalRepository {
 
     final hrv = rmssd == null
         ? null
-        : {
+        : <String, dynamic>{
             'rmssd': rmssd,
             'sdnn': _scalar(b, 'sdnn'),
             // Same baseline getDayHeart emits: the 28 nights before this
@@ -789,7 +812,10 @@ class LocalRepositoryImpl extends LocalRepository {
       if (provisionalSkin?['value'] != null ||
           provisionalSkin?['dev_c'] != null)
         'skin_temp_provisional': provisionalSkin,
-      'hrv': hrv,
+      'hrv': hrv ??
+          (showOvernight && hrvNote.startsWith('rmssd_refused:')
+              ? {'note': hrvNote}
+              : null),
       'skin_temp': sleepBundle != null
           ? await _skinTempBlock(sleepBundle)
           : const {'value': null},
@@ -814,7 +840,13 @@ class LocalRepositoryImpl extends LocalRepository {
       'anomaly': cd?['anomaly'],
       // Today's strain target, in the shape CoachData reads. Absent until
       // `strainTarget` has a recovery value, which the surfaces already handle.
-      'coach': coachToday(cd),
+      // Only from a rollup built today: the multi-day families may outlive
+      // their day, but an earlier day's readiness must not set this target.
+      // Nor may a night still settling: its partial readiness is withheld
+      // above, so the target built from it is too.
+      'coach': !nightSettling && cd?['built_for_day'] == todayDay
+          ? coachToday(cd)
+          : null,
       'load': cd?['load'],
       'readiness_breakdown': cd?['readiness_glassbox'],
       'regularity': cd?['regularity'],
@@ -1121,6 +1153,13 @@ class LocalRepositoryImpl extends LocalRepository {
         // (detail_cards.dart HeartDayContent), so rounding at the source here
         // is safe.
         'lf_hf': _round2(_sub(b, 'clinical.hrv_freq.value')?['lf_hf'] as num?),
+        // Why this night has no HRV, when it is a reason the wearer can act
+        // on. Null otherwise; see [hrvRefusalReason].
+        // Also null beside a stored reading, and while today's night is held:
+        // the beats still to come can change it.
+        if (rmssd == null && !(served == _todayLocalLabel() && await _nightHeld()))
+          'refusal':
+              hrvRefusalReason(_sub(b, 'clinical.rmssd_sleep_session')),
       },
       // Poincaré irregular-beat screen (sd1/sd2/flag/confidence).
       'irregular': _sub(b, 'clinical')?['irregular'],
@@ -1222,15 +1261,25 @@ class LocalRepositoryImpl extends LocalRepository {
     // rr_ts_ms == rec_ts * 1000, so `rec_ts >= ceil(on/1000)` and
     // `rec_ts <= floor(off/1000)` is the same set of beats as bounding on
     // rr_ts_ms directly — no beat either side of the window sneaks in.
-    final rows = await LocalDb.decodedRrByRecTsRange(
-      fromRecTs: (on / 1000).ceil(),
-      toRecTs: (off / 1000).floor(),
-    );
+    final from = (on / 1000).ceil(), to = (off / 1000).floor();
+    final ts = <double>[], rr = <double>[];
+    // A night the active wearable supplied was scored off the wearable's own
+    // beats, which the band read below never returns.
+    final wearable = await LocalDb.activeWearable();
+    final ownNight = wearable != null &&
+        _decode(row['payload_json'])?['device_family'] == wearable.$2;
+    if (ownNight) {
+      final (times, intervals) = await wearableBeats(wearable, from, to);
+      ts.addAll(times);
+      rr.addAll(intervals);
+    }
+    final rows = ownNight
+        ? const <Map<String, Object?>>[]
+        : await LocalDb.decodedRrByRecTsRange(fromRecTs: from, toRecTs: to);
     // Beat time is `beat_ts_ms` first, `rr_ts_ms` (the whole-second staircase)
     // only where it is NULL, same as derive_prepare. Order is the query's
     // (detection order) and is the rhythm, so it is never sorted: a modelled
     // beat time that runs backwards is only clamped, see [monotonizeBeatAxis].
-    final ts = <double>[], rr = <double>[];
     for (final r in rows) {
       final t = (r['beat_ts_ms'] ?? r['rr_ts_ms']) as num?;
       final raw = r['rr_ms'] as num?;
@@ -1751,7 +1800,10 @@ class LocalRepositoryImpl extends LocalRepository {
     // had no rows either. A counter day with no stored spans is still a counter
     // day — it publishes the counter's figure with no times behind it.
     final storedSpans = st?['spans'];
-    final counter = st?['source'] == 'strap_counter'
+    //
+    // A wearable's own daily total wins by the same rule and never has spans.
+    final source = st?['source'] as String?;
+    final counter = source == 'strap_counter' || source == 'wearable'
         ? (storedSpans is List ? storedSpans : const [])
         : null;
     // Only for naming: a span that sits inside a session gets that session's
@@ -1768,7 +1820,7 @@ class LocalRepositoryImpl extends LocalRepository {
         'strap': dayTotal ?? 0,
         'phone': 0,
         'day_total': dayTotal,
-        'day_source': 'strap_counter',
+        'day_source': source,
         'note': st?['note'] as String?,
         'spans': [
           for (final s in counter)
@@ -1884,6 +1936,8 @@ class LocalRepositoryImpl extends LocalRepository {
     }
 
     return {
+      // Today falls back to the latest complete day, as getDayHeart does.
+      'served_day': (b['date'] as String?) ?? date,
       'stress': {
         'score': score,
         'si': si,
@@ -1974,6 +2028,8 @@ class LocalRepositoryImpl extends LocalRepository {
       for (var i = 1; i <= 5; i++) 'z$i': (zones?['z$i'] as num?)?.toInt(),
     };
     return {
+      // Today falls back to the latest complete day, as getDayHeart does.
+      'served_day': (b['date'] as String?) ?? date,
       // Headline 0–21 strain (the detail screen clamps to 0..21). Raw Banister
       // TRIMP is kept as the secondary "training load" figure.
       'strain': strain,
@@ -2000,6 +2056,7 @@ class LocalRepositoryImpl extends LocalRepository {
         'min': (hrStats?['min'] as num?)?.toInt(),
       },
       'max_hr_used': maxHrUsed,
+      'max_hr_source': b['max_hr_source'],
       // TS-04 — which two numbers THIS day's zone bars were binned on:
       // 'karvonen' (observed ceiling + measured resting HR), 'observed'
       // (measured ceiling, resting-HR history still too short) or 'tanaka'
@@ -2099,6 +2156,19 @@ class LocalRepositoryImpl extends LocalRepository {
       });
     }
 
+    // Tonight's sleep is the next day's main sleep, by the derive's own rule.
+    // The all-day breathing line runs on into it.
+    final nextWindow = await LocalDb.withReadExecutor((db) =>
+        LocalDb.sleepWindowJsonFor(
+            dayLabelOf(DateTime.fromMillisecondsSinceEpoch(dayEnd * 1000)),
+            executor: db));
+    final tonight = sleep_span.tonightSleep(
+      sleep_span.storedWindowSpan(nextWindow),
+      dayStartSec: dayStart,
+      dayEndSec: dayEnd,
+      sleepOffsetSec: offMs == null ? 0 : (offMs / 1000).round(),
+    );
+
     // Workouts + device events for that calendar day.
     final sess = await LocalDb.withReadExecutor(
         (db) => LocalDb.sessionsInRange(dayStart, dayEnd - 1, executor: db));
@@ -2166,7 +2236,14 @@ class LocalRepositoryImpl extends LocalRepository {
 
     // Respiratory rate (br/min) + relative skin-temp trend — all-day lines.
     final respLine = (series?['resp_day'] as List?) ?? const [];
-    final tempLine = (series?['skin_temp_day'] as List?) ?? const [];
+    // Stored in the sensor's own unit: centi-°C on gen5, so scale it to °C.
+    final storedTemp = (series?['skin_temp_day'] as List?) ?? const [];
+    final tempLine = b['device_family'] != 'gen5'
+        ? storedTemp
+        : [
+            for (final e in storedTemp)
+              if (e is Map && e['v'] is num) {...e, 'v': (e['v'] as num) / 100},
+          ];
 
     return {
       'hr': hrCurve,
@@ -2189,6 +2266,7 @@ class LocalRepositoryImpl extends LocalRepository {
         if (nHr > 0) 'avg_hr': {'v': (avgHr / nHr).round()},
       },
       'sleep': sleep,
+      'tonight_onset_ts': ?tonight?.startSec,
       'naps': naps,
       'sessions': [for (final r in sess) _workoutOf(r)],
       'events': events,
@@ -2254,6 +2332,20 @@ class LocalRepositoryImpl extends LocalRepository {
   @override
   Future<List<({int startTs, int? minutes})>> workoutStartsForStreak() =>
       LocalDb.workoutStartsForStreak();
+
+  @override
+  Future<YearWrapRows> yearWrapRows(int year) async {
+    final rows = await LocalDb.yearWrapRows(year);
+    for (final s in rows.sessions) {
+      // Splits are only stored for a workout that had a heart rate.
+      if (s['meters'] == null && s['routed'] == 1) {
+        final points = await _sessionRoutePoints(s['id'] as String);
+        if (points != null) s['meters'] = rmath.totalDistanceMeters(points);
+      }
+      s['meters'] ??= s['entered_distance_m'];
+    }
+    return rows;
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getSessions({
@@ -2466,6 +2558,11 @@ class LocalRepositoryImpl extends LocalRepository {
       // search refuses to run across one instead of reporting the day of a
       // version bump as a finding about the user.
       'algo_breaks': _algoBreaks(versions),
+      // Days another vendor's algorithm scored. Drawn like any other, but
+      // nothing may compute a band day against them.
+      'imported_dates': (await LocalDb.withReadExecutor(
+              (db) => LocalDb.importedDates(executor: db)))
+          .toList(),
       'coverage_devices': coverageDevices,
       // WHAT WAS RECORDING, for the middle row of §6.2's readout. Queried ONLY
       // when the day sets above already name two or more devices — a
@@ -2659,6 +2756,9 @@ class LocalRepositoryImpl extends LocalRepository {
       'calories': (r['calories'] as num?)?.round(),
       'duration_min': (r['duration_min'] as num?)?.toInt(),
       'steps': (r['steps'] as num?)?.toInt(),
+      // The recording app's distance, carried over when the import was scored.
+      if (r['source'] == kScoredImportSessionSource)
+        'imported_distance_m': (r['entered_distance_m'] as num?)?.toDouble(),
       'max_hr': (r['max_hr'] as num?)?.toInt(),
       // Mean HR over the whole session window, banked at score time so it
       // outlives the `rawRetentionDays` raw retention.
@@ -2806,6 +2906,13 @@ class LocalRepositoryImpl extends LocalRepository {
       case 'week':
         return now.subtract(const Duration(days: 7)).millisecondsSinceEpoch ~/
             1000;
+      // Imports are never pruned by age (only by source, user delete, or a
+      // health-store window read), but ingest reads just 90d (Apple) / 30d
+      // (Android) back, so older imports exist only if synced earlier.
+      case 'year':
+        return DateTime(now.year - 1, now.month, now.day)
+                .millisecondsSinceEpoch ~/
+            1000;
       case 'quarter':
       case '3m':
         return now.subtract(const Duration(days: 90)).millisecondsSinceEpoch ~/
@@ -2866,7 +2973,9 @@ class LocalRepositoryImpl extends LocalRepository {
           : null;
       final covered =
           spans == null ? hrRows.length : spans.fold<int>(0, (a, b) => a + b);
-      if (hrRows.isNotEmpty && (banked == null || covered >= banked)) {
+      if (hrRows.isNotEmpty &&
+          (banked == null || covered >= banked) &&
+          !ManualSessionData.headPruned(row, hrRows)) {
         w.addAll(_sessionTrace(ts, hr, startTs, endTs,
             row['device_family'] as String?, await _zoneAnchors(),
             caps: ManualSessionData.cadencesOf(hrRows)));
@@ -3057,6 +3166,7 @@ class LocalRepositoryImpl extends LocalRepository {
         observedCeilingBpm: a.observedCeilingBpm,
         restingHrHistory: a.restingHrHistory,
         manualZoneLowerBpm: manualZoneBoundsFromProfile(getProfileMap()),
+        enteredMaxHr: enteredMaxHrFromProfile(getProfileMap()),
       );
 
   /// The two anchors [trainingZones] needs, read once per call chain.
@@ -3181,6 +3291,7 @@ class LocalRepositoryImpl extends LocalRepository {
   int? _profileMaxHr(String? deviceFamily) => estimatedMaxHr(
         (getProfileMap()?['age'] as num?),
         deviceFamily,
+        entered: enteredMaxHrFromProfile(getProfileMap()),
       )?.round();
 
   /// Which strap measured [startTs, endTs] — the `device_family` the ingest
@@ -3310,9 +3421,11 @@ class LocalRepositoryImpl extends LocalRepository {
   ) async {
     try {
       if (!await LocalDb.sessionHasRoute(id)) return;
-      final rows = await LocalDb.routePoints(id);
-      if (rows.length < 2) return;
-      final points = [for (final r in rows) RoutePoint.fromRow(r)];
+      final points = await _sessionRoutePoints(id);
+      if (points == null) {
+        await LocalDb.putWorkoutSplits(id, const []);
+        return;
+      }
       final hr = [
         for (final r in hrRows)
           HrSample(
@@ -3478,11 +3591,6 @@ class LocalRepositoryImpl extends LocalRepository {
     return (first == null || last == null) ? null : last - first;
   }
 
-  /// Tolerance when clipping route points to their session's window. GPS
-  /// timestamps are millisecond-stamped while the session window is whole
-  /// seconds, so the very first and last fix can land a hair outside it.
-  static const int _routeClipPadSec = 5;
-
   /// The session's stored route, clipped to its CURRENT window (± a small
   /// pad), or null when fewer than two points remain. Shared by the route
   /// screen and the VO2max estimate so both describe the same session.
@@ -3492,35 +3600,11 @@ class LocalRepositoryImpl extends LocalRepository {
       {bool exactWindow = false}) async {
     final rows = await LocalDb.routePoints(id);
     if (rows.length < 2) return null;
-    var points = [for (final r in rows) RoutePoint.fromRow(r)];
-
-    // Clip to the session's CURRENT window. A route point outside its
-    // session's window is not part of that session — which only became
-    // reachable once workouts could be retimed: narrowing a live run that was
-    // stopped late (say 90 min down to the 60 you actually ran) otherwise left
-    // the map, distance, moving time and splits describing the full original
-    // 90 minutes while the hero above them read "1h 00m". Two contradictory
-    // accounts of the same session on one card.
-    //
-    // Widening cannot conjure GPS that was never recorded, so the route simply
-    // stays as long as it is — correct, and honest about it.
+    final points = [for (final r in rows) RoutePoint.fromRow(r)];
     final session = await LocalDb.session(id);
-    final startTs = (session?['start_ts'] as num?)?.toInt();
-    final endTs = (session?['end_ts'] as num?)?.toInt();
-    if (startTs != null && endTs != null && endTs > startTs) {
-      final pad = exactWindow ? 0 : _routeClipPadSec;
-      final lo = (startTs - pad) * 1000;
-      final hi = (endTs + pad) * 1000;
-      final clipped = [
-        for (final p in points)
-          if (p.tsMs >= lo && p.tsMs <= hi) p,
-      ];
-      // Fewer than two points is not a route — better no map than a single
-      // orphaned pin and a zero-length "distance".
-      if (clipped.length < 2) return null;
-      points = clipped;
-    }
-    return points;
+    return exactWindow
+        ? rmath.clipRouteToSession(points, session, padSec: 0)
+        : rmath.clipRouteToSession(points, session);
   }
 
   @override
@@ -4385,6 +4469,7 @@ class LocalRepositoryImpl extends LocalRepository {
       observedCeilingBpm: ceiling?.bpm,
       restingHrHistory: rhrHistory,
       manualZoneLowerBpm: manualZoneBpm,
+      enteredMaxHr: enteredMaxHrFromProfile(getProfileMap()),
     );
     final measured = zonesAreMeasured(set?.source);
     // WHY there are no edges. This screen printed "Without your age or a strap
@@ -4406,6 +4491,11 @@ class LocalRepositoryImpl extends LocalRepository {
     // fix: no edges at all, edges off the age estimate, or edges off a measured
     // ceiling whose reserve anchor is still short. Name the one that applies.
     final distribution = measured ? _intensity28d(set!, recent) : null;
+    // Counted the way [_intensity28d] counts them, so the reason never quotes
+    // sessions it could not use.
+    final traced = measured && distribution == null
+        ? recent.where(_hasHrTrace).length
+        : 0;
     final distributionNote = distribution != null
         ? null
         : zonesNote ??
@@ -4429,17 +4519,22 @@ class LocalRepositoryImpl extends LocalRepository {
                   // contradicts itself the moment the user has a full history.
                   : set.source == 'manual'
                   ? needInputNote('manual_zones')
+                  : set.source == 'entered'
+                  ? needInputNote('entered_max_hr')
                   : !measured
                   ? needInputNote(
                       'resting_hr_days',
                       have: rhrHistory.length,
                       need: ana.HeartRateZones.reserveMinDays,
                     )
-                  : needInputNote(
+                  : traced < _minDistributionSessions
+                  ? needInputNote(
                       'sessions',
-                      have: recent.length,
+                      have: traced,
                       need: _minDistributionSessions,
-                    ));
+                    )
+                  // Enough sessions, no minute of them in a zone.
+                  : null);
     return {
       'ceiling': ?ceiling?.toJson(),
       // Why there is no ceiling, when there is none. Never set alongside one.
@@ -4499,6 +4594,14 @@ class LocalRepositoryImpl extends LocalRepository {
   /// Sessions in the last 28 days that are worth calling a training pattern.
   /// Below this it is a handful of workouts, not a distribution.
   static const _minDistributionSessions = 8;
+
+  /// Whether [r] is a finished session with a frozen per-minute heart rate,
+  /// the only kind [_intensity28d] can bin.
+  bool _hasHrTrace(Map<String, dynamic> r) {
+    if (r['status'] == 'live') return false;
+    final hr = _frozenTrace(r)['hr'];
+    return hr is List && hr.any((e) => e is Map && e['v'] is num);
+  }
 
   /// TS-05 — where the last 28 days of SESSION minutes actually went.
   ///
@@ -4633,6 +4736,24 @@ abstract interface class ManualActivityCommands {
 /// Gives the commands the same live inputs and coverage rules as the
 /// repository's detail reads, without exposing the whole repository.
 final class ManualSessionData {
+  /// The prune cuts from the front, and a dense tail can out-count a gappy
+  /// trace: rows that start after the banked curve's first minute have lost
+  /// the head of the session.
+  static bool headPruned(
+      Map<String, dynamic> row, List<Map<String, dynamic>> rows) {
+    try {
+      final t = jsonDecode(row['trace_json'] as String);
+      final curve = SeriesCodec.decodeCurve((t as Map)['hr']);
+      final first = curve is List && curve.isNotEmpty ? curve.first : null;
+      return first != null &&
+          rows.isNotEmpty &&
+          (rows.first['rec_ts'] as num) >= (first['t'] as num) + 60;
+    } catch (_) {
+      return false;
+    }
+  }
+
+
   ManualSessionData._(this._repo);
 
   final LocalRepositoryImpl _repo;

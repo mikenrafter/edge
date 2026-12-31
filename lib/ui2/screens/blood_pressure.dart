@@ -16,6 +16,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
 import '../../l10n/clock_format.dart' show formatClockOf;
 import '../../platform/vitals_only.dart';
+import '../../l10n/decimal_text.dart';
 import '../ui2.dart';
 import '../../theme/theme_switcher.dart' show themedRoute;
 import 'home_screen.dart' show pad;
@@ -244,9 +245,7 @@ class _BloodPressureScreenState extends State<BloodPressureScreen>
           Text(
             l?.bpAbout ??
                 'From your blood-pressure monitor, through the phone\'s '
-                    'health app. The band does not measure blood pressure. '
-                    'Each app\'s readings are shown on their own, never '
-                    'combined.',
+                    'health app. The band does not measure blood pressure.',
             style: F.cap.copyWith(color: p.ink3),
           ),
           if (_failed) ...[
@@ -358,8 +357,8 @@ class CuffReadingRow extends StatelessWidget {
     final b = sameDay;
     final context = [
       if (b?.sleepH case final h?)
-        l?.bpBandSleep(h.toStringAsFixed(1)) ??
-            'Sleep ${h.toStringAsFixed(1)} h',
+        l?.bpBandSleep(displayFixed(h, 1)) ??
+            'Sleep ${displayFixed(h, 1)} h',
       if (b?.recovery case final v?)
         l?.bpBandRecovery(v.round().toString()) ?? 'Recovery ${v.round()}',
     ];

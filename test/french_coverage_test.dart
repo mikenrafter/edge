@@ -27,9 +27,9 @@ void main() {
 
   test('the supplement catalogue reads in french', () {
     expect(fr.supplementNeedNights(3), 'Encore 3 nuits nécessaires');
-    expect(fr.supplementNeedDays(2), 'Portez le bracelet encore 2 jours pour débloquer');
+    expect(fr.supplementNeedDays(2), 'Encore 2 jours de port nécessaires');
     expect(fr.supplementNeedNights(1), 'Encore 1 nuit nécessaire');
-    expect(fr.supplementNeedDays(1), 'Portez le bracelet encore 1 jour pour débloquer');
+    expect(fr.supplementNeedDays(1), 'Encore 1 jour de port nécessaire');
     expect(fr.supplementDidYouNapccbced, 'Avez-vous fait une sieste ?');
     // A pool length, the swim screens' "longueur", not a track lap.
     expect(fr.supplementLapsExport('4'), '4 longueurs');
@@ -55,6 +55,8 @@ void main() {
   test('counts agree with their noun', () {
     expect(fr.stepCalBandSeen(1), 'pas vu par le bracelet');
     expect(fr.stepCalBandSeen(5), 'pas vus par le bracelet');
+    expect(fr.homeFirstWeekSoFar(0), '0 jour enregistré jusqu’ici');
+    expect(fr.connectedAppsIntervalsConnected(0), contains('0 jour'));
     expect(fr.homeFirstWeekSoFar(1), '1 jour enregistré jusqu’ici');
     expect(fr.homeFirstWeekSoFar(3), '3 jours enregistrés jusqu’ici');
     expect(fr.welcomeLabResultsWritten(1), '1 résultat d’analyse enregistré');

@@ -21,7 +21,7 @@ import 'package:flutter/widgets.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../ble/adapters/_registry.dart' show kWhoopGen4;
+import '../ble/adapters/_registry.dart';
 import '../ble/adapters/host.dart' show BandHost;
 import '../ble/adapters/whoop_gen4.dart' show WhoopFramedAdapter;
 import '../ble/ble_engine.dart';
@@ -151,6 +151,7 @@ Future<void> headlessArmAndConfirm(Future<AlarmArmResult> Function() arm,
     await prefs.remove('alarm_epoch');
     await prefs.remove('alarm_epoch_confirmed');
     await prefs.remove('alarm_fired_for_epoch');
+    await prefs.remove('alarm_latch_alert');
   } else if (result.epoch != null) {
     // The strap's own reply already named this wake time: no wait needed.
     final confirmed = result.echoed ||
@@ -159,6 +160,16 @@ Future<void> headlessArmAndConfirm(Future<AlarmArmResult> Function() arm,
     await prefs.setInt('alarm_set_at_ms', armedAtMs);
     await prefs.setBool('alarm_epoch_confirmed', confirmed);
     await prefs.remove('alarm_fired_for_epoch');
+    // Later connects skip an epoch that is already armed, so the next app
+    // launch is what sends the "not confirmed" alert for this one.
+    if (confirmed) {
+      await prefs.remove('alarm_latch_alert');
+    } else {
+      await prefs.setStringList('alarm_latch_alert', [
+        '${result.epoch}',
+        '${alarmLatchAlertAtMs(armedAtMs, AlarmConfirmation.kDefaultGraceMs)}',
+      ]);
+    }
   }
 }
 
@@ -598,8 +609,10 @@ Future<bool> _runHeadlessSync({BandLease? lease}) async {
 /// is fully done so it can never delay or interfere with WHOOP's own timing.
 /// Also Home's sync on an install whose only source is a wearable: every link
 /// here no-ops when its device is not paired, so it is the one generic "sync
-/// what is paired" there is.
-Future<void> syncPairedSensors() async {
+/// what is paired" there is. Returns the adapter ids that synced, or whose
+/// sync was already running; the headless callers ignore it.
+Future<Set<String>> syncPairedSensors() async {
+  final synced = <String>{};
   try {
     // Shared by headless completion and Home's unawaited sync action.
     await LocalDb.instance;
@@ -611,7 +624,7 @@ Future<void> syncPairedSensors() async {
   // failure in either must not be allowed to escape and mark the WHOOP
   // cycle as errored.
   try {
-    await OuraLink.instance.sync();
+    if (await OuraLink.instance.sync()) synced.add(kOura.id);
   } catch (e) {
     debugPrint('[bgsync] oura sync skipped: $e');
   }
@@ -619,7 +632,7 @@ Future<void> syncPairedSensors() async {
   // paired and never throws, but this is the one shared headless entry
   // point, so a failure here must not escape either.
   try {
-    await CorosLink.instance.sync();
+    if (await CorosLink.instance.sync()) synced.add(kCoros.id);
   } catch (e) {
     debugPrint('[bgsync] coros sync skipped: $e');
   }
@@ -627,7 +640,10 @@ Future<void> syncPairedSensors() async {
   // is paired and never throws, but this is the one shared headless entry
   // point, so a failure here must not escape either.
   try {
-    await GarminLink.instance.sync();
+    // Refused while one is already fetching, which is not a failure.
+    if (GarminLink.instance.fetching || await GarminLink.instance.sync()) {
+      synced.add(kGarmin.id);
+    }
   } catch (e) {
     debugPrint('[bgsync] garmin sync skipped: $e');
   }
@@ -635,7 +651,7 @@ Future<void> syncPairedSensors() async {
   // nothing is paired and never throws, but this call must not be allowed
   // to escape and mark the WHOOP cycle as errored either way.
   try {
-    await UltrahumanLink.instance.sync();
+    if (await UltrahumanLink.instance.sync()) synced.add(kUltrahuman.id);
   } catch (e) {
     debugPrint('[bgsync] ultrahuman sync skipped: $e');
   }
@@ -644,7 +660,7 @@ Future<void> syncPairedSensors() async {
   // anyway so a surprise failure here still can't mark the WHOOP cycle
   // errored.
   try {
-    await MiBand234Link.instance.sync();
+    if (await MiBand234Link.instance.sync()) synced.add(kMiBand234.id);
   } catch (e) {
     debugPrint('[bgsync] miband234 sync skipped: $e');
   }
@@ -652,21 +668,21 @@ Future<void> syncPairedSensors() async {
   // no-ops when nothing is paired and must never mark the WHOOP cycle
   // errored on its own failure.
   try {
-    await PebbleLink.instance.sync();
+    if (await PebbleLink.instance.sync()) synced.add(kPebble.id);
   } catch (e) {
     debugPrint('[bgsync] pebble sync skipped: $e');
   }
   // Same piggyback: a Polar Loop sync no-ops when unpaired and must never mark
   // the WHOOP cycle errored on its own failure.
   try {
-    await PolarLoopLink.instance.sync();
+    if (await PolarLoopLink.instance.sync()) synced.add(kPolarLoop.id);
   } catch (e) {
     debugPrint('[bgsync] polar_loop sync skipped: $e');
   }
   // Same piggyback, same reasoning: no-ops when unpaired, must never let a
   // failure here mark the WHOOP cycle as errored.
   try {
-    await ColmiLink.instance.sync();
+    if (await ColmiLink.instance.sync()) synced.add(kColmi.id);
   } catch (e) {
     debugPrint('[bgsync] colmi sync skipped: $e');
   }
@@ -674,7 +690,10 @@ Future<void> syncPairedSensors() async {
   // auth key is stored yet — see `HelioStrapLink.sync`'s own doc), must
   // never let a failure here mark the WHOOP cycle as errored.
   try {
-    await HelioStrapLink.instance.sync();
+    // Refused while one is already fetching, which is not a failure.
+    if (HelioStrapLink.instance.fetching || await HelioStrapLink.instance.sync()) {
+      synced.add(kHelioStrap.id);
+    }
   } catch (e) {
     debugPrint('[bgsync] helio_strap sync skipped: $e');
   }
@@ -707,6 +726,7 @@ Future<void> syncPairedSensors() async {
     if (error.state is! StoreRestoring) rethrow;
     debugPrint('[bgsync] paired sensors skipped during restore');
   }
+  return synced;
 }
 
 // ── staleness escalation (meta-layer over the whole reconnect/sync ladder) ──
@@ -804,18 +824,22 @@ Future<void> checkSyncStaleness({bool allowPermissionPrompt = false}) async {
     // nothing to escalate; that's a distinct, already-visible onboarding
     // state, not silent staleness.
     if (recTsHw == null || recTsHw <= 0) return;
+    final prefs = await SharedPreferences.getInstance();
+    // The cursor can still be the previous band's: a band is not silent for
+    // longer than it has been paired.
+    final pairedSec = (prefs.getInt(PairedDevice.kPairedAtMs) ?? 0) ~/ 1000;
+    final lastSec = recTsHw > pairedSec ? recTsHw : pairedSec;
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final tier = stalenessTierFor(nowSec - recTsHw);
+    final tier = stalenessTierFor(nowSec - lastSec);
     if (tier != StalenessTier.notify) return;
 
-    final prefs = await SharedPreferences.getInstance();
     final lastMs = prefs.getInt(_kLastStalenessNotifiedMs);
     final lastAt =
         lastMs == null ? null : DateTime.fromMillisecondsSinceEpoch(lastMs);
     final now = DateTime.now();
     if (!shouldRenotifyStaleness(lastAt, now)) return;
 
-    final hoursStale = (nowSec - recTsHw) ~/ 3600;
+    final hoursStale = (nowSec - lastSec) ~/ 3600;
     final shown = await NotificationCenter.instance.emit(
       NotificationEvent(
         // Date-bucketed so a legitimate re-fire after the cooldown isn't

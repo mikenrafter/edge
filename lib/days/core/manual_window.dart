@@ -102,3 +102,8 @@ ManualWindowError? validateManualWindow({
   }
   return null;
 }
+
+/// `sessions.source` of a session scored from an imported workout's window.
+/// The import came from the health store and the original is still there, so
+/// writing this one as well would list the same workout twice.
+const String kScoredImportSessionSource = 'scored_import';

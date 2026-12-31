@@ -24,11 +24,16 @@ import 'dart:io' show Platform;
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/foundation.dart';
+import '../days/core/manual_window.dart' show kScoredImportSessionSource;
+export '../days/core/manual_window.dart' show kScoredImportSessionSource;
 import 'package:health/health.dart';
+import 'package:openstrap_analytics/onehz.dart' as ana;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../compute/profile.dart' show Profile, workoutSex;
 import '../data/day_label.dart';
 import '../data/db.dart';
+import '../sync/background_sync.dart' show loadHeadlessProfile;
 import 'health_heart_rate_batch.dart';
 import 'health_nap_export.dart';
 import 'health_permission_status.dart';
@@ -248,6 +253,88 @@ Future<void> ensureHealthSleepExportEpoch({
   await setCursor('health_export_retry_state', '');
   await setCursor(kHealthSleepExportEpochCursor, epoch);
 }
+
+/// Set once the export cursor was cleared so days behind it get their basal
+/// rate rewritten: Health Connect held a rate scaled down by the hours the
+/// band was off, and before that ('1') each hour's kcal as a kcal/day rate
+/// (see [healthBasalEnergySamples]).
+const kHealthBasalRateRewriteCursor = 'health_basal_rate_rewritten';
+
+/// Health Connect only: Apple's basal samples were always right.
+Future<void> ensureHealthBasalRateRewrite({
+  required Future<String?> Function(String name) getCursor,
+  required Future<void> Function(String name, String value) setCursor,
+  required bool isApplePlatform,
+}) async {
+  if (isApplePlatform) return;
+  if (await getCursor(kHealthBasalRateRewriteCursor) == '2') return;
+  await setCursor('health_export_through', '');
+  await setCursor('health_export_retry_state', '');
+  await setCursor(kHealthBasalRateRewriteCursor, '2');
+}
+
+/// The per-day types (their [HealthPermType.key]s) last seen without write
+/// access, comma separated.
+const kHealthUngrantedCursor = 'health_export_ungranted';
+
+/// Clears the export cursor once when a type that had no write access gets it.
+/// Days tried without the grant were given up and sit behind the cursor, where
+/// nothing exports them again. An unreadable status changes nothing.
+Future<void> ensureHealthGrantReplay({
+  required Future<String?> Function(String name) getCursor,
+  required Future<void> Function(String name, String value) setCursor,
+  required Map<String, HealthWriteAuth> statuses,
+}) async {
+  final stored = await getCursor(kHealthUngrantedCursor) ?? '';
+  final before = stored.split(',').toSet()..remove('');
+  final now = {
+    for (final k in before)
+      if (statuses[k] != HealthWriteAuth.authorized) k,
+    for (final e in statuses.entries)
+      if (e.value == HealthWriteAuth.denied ||
+          e.value == HealthWriteAuth.notDetermined)
+        e.key,
+  };
+  if (before.any((k) => statuses[k] == HealthWriteAuth.authorized)) {
+    await setCursor('health_export_through', '');
+    await setCursor('health_export_retry_state', '');
+  }
+  final next = now.join(',');
+  if (next != stored) await setCursor(kHealthUngrantedCursor, next);
+}
+
+/// The day's [basal] kcal as the store wants it. HealthKit's type is
+/// cumulative energy, so it goes out per hourly bucket. The plugin maps the
+/// same type to Health Connect's BasalMetabolicRateRecord, an instantaneous
+/// kcal/day RATE that ignores the end time, so there it is one record of
+/// [bmrKcalDay]. [basal] cannot be scaled up to it: it covers only the minutes
+/// the band was worn. No [bmrKcalDay], no record.
+@visibleForTesting
+List<({DateTime start, DateTime end, double value})> healthBasalEnergySamples(
+  List<DateTime> bounds,
+  double basal, {
+  required bool isApplePlatform,
+  double? bmrKcalDay,
+}) {
+  final count = bounds.length - 1;
+  if (count < 1) return const [];
+  if (isApplePlatform) {
+    return [
+      for (var i = 0; i < count; i++)
+        (start: bounds[i], end: bounds[i + 1], value: basal / count),
+    ];
+  }
+  if (bmrKcalDay == null || bmrKcalDay <= 0) return const [];
+  return [(start: bounds.first, end: bounds.first, value: bmrKcalDay)];
+}
+
+/// The daily basal rate the derived day's basal is billed at, or null when
+/// [p] lacks an anchor the formula reads.
+@visibleForTesting
+double? healthBmrKcalDay(Profile p) => p.isComplete
+    ? ana.Calories.mifflinBmrKcalDay(
+        p.weightKg!, p.heightCm!, p.ageYears!.toDouble(), workoutSex(p.sex))
+    : null;
 
 /// Hourly buckets spanning [dayStart, dayEnd), shared by the active/basal
 /// energy writers. Each bucket is a real elapsed clock-hour (not 1/24th of the
@@ -591,6 +678,12 @@ class HealthExporter {
   /// for it (see [purgeLegacyStepsBehindCursor]).
   bool _stepWritesHeld = false;
 
+  /// Health Connect says Steps write access is off. Its deletes are refused
+  /// too, so steps are left out of the day instead of holding it: a hold would
+  /// rewrite every other type on every pass for as long as Steps stays off.
+  /// The purge cursors stay put, so a later grant still purges.
+  bool _stepsDenied = false;
+
   /// Set by [_exportDay] when the day failed only because its steps were held
   /// behind the purge: exportAll keeps it pending without spending an attempt.
   bool _dayHeldForPurge = false;
@@ -776,13 +869,29 @@ class HealthExporter {
   /// unreliable (see the gate comment above), so the UI sends the user to
   /// Health Connect's own permission screen instead of showing a possibly
   /// wrong list. Never throws; unreadable stays `unknown`.
+  /// [HealthPermType.hrvRmssd] is present only where the OS has that type.
   Future<Map<String, HealthWriteAuth>> permissionStatuses() async {
     final keys = [for (final t in healthPermTypesFor(_types)) t.key];
     if (!_apple || keys.isEmpty) {
       return {for (final k in keys) k: HealthWriteAuth.unknown};
     }
-    return _authReader.read(keys);
+    final out = await _authReader.read(keys);
+    final rmssd = await _appleRmssd.status();
+    if (rmssd != 'unsupported') {
+      out[HealthPermType.hrvRmssd.key] = healthWriteAuthFromNative(rmssd);
+    }
+    return out;
   }
+
+  /// Write access for the types the per-day pass writes, on both stores. Weight
+  /// and iOS 27's RMSSD are left out: each has its own replay. Never throws;
+  /// unreadable is `unknown`.
+  Future<Map<String, HealthWriteAuth>> _dayWriteGrants() => _authReader
+      .read([
+        for (final t in healthPermTypesFor(_types))
+          if (t != HealthPermType.weight) t.key,
+      ])
+      .timeout(_deleteTimeout, onTimeout: () => const {});
 
   /// The plugin's HRV type: SDNN on HealthKit, RMSSD on Health Connect (both
   /// real, from cleaned RR). iOS 27's RMSSD type goes through
@@ -917,6 +1026,7 @@ class HealthExporter {
     DateTime dayStart,
     DateTime dayEnd,
   ) async {
+    if (_stepsDenied) return true;
     _stepsPurgedThrough ??= await LocalDb.getCursor(_kStepsPurgeCursor) ?? '';
     _stepsPurgePending ??= await _loadPendingPurges();
     final through = _stepsPurgedThrough!;
@@ -1130,7 +1240,7 @@ class HealthExporter {
     final un = await _androidUnavailable();
     if (un != null) return un;
     try {
-      await _health.requestAuthorization(
+      final granted = await _health.requestAuthorization(
         _types,
         permissions: _types.map((_) => HealthDataAccess.WRITE).toList(),
       );
@@ -1141,6 +1251,9 @@ class HealthExporter {
         kHealthWeightPermAskedPref,
         true,
       );
+      // Android answers false only when nothing at all was granted. iOS
+      // never tells, so its answer is ignored.
+      if (!_apple && !granted) return HealthLinkState.needsPermission;
     } catch (e) {
       debugPrint('[health] requestAuthorization: $e');
     }
@@ -1194,7 +1307,8 @@ class HealthExporter {
   /// re-derive never duplicates. The cursor (`health_export_through`) advances only
   /// over the contiguous finalized-and-exported prefix; the recent tail is
   /// re-written on each call. [reset] re-exports the whole retained window.
-  /// Returns the number of days written. Never throws.
+  /// [stillEnabled] is read before each day: switching Health sync off mid-pass
+  /// stops it there. Returns the number of days written. Never throws.
   // Per-day export retry state, keyed by date, persisted as JSON in the same
   // sync_cursor key-value table exportAll() already uses for its cursor (no
   // schema migration needed): {date: {attempts, last_ms}}.
@@ -1253,6 +1367,7 @@ class HealthExporter {
     bool reset = false,
     bool forceRetry = false,
     void Function(int days)? onProgress,
+    bool Function()? stillEnabled,
   }) async {
     await _ensureConfigured();
     if (await _androidUnavailable() != null) return 0; // HC missing/outdated
@@ -1268,6 +1383,11 @@ class HealthExporter {
         // Apple-HealthKit concern only.
         isApplePlatform: _apple,
       );
+      await ensureHealthBasalRateRewrite(
+        getCursor: LocalDb.getCursor,
+        setCursor: (name, value) => LocalDb.setCursor(name, value),
+        isApplePlatform: _apple,
+      );
       if (_apple) {
         await ensureHealthRmssdBackfill(
           getCursor: LocalDb.getCursor,
@@ -1275,12 +1395,20 @@ class HealthExporter {
           status: _appleRmssd.status,
         );
       }
+      final grants = await _dayWriteGrants();
+      await ensureHealthGrantReplay(
+        getCursor: LocalDb.getCursor,
+        setCursor: (name, value) => LocalDb.setCursor(name, value),
+        statuses: grants,
+      );
+      _stepsDenied = !_apple &&
+          grants[HealthPermType.steps.key] == HealthWriteAuth.denied;
       if (reset) {
         await LocalDb.setCursor('health_export_through', '');
         await LocalDb.setCursor(_kRetryCursor, '');
       }
       final cursor = await LocalDb.getCursor('health_export_through') ?? '';
-      _stepWritesHeld = !await purgeLegacyStepsBehindCursor(
+      _stepWritesHeld = !_stepsDenied && !await purgeLegacyStepsBehindCursor(
         cursor: cursor,
         getCursor: LocalDb.getCursor,
         setCursor: (name, value) => LocalDb.setCursor(name, value),
@@ -1377,7 +1505,8 @@ class HealthExporter {
             isDue: due,
             load: (d) => bundleFor(d.date),
           );
-          if (found != null) {
+          // Sync can be switched off while this pass waited or scanned.
+          if (found != null && (stillEnabled == null || stillEnabled())) {
             final priorityDay = MapEntry(found.key.date, found.value);
             priorityBundle = priorityDay;
             var bulkDone = 0;
@@ -1391,6 +1520,10 @@ class HealthExporter {
                 b,
                 previousWake: await _previousWake(
                   _localMidnight(priorityDay.key) ?? DateTime.now(),
+                ),
+                nextOnset: await _nextOnset(
+                  _localMidnight(priorityDay.key) ?? DateTime.now(),
+                  b,
                 ),
               ),
               exportBulk: (androidSleepAlreadyWritten) async {
@@ -1411,6 +1544,7 @@ class HealthExporter {
           // A hung store fails every later day too; stop before they burn an
           // attempt each. Unvisited days stay pending for the next pass.
           if (_storeHung) break;
+          if (stillEnabled != null && !stillEnabled()) break;
           final date = day.date;
           final finalized = day.finalized;
           if (day.skipped) {
@@ -1620,6 +1754,27 @@ class HealthExporter {
     }
   }
 
+  /// When the next day's night began, looked up only when this day's night
+  /// ([bundle]) woke after noon: no other cleanup window reaches it. Null when
+  /// unknown; best-effort like [_previousWake].
+  Future<DateTime?> _nextOnset(
+    DateTime dayStart,
+    Map<String, dynamic> bundle,
+  ) async {
+    try {
+      final wake = normalizeHealthSleepSession(bundle)?.end;
+      if (wake == null || wake.hour < 12) return null;
+      final next = DateTime(dayStart.year, dayStart.month, dayStart.day + 1);
+      final nb = _decode(
+        (await LocalDb.dayResult(dayLabelOf(next)))?['payload_json'],
+      );
+      return nb == null ? null : normalizeHealthSleepSession(nb)?.start;
+    } catch (e) {
+      debugPrint('[health] next onset lookup: $e');
+      return null;
+    }
+  }
+
   /// Write one day's metrics. DELETES our prior samples for the day window first
   /// (so a re-derive overwrites instead of duplicating). Best-effort; never throws.
   Future<bool> _exportDay(
@@ -1655,6 +1810,7 @@ class HealthExporter {
           b,
           dayStart: dayStart,
           previousWake: await previousWake(),
+          nextOnset: await _nextOnset(dayStart, b),
         )) {
           debugPrint('[health] write Android sleep session returned false');
           success = false;
@@ -1670,6 +1826,7 @@ class HealthExporter {
           bundle: b,
           dayStart: dayStart,
           previousWake: await previousWake(),
+          nextOnset: await _nextOnset(dayStart, b),
         )) {
           debugPrint('[health] write Apple sleep session returned false');
           success = false;
@@ -1908,31 +2065,35 @@ class HealthExporter {
       }
     }
 
-    // Basal energy = total daily energy (TDEE) − active, chunked hourly.
+    // Basal energy = total daily energy (TDEE) − active.
     final calTotal = sc('calories_total');
     final rawCal = sc('calories');
     if (calTotal != null &&
         rawCal != null &&
         calTotal > rawCal &&
-        bucketCount > 0 &&
         !uncleared.contains(HealthDataType.BASAL_ENERGY_BURNED)) {
       final basal = (calTotal - rawCal).toDouble();
-      final basalPerHour = basal / bucketCount;
-      for (int i = 0; i < bucketCount; i++) {
+      for (final s in healthBasalEnergySamples(
+        bucketBounds,
+        basal,
+        isApplePlatform: _apple,
+        bmrKcalDay:
+            _apple ? null : healthBmrKcalDay(await loadHeadlessProfile()),
+      )) {
         try {
           final wrote = await _health.writeHealthData(
-            value: basalPerHour,
+            value: s.value,
             type: HealthDataType.BASAL_ENERGY_BURNED,
-            startTime: bucketBounds[i],
-            endTime: bucketBounds[i + 1],
+            startTime: s.start,
+            endTime: s.end,
             unit: HealthDataUnit.KILOCALORIE,
           );
           if (!wrote) {
-            debugPrint('[health] write basal energy bucket $i returned false');
+            debugPrint('[health] write basal energy ${s.start} returned false');
             success = false;
           }
         } catch (e) {
-          debugPrint('[health] write basal energy bucket $i: $e');
+          debugPrint('[health] write basal energy ${s.start}: $e');
           success = false;
         }
       }
@@ -1945,13 +2106,7 @@ class HealthExporter {
         end: dayEnd,
         useAndroidBatch: Platform.isAndroid,
         androidWriter: _androidHeartRate,
-        writeGeneric: (sample, sampleEnd) => _health.writeHealthData(
-          value: sample.beatsPerMinute.toDouble(),
-          type: HealthDataType.HEART_RATE,
-          startTime: sample.time,
-          endTime: sampleEnd,
-          unit: HealthDataUnit.BEATS_PER_MINUTE,
-        ),
+        writeApple: saveHealthKitHeartRate,
         clearGeneric: (from, to) =>
             _deleteOwnSamples(HealthDataType.HEART_RATE, from, to),
       );
@@ -1964,9 +2119,10 @@ class HealthExporter {
     // Steps: only the strap's on-chip counter spans (see [healthStepSpans]).
     // Delete-then-write over our own samples, and only on days we write, so a
     // phone-counted day never runs a delete for a type nothing writes.
-    final stepSpans = healthStepSpans(b);
+    final stepSpans = healthStepSpans(_stepsDenied ? const {} : b);
     final stepsMap = b['steps'];
-    if (stepSpans.isEmpty &&
+    if (!_stepsDenied &&
+        stepSpans.isEmpty &&
         stepsMap is Map &&
         stepsMap['band_measured'] != null) {
       // A counter day the counter lost (a not-yet-final day it won on an
@@ -2247,10 +2403,6 @@ String? healthWorkoutTitleForType(String? type) {
       .join(' ');
 }
 
-/// `sessions.source` of a session scored from an imported workout's window.
-/// The import came from the health store and the original is still there, so
-/// writing this one as well would list the same workout twice.
-const String kScoredImportSessionSource = 'scored_import';
 
 /// Parameterised by [ios] rather than reading `Platform` directly so a unit
 /// test can exercise BOTH platform branches on a host VM (where `Platform.isIOS`

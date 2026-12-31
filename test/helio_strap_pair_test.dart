@@ -3,7 +3,7 @@
 // without a real strap. `flutter_blue_plus` has no simulator path, so the
 // connect/discover/handshake body is untested here, same as every other
 // link's typed-key pairing function in this repo (none of
-// `pairOuraRing`/`pairOuraRingWithKey`/`pairOuraRingWithTypedKey` has a test
+// `pairOuraRing`/`pairOuraRingWithTypedKey` has a test
 // either) — verified only by real hardware (ASSUMPTIONS R6).
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -106,7 +106,7 @@ void main() {
       FlutterSecureStorage.setMockInitialValues(store);
       var calls = 0;
       final result = await persistHelioPairing(
-        aroundChange: (change) async {
+        aroundChange: (change, {replacement = false}) async {
           calls++;
           throw StateError('rederive unavailable');
         },

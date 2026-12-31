@@ -111,7 +111,11 @@ String? vendorNightRejection(
     if (i == 0) continue;
     final gap = e.startSec - n.epochs[i - 1].endSec;
     if (gap < -kVendorEpochJitterSec) return 'overlap';
-    if (gap > kVendorEpochJitterSec) return 'gap';
+    // Our own stager's holes are seconds the device did not record: they stay
+    // unobserved in the night, they do not disprove it.
+    if (gap > kVendorEpochJitterSec && n.source != kRawNightSource) {
+      return 'gap';
+    }
   }
   final len = n.offsetSec - n.onsetSec;
   if (len < kVendorNightMinSec || len > kVendorNightMaxSec) return 'length';

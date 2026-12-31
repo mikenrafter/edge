@@ -32,6 +32,14 @@ Future<void> _host(WidgetTester t, Widget w,
 }
 
 void main() {
+  test('a difference that rounds to nothing carries no sign', () {
+    expect(signed(-0.3, '0'), '0');
+    expect(signed(0.04, '0.0'), '0.0');
+    expect(signed(-3, '3'), '−3');
+    expect(signed(0.5, '0.5'), '+0.5');
+    expect(signed(10, '10'), '+10');
+  });
+
   group('TrendCard with a usual range', () {
     Widget card() => TrendCard(
           'Resting heart rate',
@@ -189,7 +197,7 @@ void main() {
       await _host(t, ReadinessDetail(data: data(const [50, 55, 20])),
           height: 2400, screen: true);
       expect(find.byType(BandLayer), findsNothing);
-      expect(find.text('Your usual range appears after 14 days. 3 so far.'),
+      expect(find.text('Your usual range appears after 15 days. 3 so far.'),
           findsOneWidget);
     });
   });
@@ -226,6 +234,20 @@ void main() {
       await t.tap(find.text('30 days'));
       await t.pumpAndSettle();
       expect(find.byType(BandLayer), findsOneWidget);
+    });
+
+    testWidgets('Typical is the median, also for an even number of days',
+        (t) async {
+      await pump(
+          t,
+          MetricData(daysAvailable: 2, series: [
+            (t: _noon(1), v: 52.0),
+            (t: _noon(0), v: 60.0),
+          ]));
+      final typical =
+          find.ancestor(of: find.text('Typical'), matching: find.byType(Column));
+      expect(find.descendant(of: typical.first, matching: find.text('56')),
+          findsOneWidget);
     });
 
     testWidgets('no pipeline baseline is no band, never one made up from the '

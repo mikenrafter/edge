@@ -1,4 +1,4 @@
-import { env, applyD1Migrations } from "cloudflare:test";
+import { env, applyD1Migrations, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { cleanup, LIMITS, type Env } from "../src/index";
 
@@ -19,7 +19,7 @@ const b64url = (s: string) =>
   btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const metaHeader = (m: unknown) => b64url(typeof m === "string" ? m : JSON.stringify(m));
 const req = (headers: Record<string, string>, body: BodyInit | null) =>
-  worker.fetch(new Request("https://x/v1/reports", { method: "POST", body, headers }), e);
+  worker.fetch(new Request("https://x/v1/reports", { method: "POST", body, headers }), e, createExecutionContext());
 const post = (m: unknown, blob: Uint8Array | null = blobOf(), extra: Record<string, string> = {}) =>
   req({
     "content-type": "application/octet-stream", "x-report-meta": metaHeader(m),
@@ -40,7 +40,7 @@ const stat = async (k: string) => (await e.DB.prepare("SELECT v FROM stats WHERE
 const sumBytes = async () => (await e.DB.prepare("SELECT COALESCE(SUM(blob_bytes),0) b FROM reports").first<any>()).b;
 const setStat = (k: string, v: number) => e.DB.prepare("INSERT OR REPLACE INTO stats (k, v) VALUES (?, ?)").bind(k, v).run();
 const admin = (path: string, token = "test-admin") =>
-  worker.fetch(new Request("https://x" + path, { headers: { authorization: `Bearer ${token}` } }), e);
+  worker.fetch(new Request("https://x" + path, { headers: { authorization: `Bearer ${token}` } }), e, createExecutionContext());
 
 beforeAll(() => applyD1Migrations(e.DB, e.MIGRATIONS));
 beforeEach(async () => {
@@ -177,6 +177,14 @@ describe("POST /v1/reports", () => {
     }
   });
 
+  it("keeps the rollback alive past the request when the client goes away", async () => {
+    const ctx = createExecutionContext();
+    void worker.fetch(new Request("https://x/v1/reports", { method: "POST", body: streamOf([blobOf(200)], true),
+      headers: { "content-type": "application/octet-stream", "content-length": "400", "x-report-meta": metaHeader(meta()) } }), e, ctx);
+    await waitOnExecutionContext(ctx); // not the response: nobody is left to await it
+    await cleanAfterFailure();
+  });
+
   it("enforces size limits by hasDatabase", async () => {
     expect((await post(meta(), blobOf(LIMITS.blobNoDb + 1))).status).toBe(413);
     expect((await post(meta({ hasDatabase: true }), blobOf(LIMITS.blobNoDb + 1))).status).toBe(201);
@@ -257,7 +265,7 @@ describe("POST /v1/reports", () => {
 
 describe("DELETE /v1/reports/:id", () => {
   const del = (id: string, token?: string) =>
-    worker.fetch(new Request(`https://x/v1/reports/${id}`, { method: "DELETE", headers: token ? { "x-delete-token": token } : {} }), e);
+    worker.fetch(new Request(`https://x/v1/reports/${id}`, { method: "DELETE", headers: token ? { "x-delete-token": token } : {} }), e, createExecutionContext());
 
   it("wrong token 403, right token 204 removes blob and frees bytes, still counts toward rate limit", async () => {
     const j = (await (await post(meta())).json()) as any;
@@ -279,13 +287,13 @@ describe("DELETE /v1/reports/:id", () => {
 
 describe("admin + health", () => {
   it("health", async () => {
-    const r = await worker.fetch(new Request("https://x/v1/health"), e);
+    const r = await worker.fetch(new Request("https://x/v1/health"), e, createExecutionContext());
     expect(await r.json()).toEqual({ ok: true });
   });
 
   it("requires the bearer token", async () => {
     expect((await admin("/v1/admin/reports", "wrong")).status).toBe(401);
-    expect((await worker.fetch(new Request("https://x/v1/admin/reports"), e)).status).toBe(401);
+    expect((await worker.fetch(new Request("https://x/v1/admin/reports"), e, createExecutionContext())).status).toBe(401);
     expect((await admin("/v1/admin/reports/OS-AAAAAA/blob", "wrong")).status).toBe(401);
   });
 
@@ -351,6 +359,38 @@ describe("cleanup cron", () => {
     expect(await stat("bytes")).toBe(0);
     expect(await stat("day:2000-01-01")).toBe(0);
     expect(await stat(today())).toBe(7);
+  });
+
+  it("expires many blobs with a single R2 delete, not one round per row", async () => {
+    const old = new Date(Date.now() - 31 * 864e5).toISOString();
+    const stmt = e.DB.prepare(`INSERT INTO reports (id,install_id,created_at,category,title,description,meta,blob_key,blob_bytes,has_db,delete_token_hash)
+      VALUES (?,'i',?,'sync','t','d','{}',?,10,0,'h')`);
+    const ids = Array.from({ length: 60 }, (_, i) => `OS-N${String(i).padStart(5, "0")}`);
+    await e.DB.batch(ids.map((id) => stmt.bind(id, old, `logs/${id}`)));
+    await Promise.all(ids.map((id) => e.BLOBS.put(`logs/${id}`, new Uint8Array(10))));
+    await setStat("bytes", 600);
+    let deletes = 0;
+    const BLOBS = { delete: (k: string | string[]) => { deletes++; return e.BLOBS.delete(k); } } as unknown as R2Bucket;
+    expect(await cleanup({ ...e, BLOBS })).toEqual({ blobs: 60, rows: 0 });
+    expect(deletes).toBe(1);
+    expect((await e.BLOBS.list()).objects).toHaveLength(0);
+    expect(await stat("bytes")).toBe(0);
+    expect(await sumBytes()).toBe(0);
+  });
+
+  it("keeps a 90 day old row until its blob has been deleted", async () => {
+    const n = LIMITS.expirePerRun + 1;
+    await e.DB.prepare(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ?)
+      INSERT INTO reports (id,install_id,created_at,category,title,description,meta,blob_key,blob_bytes,has_db,delete_token_hash)
+      SELECT 'OS-B' || i,'i',?,'sync','t','d','{}','logs/' || i,10,0,'h' FROM c`)
+      .bind(n, new Date(Date.now() - 91 * 864e5).toISOString()).run();
+    await setStat("bytes", n * 10);
+    expect(await cleanup(e)).toEqual({ blobs: n - 1, rows: n - 1 });
+    expect(await stat("bytes")).toBe(10);
+    expect(await e.DB.prepare("SELECT install_id, title, description, meta FROM reports").first())
+      .toEqual({ install_id: "", title: "", description: "", meta: "{}" });
+    expect(await cleanup(e)).toEqual({ blobs: 1, rows: 1 });
+    expect(await stat("bytes")).toBe(0);
   });
 
   it("concurrent posts cannot both pass the byte ceiling", async () => {

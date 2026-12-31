@@ -128,7 +128,7 @@ void main() {
       await (await file(live,98,160,'newer')).close();
       if(outcome=='refusal') {
         final db=await openDatabase(copy,singleInstance:false);
-        await db.update('build_line',{'our_algo':160});await db.close();
+        await db.update('build_line',{'our_algo':165});await db.close();
       }
       Object? error;
       try {
@@ -291,7 +291,7 @@ void main() {
   test('D2 too-new algo in selected copy refuses before a rename', () async {
     await (await file(live, 98, 160, 'live')).close();
     final db = await openDatabase(copy, singleInstance: false);
-    await db.update('build_line', {'our_algo': 160});
+    await db.update('build_line', {'our_algo': 165});
     await db.close();
     final before = File(live).readAsBytesSync();
     await expectLater(

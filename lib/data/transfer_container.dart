@@ -121,6 +121,7 @@ Future<String?> _inflateGzip(String path, Directory dir) async {
     }
     throw ImportFormatException(
       'Could not read “${p.basename(path)}” as a gzip archive: $e',
+      ImportFault.damaged,
     );
   }
   return destPath;
@@ -173,5 +174,6 @@ ImportFormatException _gzipTruncated(String path) => ImportFormatException(
   '“${p.basename(path)}” is incomplete or damaged — the compressed data does '
   'not match the checksum stored in the file. If it came from a cloud folder, '
   'wait for it to finish downloading, or export it again.',
+  ImportFault.damaged,
 );
 

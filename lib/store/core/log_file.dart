@@ -91,15 +91,20 @@ class LogFile {
     return _file?.path;
   }
 
-  Future<void> clear() async {
+  /// Queued behind the lines already waiting, so none of them lands (or
+  /// rotates the old file back in) after the clear.
+  Future<void> clear() => _tail = _tail.then((_) => _clear());
+
+  Future<void> _clear() async {
     await _ensure();
+    final f = _file;
+    if (f == null) return;
     try {
-      await _file?.writeAsString('');
-      final f = _file;
-      if (f != null) {
-        final old = File('${f.path}.1');
-        if (await old.exists()) await old.delete();
-      }
+      await f.writeAsString('');
+    } catch (_) {}
+    try {
+      final old = File('${f.path}.1');
+      if (await old.exists()) await old.delete();
     } catch (_) {}
   }
 }

@@ -22,6 +22,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart' show kAlgoVersion
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
+import 'package:openstrap_edge/ui2/activity/day_strain.dart' show DayStrainData;
 
 void main() {
   setUpAll(() async {
@@ -36,6 +37,11 @@ void main() {
     await LocalDb.close();
     final dir = await databaseFactory.getDatabasesPath();
     await databaseFactory.deleteDatabase(p.join(dir, LocalDb.dbName));
+  });
+
+  // Each case writes a different frozen version of yesterday's bundle.
+  setUp(() async {
+    await (await LocalDb.instance).delete('day_result');
   });
 
   final repo = createLocalRepository(getProfileMap: () => null);
@@ -75,6 +81,26 @@ void main() {
           'never a different day\'s finalized step count',
     );
     expect(strain['steps'], isNot(9999));
+    expect(strain['served_day'], yesterday);
+  });
+
+  test('an older day served for today without a curve keeps its own date',
+      () async {
+    await LocalDb.putDayResult(
+      dayId: yesterday,
+      algoVersion: kAlgoVersion,
+      payloadJson: jsonEncode({
+        'date': yesterday,
+        'scalars': {'strain': 8.0},
+      }),
+      windowJson: '{}',
+      finalized: true,
+    );
+
+    final d = await DayStrainData.load(repo, forDay: today);
+    expect(d.strain, 8.0);
+    expect(d.hasCurve, isFalse);
+    expect(d.shownDay, yesterday);
   });
 
   test(

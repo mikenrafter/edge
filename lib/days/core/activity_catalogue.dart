@@ -83,6 +83,12 @@ const loadCarried = {'Rucking', 'Treadmill ruck'};
 /// app can measure it, so the summary takes what the machine said, typed by
 /// the user, and keeps it apart from any measured distance
 /// (`sessions.entered_distance_m`).
+/// Whether a session keeps the body weight it was done at
+/// (`sessions.body_kg`): a ruck for its share of body weight, a strength
+/// session for the lifts in whole-body lifts, and only when it has one.
+bool keepsBodyWeight(ActivityFacts a) =>
+    loadCarried.contains(a.name) || a.track == Track.sets;
+
 const distanceEntered = {'Treadmill ruck'};
 
 class ActivityGroup {

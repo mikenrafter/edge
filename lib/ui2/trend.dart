@@ -157,9 +157,11 @@ String usualRangeText(AppLocalizations? l, String lo, String hi, String unit) {
 }
 
 /// The short abstain note: no band yet, and when there will be one.
+/// [have] counts stored days, newest included. The newest is judged against
+/// the range rather than counted in it, so the range needs one day more.
 String usualNeedsDaysText(AppLocalizations? l, int have) =>
-    l?.trendNeedsDays(kUsualMinDays, have) ??
-    'Your usual range appears after $kUsualMinDays days. $have so far.';
+    l?.trendNeedsDays(kUsualMinDays + 1, have) ??
+    'Your usual range appears after ${kUsualMinDays + 1} days. $have so far.';
 
 /// Is landing on [s] good news? Null when the metric has no better direction
 /// or the reading is inside the range.
@@ -255,8 +257,10 @@ class ReadingVerdict extends StatelessWidget {
 String vsUsualText(AppLocalizations? l, String diff, String usual) =>
     l?.trendVsUsual(diff, usual) ?? '$diff from your usual $usual';
 
-/// A signed difference, "+3" / "−3", with the minus a real minus sign.
-String signed(double d, String abs) => '${d < 0 ? '−' : '+'}$abs';
+/// A signed difference, "+3" / "−3", with the minus a real minus sign. One that
+/// rounds to nothing carries no sign.
+String signed(double d, String abs) =>
+    abs.contains(RegExp('[1-9]')) ? '${d < 0 ? '−' : '+'}$abs' : abs;
 
 /// Metric keys the pipeline publishes a personal baseline for, mapped to their
 /// key in a day bundle's `baselines` block. Spelled the `MetricSpec` way.

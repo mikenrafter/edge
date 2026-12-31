@@ -340,8 +340,6 @@ class CalibrationSession {
   /// read (everyday refuses without it rather than fitting against nothing).
   int? get phoneSteps => _phoneSteps;
 
-  bool get isFinished => _finished;
-
   /// Cadence the STRAP reports for the routine, in spm — its own reading, and
   /// the one [categoryBand] will later compare against. 0 until it can be
   /// measured, which is not a cadence.
@@ -381,13 +379,19 @@ class CalibrationSession {
   /// allowed to go backwards: the counter is reset when a session ends, and a
   /// routine that spans a reconnect must not be credited with a negative
   /// correction.
-  void observe({required int bandTotal, required int nowMs}) {
+  void observe({required int bandTotal, required int nowMs, bool? linked}) {
     if (_finished || !_started || _held) return;
+    // Only a drop counts: the counter restarts on reconnect and the steps
+    // walked while down are never seen.
+    if (linked == true) _sawLink = true;
+    if (linked == false && _sawLink) _linkDropped = true;
     _bandTotal = bandTotal < _bandBaseline ? _bandBaseline : bandTotal;
     if (nowMs > _nowMs) _nowMs = nowMs;
   }
 
   bool _held = false;
+  bool _sawLink = false;
+  bool _linkDropped = false;
 
   /// Freeze the routine at the wearer's Done tap: the count and clock as of
   /// [nowMs], ignoring observations while the screen asks what they counted.
@@ -458,6 +462,13 @@ class CalibrationSession {
   ({StepCalibrationRun? run, StepRunRejection? refusal, bool bandSilent})
       finish({int? countedSteps}) {
     _finished = true;
+    if (_linkDropped) {
+      return (
+        run: null,
+        refusal: StepRunRejection.linkDropped,
+        bandSilent: false,
+      );
+    }
     if (!_started || bandSeconds <= 0 || bandRawSteps <= 0) {
       // No usable band signal at all. Not a [StepRunRejection] — that enum
       // judges a run that exists, and this one never happened.

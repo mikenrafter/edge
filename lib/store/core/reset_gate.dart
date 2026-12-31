@@ -32,6 +32,8 @@
 // batch). Said here rather than discovered later.
 library;
 
+import 'dart:async';
+
 /// Process-wide: is "delete everything" running right now?
 ///
 /// Every path that writes band data consults this before it writes. Refusing
@@ -65,6 +67,7 @@ class ResetGate {
   /// capture this at start and check [changedSince] before writing.
   static int _generation = 0;
   static int get generation => _generation;
+  static final generationChanges = _GenerationChanges();
 
   /// True while a reset runs, or if one ran at any point after [generation]
   /// was read as [gen].
@@ -76,6 +79,7 @@ class ResetGate {
   static void enter() {
     _depth++;
     _generation++;
+    generationChanges._notify();
   }
 
   /// Clamped at zero rather than allowed to go negative: an unbalanced [leave]
@@ -89,4 +93,16 @@ class ResetGate {
   /// Test seam — the count is static, so a test that raises it must be able to
   /// put it back even if it fails.
   static void resetForTest() => _depth = 0;
+}
+
+// Sync listeners retire requests at reset entry, before any async work.
+class _GenerationChanges {
+  final _listeners = <void Function()>{};
+  void addListener(void Function() listener) => _listeners.add(listener);
+  void removeListener(void Function() listener) => _listeners.remove(listener);
+  void _notify() {
+    for (final listener in _listeners.toList()) {
+      Zone.current.runGuarded(listener);
+    }
+  }
 }

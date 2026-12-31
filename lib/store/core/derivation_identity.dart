@@ -2027,4 +2027,33 @@ library;
 // 158 → 159 (2026-12-28) — Start rebuild's calculation-number lineage.
 // Shared main history through 158 stays unchanged; later legacy-main versions
 // need an explicit kMainNumbers mapping before they can be read as ours.
-const int kAlgoVersion = 159;
+// Legacy main continued independently after 158.
+// 158 → 159: other wearables only. The HR-led sleep window allows a hole of
+// three samples when the device's HR is slower than one per 100 s, so one missed
+// 5-min reading no longer splits the night, and Ultrahuman staging moved with
+// it. The bump lets finished nights with their input still kept score again.
+// WHOOP output does not move.
+// 159 → 160: the moving minutes 158 leaves out of the dip's waking side are now
+// found by wrist orientation, the rule `active_min` already uses
+// ([Substrate.movingMinutes]). The old cut, mean |a| above 1.1 g, almost never
+// fires on the band's fused gravity vector (~1.03 g still or moving), so
+// activity that was not a saved workout still read as a deeper dip. `hr_dip` /
+// `dip_pct` move, and are absent when under an hour of still waking HR is left
+// ([kDipMinStillMinutes]). `active_min` and everything else do not move.
+// 160 → 161: analytics repin to its main @ 12fbd0e. A detected workout past
+// 120 min is kept when wrist motion confirms it (analytics#162), so
+// `workout_suggestions` can gain long bouts; none is lost. Coming with the pin:
+// walking calories priced by cadence use Moore 2021's equation (#151); staging
+// keeps sub-second beat times (#159), so sleep stages and the session HRV can
+// move; two equal beats in a row no longer count as an acceleration anchor
+// (#145), so `prsa_ac` moves. On the freeze fixtures only `prsa_ac` moves.
+// 161 → 162: analytics repin to #175. A night whose HRV every beat-only jitter
+// test refuses is now checked against the wrist's own breathing motion
+// (`sleepAccel`), so at a low sleeping heart rate `rmssd` / `ln_rmssd`, and the
+// readiness that reads them, can appear where they were blank. A night that
+// already had an HRV keeps its number. On the freeze fixtures only the stamps
+// move.
+// 163 → 164: combine rebuild 159 with legacy main 159–162 (mapped to
+// 160–163). Keep the rebuild lineage and adopt wearable sleep continuity,
+// the still-minute HR dip, workout and staging changes, and motion-checked HRV.
+const int kAlgoVersion = 164;

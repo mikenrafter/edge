@@ -34,10 +34,8 @@ struct WatchMetrics {
   var sleepMin: Int       // minutes asleep, -1 = none
   var needMin: Int        // sleep need (min); -1 = none — never fabricate 8h
   var hrv: Int            // RMSSD ms, -1 = none
-  var hrvBaseline: Int    // baseline RMSSD ms, -1 = none
   var rhr: Int            // bpm, -1 = none
   var coachLine: String
-  var battPct: Int        // strap battery %, -1 = unknown
   var updatedAt: Int      // epoch sec
   var themeDark: Bool     // mirror the app's Ember-on-Paper (false) / Char (true)
   /// The recovery ring exactly as Dart resolved it for the widgets
@@ -61,12 +59,16 @@ struct WatchMetrics {
 
   static let empty = WatchMetrics(
     hasData: false, readiness: -1, tier: -1, band: "", strain: -1, sleepMin: -1,
-    needMin: -1, hrv: -1, hrvBaseline: -1, rhr: -1, coachLine: "", battPct: -1,
+    needMin: -1, hrv: -1, rhr: -1, coachLine: "",
     updatedAt: 0, themeDark: true, recoveryState: 2, recoveryValue: "",
     recoverySub: "", recoveryWhy: "", recoveryFrac: -1, overnightWhy: "")
 
   static func load() -> WatchMetrics {
     let d = UserDefaults.standard
+    // Under 14 nights the phone sends the count of nights as the fraction, with
+    // the nights needed in `ring_sleep_tile_dashes`. That is not last night's
+    // sleep, so it is not swept.
+    let sleepLearning = (d.object(forKey: "ring_sleep_tile_dashes") as? Int ?? 0) > 0
     return WatchMetrics(
       hasData: d.bool(forKey: "has_data"),
       readiness: d.object(forKey: "readiness") as? Int ?? -1,
@@ -76,10 +78,8 @@ struct WatchMetrics {
       sleepMin: d.object(forKey: "sleep_min") as? Int ?? -1,
       needMin: d.object(forKey: "sleep_need_min") as? Int ?? -1,
       hrv: d.object(forKey: "hrv") as? Int ?? -1,
-      hrvBaseline: d.object(forKey: "hrv_baseline") as? Int ?? -1,
       rhr: d.object(forKey: "rhr") as? Int ?? -1,
       coachLine: d.string(forKey: "coach_line") ?? "",
-      battPct: d.object(forKey: "batt_pct") as? Int ?? -1,
       updatedAt: d.object(forKey: "updated_at") as? Int ?? 0,
       themeDark: d.object(forKey: "theme_dark") as? Bool ?? true,
       recoveryState: d.object(forKey: "ring_recovery_state") as? Int ?? 2,
@@ -89,7 +89,7 @@ struct WatchMetrics {
       recoveryFrac: d.object(forKey: "ring_recovery_frac") as? Double ?? -1,
       overnightWhy: d.string(forKey: "overnight_why") ?? "",
       vitalsOnly: d.object(forKey: "vitals_only") as? Bool ?? false,
-      sleepAvgFrac: d.object(forKey: "ring_sleep_tile_frac") as? Double ?? -1)
+      sleepAvgFrac: sleepLearning ? -1 : d.object(forKey: "ring_sleep_tile_frac") as? Double ?? -1)
   }
 
   /// No final score yet, but the phone has progress to show: baseline nights
@@ -118,8 +118,15 @@ struct WatchMetrics {
   // "" = no measurement. The score the phone calls READINESS out of 100 is not
   // a percentage and is not called Recovery — one number, one name, one unit.
 
-  var readinessText: String { readiness >= 0 ? "\(readiness)" : "" }
-  var strainText: String { strain >= 0 ? String(format: "%.1f", strain) : "" }
+  private var pushedToday: Bool {
+    guard updatedAt > 0 else { return true }
+    return Calendar.current.isDateInToday(Date(timeIntervalSince1970: Double(updatedAt)))
+  }
+  /// Strain is a per-day total: -1 once the day it was pushed on is over.
+  private var todayStrain: Double { pushedToday ? strain : -1 }
+  /// The day's plan or strain target, gone with that day too.
+  var todayCoachLine: String { pushedToday ? coachLine : "" }
+  var strainText: String { todayStrain >= 0 ? String(format: "%.1f", todayStrain) : "" }
   var hrvText: String { hrv >= 0 ? "\(hrv)" : "" }
   var rhrText: String { rhr >= 0 ? "\(rhr)" : "" }
   /// "45m" / "7h 05m" — the phone's `hm()` (lib/ui2/screens/home_screen.dart).
@@ -133,7 +140,7 @@ struct WatchMetrics {
   var readinessFraction: Double { readiness >= 0 ? Double(readiness) / 100.0 : -1 }
   /// Strain ring fraction 0–1. 0–21 is the headline scale `strainScore` maps
   /// TRIMP onto (analytics/lib/src/onehz/clinical/load_trimp.dart:104-122).
-  var strainFraction: Double { strain >= 0 ? min(strain / 21.0, 1) : -1 }
+  var strainFraction: Double { todayStrain >= 0 ? min(todayStrain / 21.0, 1) : -1 }
   /// Sleep-vs-need fraction 0–1.
   var sleepFraction: Double {
     guard sleepMin >= 0, needMin > 0 else { return -1 }

@@ -4,11 +4,10 @@
 // TALK TO A SERVER ABOUT YOUR DATA. The z/x/y of a tile is a Web-Mercator
 // encoding of the route's bounding box, so asking for one tells the tile
 // server (CARTO) roughly where the session happened. Everything else here
-// stays on the phone, so the share card cannot be implicit: [mapTilesAllowed]
-// is off until the user turns it on, and [buildRouteMosaic] refuses without it.
-// The one exception is the live Route card ([kLiveMapDefault], an owner
-// decision), which is on by default and has its own switch in Settings. A card with no basemap is still a
-// card — the route draws on the card's own ground.
+// stays on the phone. Both are on by default (an owner decision) and each has
+// its own switch: [mapTilesAllowed] on the share card, without which
+// [buildRouteMosaic] refuses, and [kLiveMapDefault] in Settings. A card with no
+// basemap is still a card — the route draws on the card's own ground.
 //
 // The share card is EXPORTED — `RenderRepaintBoundary.toImage` runs once and
 // whatever is on screen at that instant is what leaves the phone. An
@@ -48,20 +47,21 @@ import '../theme.dart';
 /// Required on any card that draws [buildRouteMosaic]'s output.
 const kOsmAttribution = '© OpenStreetMap · CARTO';
 
-/// Whether the user has said the basemap may be fetched.
+/// Whether the share card may fetch the basemap: on until the user switches it
+/// off on the share screen, which says what drawing it asks CARTO for. Off
+/// while the preferences cannot be read.
 ///
-/// Default OFF and persisted, like every other outbound path in this app
-/// (crash reports, health contribution, update checks). The share sheet asks
-/// in the one place it matters, in the words this actually does: drawing a
-/// basemap asks CARTO for the tiles covering the route.
-///
-/// The key names CARTO: the old 'share.map_tiles' answer was given for a
-/// prompt that named openstreetmap.org, so it does not carry over.
+/// The old 'share.map_tiles' answer named openstreetmap.org. A no given there
+/// still holds.
 const kMapTilesConsent = 'share.map_tiles.carto';
 
-bool get mapTilesAllowed => Prefs.getBool(kMapTilesConsent, false);
+bool get mapTilesAllowed =>
+    Prefs.loaded &&
+    Prefs.getBool(kMapTilesConsent, Prefs.getBool('share.map_tiles', true));
 
-void setMapTilesAllowed(bool on) => Prefs.setBool(kMapTilesConsent, on);
+/// False when the phone refused the write.
+Future<bool> setMapTilesAllowed(bool on) =>
+    Prefs.setBoolAcked(kMapTilesConsent, on);
 
 /// Whether the live Route card shows the street map under the route, and
 /// independent of [kWorkoutMapPref], which only styles the summary. The tiles
@@ -160,10 +160,24 @@ class RouteMosaic {
   // arithmetic lands 2.5e-8 the wrong side of zero, which is right to eight
   // decimal places and still a negative tile row.
   return (
-    x: (lng.clamp(-180.0, 180.0) + 180) / 360 * n,
+    // Up to 540: a route over the dateline is unrolled past 180 ([unrollLng]).
+    x: (lng.clamp(-180.0, 540.0) + 180) / 360 * n,
     y: ((1 - math.log(math.tan(rad) + 1 / math.cos(rad)) / math.pi) / 2 * n)
         .clamp(0.0, n),
   );
+}
+
+/// A route that crosses the antimeridian has longitudes near both -180 and
+/// 180, which reads as a world-wide extent. For those, western longitudes are
+/// moved past 180 so the route is contiguous. Any other route is unchanged.
+double Function(double) unrollLng(Iterable<double> lngs) {
+  var lo = 180.0, hi = -180.0;
+  for (final x in lngs) {
+    if (x < lo) lo = x;
+    if (x > hi) hi = x;
+  }
+  if (hi - lo <= 180) return (x) => x;
+  return (x) => x < 0 ? x + 360 : x;
 }
 
 /// The input luma window that gets stretched across [bg] → [ink].
@@ -394,9 +408,11 @@ Future<RouteMosaic?> buildRouteMosaic(
   if (!mapTilesAllowed) return null;
   if (geo.length < 2 || width <= 0 || height <= 0) return null;
 
-  var loLat = geo.first.$1, hiLat = loLat;
-  var loLng = geo.first.$2, hiLng = loLng;
-  for (final (lat, lng) in geo) {
+  final unroll = unrollLng(geo.map((g) => g.$2));
+  final pts = [for (final (lat, lng) in geo) (lat, unroll(lng))];
+  var loLat = pts.first.$1, hiLat = loLat;
+  var loLng = pts.first.$2, hiLng = loLng;
+  for (final (lat, lng) in pts) {
     if (lat.isNaN || lng.isNaN) return null;
     loLat = math.min(loLat, lat);
     hiLat = math.max(hiLat, lat);
@@ -498,7 +514,7 @@ Future<RouteMosaic?> buildRouteMosaic(
   return RouteMosaic(
     image,
     [
-      for (final (lat, lng) in geo)
+      for (final (lat, lng) in pts)
         () {
           final p = tileXY(lat, lng, z);
           return Offset(

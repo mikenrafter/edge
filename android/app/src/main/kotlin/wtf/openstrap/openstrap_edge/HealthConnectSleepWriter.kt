@@ -14,7 +14,6 @@ import io.flutter.plugin.common.MethodChannel
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,15 +26,19 @@ import kotlinx.coroutines.withContext
 internal data class SleepCleanupRange(val start: Instant, val end: Instant)
 
 /**
- * Noon-to-noon around the wake. Starts after [previousWake] when the day
+ * From noon the day before the wake to the first noon after it.
+ * Starts after [previousWake] when the day
  * before's night woke inside the window (after noon), else the delete takes
  * that night too and nothing writes it back. Never past this night's onset.
+ * Likewise ends at [nextOnset] when this night woke after noon and the next
+ * day's night starts inside the window.
  */
 internal fun sleepCleanupRange(
     start: Instant,
     end: Instant,
     zoneId: ZoneId,
     previousWake: Instant? = null,
+    nextOnset: Instant? = null,
 ): SleepCleanupRange {
     require(start.isBefore(end))
     val localEnd = end.atZone(zoneId)
@@ -44,8 +47,16 @@ internal fun sleepCleanupRange(
     } else {
         localEnd.toLocalDate().plusDays(1)
     }
-    val cleanupEnd = endDate.atTime(LocalTime.NOON).atZone(zoneId).toInstant()
-    val calculatedStart = endDate.minusDays(1).atTime(LocalTime.NOON).atZone(zoneId).toInstant()
+    val noonEnd = endDate.atTime(LocalTime.NOON).atZone(zoneId).toInstant()
+    val cleanupEnd = if (nextOnset != null && !nextOnset.isBefore(end) && nextOnset.isBefore(noonEnd)) {
+        nextOnset
+    } else {
+        noonEnd
+    }
+    // From the wake date, not endDate: a night that woke after noon would start
+    // at its own new onset and leave an earlier onset's record behind.
+    val calculatedStart = localEnd.toLocalDate().minusDays(1)
+        .atTime(LocalTime.NOON).atZone(zoneId).toInstant()
     val cleanupStart = if (start.isBefore(calculatedStart)) start else calculatedStart
     if (previousWake != null && !previousWake.isBefore(cleanupStart) && previousWake.isBefore(start)) {
         return SleepCleanupRange(minOf(previousWake.plusSeconds(1), start), cleanupEnd)
@@ -110,6 +121,8 @@ object HealthConnectSleepWriter {
                             session.endTime,
                             ZoneId.systemDefault(),
                             (call.argument<Any>("previousWake") as? Number)
+                                ?.toLong()?.let(Instant::ofEpochMilli),
+                            (call.argument<Any>("nextOnset") as? Number)
                                 ?.toLong()?.let(Instant::ofEpochMilli),
                         )
 

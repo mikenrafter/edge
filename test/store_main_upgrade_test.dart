@@ -202,12 +202,43 @@ void main() {
     final file = File(db.path);
     await db.setVersion(66);
     if (newerTable != null) {
-      expect(await db.update(newerTable, {'algo_version': 159},
+      expect(await db.update(newerTable, {'algo_version': 163},
           where: 'algo_version = 158'), 1);
     }
     await db.rawQuery('PRAGMA journal_mode=DELETE');
     await LocalDb.close();
     return file;
+  }
+
+  for (final main in [true, false]) {
+    test('fold opens ${main ? "main 66" : "S11 97"} twice without aliasing 159', () async {
+      final db = await seed('fold.sqlite',
+          versions: main ? [158, 159, 160, 161, 162] : [158, 159]);
+      await db.setVersion(main ? 66 : 97);
+      if (!main) {
+        await db.execute('CREATE TABLE build_line (line TEXT PRIMARY KEY, '
+            'main_schema INTEGER, main_algo INTEGER, our_algo INTEGER)');
+        await db.execute("INSERT INTO build_line VALUES ('rebuild',66,158,159)");
+      }
+      for (var pass = 0; pass < 2; pass++) {
+        await LocalDb.close();
+        expect(await StoreGate().open(), isA<StoreOpen>());
+        final live = await LocalDb.instance;
+        expect(await live.getVersion(), 97);
+        expect((await live.query('build_line')).single, {
+          'line': 'rebuild', 'main_schema': 66, 'main_algo': 162, 'our_algo': 164,
+        });
+        for (final table in _tables) {
+          final rows = await live.query(table, where: 'algo_version IS NOT NULL',
+              orderBy: 'algo_version');
+          expect(rows.map((row) => row['algo_version']),
+              main ? [158, 160, 161, 162, 163] : [158, 159], reason: table);
+        }
+        expect((await live.query('day_result', where: 'algo_version = ?',
+            whereArgs: [main ? 160 : 159])).single['payload_json'], 'opaque-159');
+        expect(LocalDb.lastRebuild, isNull);
+      }
+    });
   }
 
   test('main 66 with shared identities and an unassigned job opens', () async {

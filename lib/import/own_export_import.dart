@@ -34,7 +34,7 @@ import '../data/db.dart';
 import '../data/food_csv_import.dart' show importedFoodIdPrefix;
 import '../data/nutrition_store.dart';
 import '../data/storage_operation.dart' show withStorageOperation;
-import '../stress/breath_phases.dart' show kBreathPatternsByKey;
+import '../stress/breath_phases.dart' show isBreathPatternKey;
 import '../store/core/reset_gate.dart';
 import 'import_container.dart';
 import 'journal_csv_import.dart' show RejectedRow, parseCsv, readCsvText;
@@ -133,6 +133,32 @@ class _CappedOutput extends OutputFileStream {
     _room(length ?? bytes.length);
     super.writeBytes(bytes, length: length);
   }
+}
+
+/// Hands each inflated chunk to the capped file as dart:io produces it.
+/// `writeContent` on a deflated member collects the whole output in memory
+/// before writing any of it, so the cap would only bite after the fact.
+class _ToOutput implements Sink<List<int>> {
+  _ToOutput(this.out);
+  final OutputFileStream out;
+  @override
+  void add(List<int> chunk) => out.writeBytes(chunk);
+  @override
+  void close() {}
+}
+
+void _writeMember(ArchiveFile f, OutputFileStream out) {
+  if (f.compression != CompressionType.deflate) {
+    f.writeContent(out); // stored members are already written in chunks
+    return;
+  }
+  final raw = f.rawContent!.getStream(decompress: false);
+  final inflate =
+      ZLibCodec(raw: true).decoder.startChunkedConversion(_ToOutput(out));
+  while (!raw.isEOS) {
+    inflate.add(raw.readBytes(min(65536, raw.length)).toUint8List());
+  }
+  inflate.close();
 }
 
 Future<bool> _precheckOwnZip(String path, bool namedOurs) async {
@@ -343,7 +369,7 @@ Future<List<String>?> _unpack(String path, Directory scratch) async {
       final dest = p.join(dir.path, f.name);
       final sink = _CappedOutput(dest, f.size);
       try {
-        f.writeContent(sink);
+        _writeMember(f, sink);
       } catch (_) {
         // A close failure here must not replace the error that got us here.
         try {
@@ -648,7 +674,7 @@ Future<(String?, ImportRowFate?)> _breathingRow(
   if (start < -_maxDartDateMs || start > _maxDartDateMs) {
     return ('started_at is outside the range of a date', null);
   }
-  if (!kBreathPatternsByKey.containsKey(pattern)) {
+  if (!isBreathPatternKey(pattern)) {
     return ('"$pattern" is not a breathing pattern', null);
   }
   if (seconds == null || seconds < 0) {

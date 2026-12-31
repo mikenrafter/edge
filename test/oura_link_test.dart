@@ -2091,6 +2091,8 @@ void main() {
     );
     expect(await LocalDb.getCursorInt('oura_cursor_ds:$_deviceId'), isNull,
         reason: 'confirming would move past a night that is not banked');
+    expect(OuraLink.instance.lastSyncCategory, OuraSyncCategory.storageFailed,
+        reason: 'the ring was reached; saving is what failed');
   });
 
   test('a sync parked on the slot skips a ring re-paired under its id',
@@ -2132,6 +2134,15 @@ void main() {
     expect(logs.any((l) => l.contains('[oura] sync failed')), isFalse);
   });
 
+  test('a second sync shares the running one\'s answer', () async {
+    final first = OuraLink.instance.sync();
+    expect(OuraLink.instance.sync(), same(first));
+    await first;
+    final later = OuraLink.instance.sync();
+    expect(later, isNot(same(first)));
+    await later;
+  });
+
   group('forgetRing', () {
     test('drops the device row', () async {
       await LocalDb.upsertDevice(
@@ -2144,6 +2155,26 @@ void main() {
       final ok = await OuraLink.forgetRing(_deviceId);
       expect(ok, isTrue);
       expect(await OuraLink.pairedRingRow(), isNull);
+    });
+
+    test('drops the key a failed re-pair left for the ring, and no other',
+        () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'oura_pairing_key:$_deviceId': '00112233445566778899aabbccddeeff',
+        'oura_pairing_key:pending-AA:BB:CC:DD:EE:FF':
+            '00112233445566778899aabbccddeeff',
+        'oura_pairing_key:pending-11:22:33:44:55:66':
+            '00112233445566778899aabbccddeeff',
+      });
+      await LocalDb.upsertDevice(
+        id: _deviceId,
+        adapterId: kOura.id,
+        remoteId: 'AA:BB:CC:DD:EE:FF',
+        label: 'Ring',
+      );
+      await OuraLink.forgetRing(_deviceId);
+      expect((await const FlutterSecureStorage().readAll()).keys,
+          ['oura_pairing_key:pending-11:22:33:44:55:66']);
     });
 
     test('refuses the primary device id outright', () async {

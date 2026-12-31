@@ -173,7 +173,7 @@ void main() {
     expect(writer, isNotNull);
     expect(
       writer,
-      contains('SeriesCodec.encodePayloadJson'),
+      contains('SeriesCodec.encodePayload('),
       reason: 'putDayResult stopped encoding — new days would be written in '
           'the legacy shape and the saving would quietly stop',
     );

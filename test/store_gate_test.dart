@@ -70,7 +70,7 @@ void main() {
               ? 67
               : 97,
           line: shape.startsWith('newer') ? 'rebuild' : null,
-          algo: shape == 'newer-algo' ? 160 : 159,
+          algo: shape == 'newer-algo' ? 165 : 159,
           pilot: shape == 'pilot',
         );
         if (shape == 'newer') {
@@ -120,7 +120,7 @@ void main() {
       final db=await openDatabase(path,singleInstance:false);
       await db.setVersion(version);
       await db.execute('CREATE TABLE day_result (day_id TEXT, ${changed?"algorithm":"algo_version"} INTEGER)');
-      await db.execute("INSERT INTO day_result VALUES ('2026-12-27',159)");
+      await db.execute("INSERT INTO day_result VALUES ('2026-12-27',163)");
       await db.close();
       final before=File(path).readAsBytesSync();
       expect(await gate.open(),isA<StoreUnknown>());
@@ -144,7 +144,7 @@ void main() {
     final db = await LocalDb.instance;
     expect(await db.getVersion(), kStoreSchemaVersion);
     expect(await db.query('build_line'), [
-      {'line': 'rebuild', 'main_schema': 66, 'main_algo': 158, 'our_algo': 159},
+      {'line': 'rebuild', 'main_schema': 66, 'main_algo': 162, 'our_algo': 164},
     ]);
   });
   test(

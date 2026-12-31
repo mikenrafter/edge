@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -126,6 +127,8 @@ Future<void> pruneSharedReports(
 
 final _healthCopyName = RegExp(
     r'^(openstrap_(export_\d+\.db(\.osbk)?|report_\d+(\.zip|\.db\.gz)|(slice|days)_\d+\.db(-journal|-wal|-shm)?)|openstrap-report-\d{4}-\d{2}-\d{2}\.pdf'
+    // The decrypted encrypted-backup import, left behind by a killed import.
+    r'|restore-\d+\.db(-journal|-wal|-shm)?'
     r'|openstrap-ecg-\d{4}-\d{2}-\d{2}-\d{6}-[A-Za-z0-9_]+\.pdf(\.part)?)$');
 
 /// Explicit reset also clears rebuilt caches and interrupted imports. Never
@@ -140,6 +143,13 @@ Future<void> purgeResetFiles({Directory? cache, Directory? scratch}) async {
   if (scratch != null || Platform.isAndroid || Platform.isIOS) {
     try {
       await _purge(scratch ?? Directory.systemTemp, system: true);
+    } catch (_) {
+      incomplete = true;
+    }
+  }
+  if (cache == null && scratch == null && (Platform.isIOS || Platform.isAndroid)) {
+    try {
+      await FilePicker.platform.clearTemporaryFiles();
     } catch (_) {
       incomplete = true;
     }

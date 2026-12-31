@@ -1,5 +1,5 @@
-import '../../store/core/sampling.dart' show kHrCadenceSec;
-export '../../store/core/sampling.dart' show kOneHzRunGapSec, kHrCadenceSec;
+import '../../store/core/sampling.dart' show kHrCadenceSec, kPolarLoopFamily, kHelioFamily, kGarminFamily;
+export '../../store/core/sampling.dart' show kOneHzRunGapSec, kHrCadenceSec, kPolarLoopFamily, kHelioFamily, kGarminFamily;
 // Garmin as the day's wearable: its stored rows mapped onto the canonical
 // signals at the resolution the watch actually stores them.
 //
@@ -28,19 +28,6 @@ import 'miband_inputs.dart';
 import 'oura_inputs.dart';
 import 'pebble_inputs.dart';
 import 'ultrahuman_inputs.dart';
-
-const String kGarminFamily = 'garmin';
-
-/// The Amazfit Helio Strap (`helio_strap.dart`). No column of its own: it is
-/// served by the declaration-built [sparseColumn].
-const String kHelioFamily = 'helio_strap';
-
-/// The Polar Loop / 360 (`polar_loop.dart`). Like the Helio Strap it has no
-/// column of its own: the declaration-built [sparseColumn] serves it. Its 24/7
-/// heart rate is a run every few minutes, so it is held to the 5-minute
-/// method every ring is.
-const String kPolarLoopFamily = 'polar_loop';
-
 
 /// The method family behind every number derived from [family]'s data: the
 /// resolution of the HR it rests on. One entry per family, read through
@@ -97,13 +84,14 @@ Future<Substrate> sparseHrSubstrate(
     return Substrate.empty;
   }
   final db = await LocalDb.instance;
-  final rows = await db.rawQuery(
+  final stored = await db.rawQuery(
     'SELECT rec_ts, hr, skin_temp_c FROM decoded_onehz '
     'WHERE device_id = ? AND device_family = ? AND rec_ts >= ? '
     'AND rec_ts <= ? AND hr > 0 ORDER BY rec_ts',
     [deviceId, family, from, to],
   );
-  if (rows.isEmpty) return Substrate.empty;
+  if (stored.isEmpty) return Substrate.empty;
+  final rows = thinToCadence(stored, kHrCadenceSec[family]!);
   // A device that stores temperature as its own records (the Helio's rounds
   // start on their own seconds) has readings on rows with no HR, which the
   // query above drops. Each such reading joins the HR row of the same
@@ -129,6 +117,41 @@ Future<Substrate> sparseHrSubstrate(
   }
   return constructWearable(
       () => _sparseHrSubstrate(family, deviceId, withTemp, withSkinTemp));
+}
+
+/// Rows in one cadence bucket before it counts as a second-by-second run.
+const int _kDenseBucketRows = 30;
+
+/// [rows] (by `rec_ts`) with every second-by-second stretch folded to one row
+/// per [cadenceSec], its mean HR and temperature at its first second. The day
+/// is read at the cadence its method family is baselined at, so a night banked
+/// every second must not outweigh the rest of the day. Rows already at the
+/// device's own cadence come back untouched.
+List<Map<String, Object?>> thinToCadence(
+    List<Map<String, Object?>> rows, int cadenceSec) {
+  int bucket(Map<String, Object?> r) =>
+      (r['rec_ts'] as num).toInt() ~/ cadenceSec;
+  num mean(Iterable<num> v) => v.reduce((a, b) => a + b) / v.length;
+  final out = <Map<String, Object?>>[];
+  for (var i = 0; i < rows.length;) {
+    var j = i + 1;
+    while (j < rows.length && bucket(rows[j]) == bucket(rows[i])) {
+      j++;
+    }
+    final run = rows.sublist(i, j);
+    i = j;
+    if (run.length < _kDenseBucketRows) {
+      out.addAll(run);
+      continue;
+    }
+    final temps = [for (final r in run) ?(r['skin_temp_c'] as num?)];
+    out.add({
+      'rec_ts': run.first['rec_ts'],
+      'hr': mean(run.map((r) => r['hr'] as num)).round(),
+      'skin_temp_c': temps.isEmpty ? null : mean(temps),
+    });
+  }
+  return out;
 }
 
 Substrate _sparseHrSubstrate(String family, String deviceId,

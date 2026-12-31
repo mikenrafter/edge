@@ -42,7 +42,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     return ProfileSetupView(
       initial: app.user ?? const {},
       units: context.watch<UnitsController>(),
-      cycleTracking: app.cycleTrackingEnabled,
+      cycleTracking: app.cycleTrackingChoice,
       onSave: (fields) async {
         await app.updateProfile(fields);
         widget.onDone?.call();
@@ -79,7 +79,7 @@ class ProfileSetupView extends StatefulWidget {
   final UnitsController? units;
 
   /// Cycle tracking, offered here rather than left off in Settings where
-  /// nobody found it. [cycleTracking] is the current setting; null leaves the
+  /// nobody found it. [cycleTracking] is the stored choice; null leaves the
   /// switch to follow the sex picked (on for female).
   final bool? cycleTracking;
   final Future<void> Function(bool on)? onCycleTracking;
@@ -113,9 +113,9 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
   double? _weightKg() => _u.weightToKgKeeping(
       _weight.text, widget.initial['weight_kg'] as num?);
 
-  /// Null until touched: then it follows the sex picked, on for female.
+  /// Null until touched: then the stored choice, else on for female.
   bool? _cycle;
-  bool get _cycleOn => _cycle ?? (widget.cycleTracking == true || _sex == 'f');
+  bool get _cycleOn => _cycle ?? widget.cycleTracking ?? (_sex == 'f');
 
   @override
   void dispose() {
@@ -230,9 +230,8 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
               const SizedBox(height: S.x2),
               Text(
                 l?.profileSetupOtherSexNote ??
-                    'Calories use the mean of the two published sets. Training '
-                        'load and strain have only two published constants and no '
-                        'third, so they use the male pair.',
+                    'Calories use an average of the male and female formulas. '
+                        'Training load and strain use the male formula.',
                 style: F.cap.copyWith(color: p.ink3, height: 1.45),
               ),
             ],
@@ -303,11 +302,7 @@ class _Field extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: S.x4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(label, style: F.over.copyWith(color: p.ink3))),
-          Text(AppLocalizations.of(c)?.profileSetupOptional ?? 'OPTIONAL',
-              style: F.over.copyWith(color: p.ink3)),
-        ]),
+        Text(label, style: F.over.copyWith(color: p.ink3)),
         const SizedBox(height: S.x1),
         Semantics(
           label: label,
@@ -342,7 +337,12 @@ class _Field extends StatelessWidget {
 
 /// "Thu 4 Sep" — a date a person can hold, not an ISO string. Local by
 /// construction; the app's day labels are local everywhere.
-String formatDay(DateTime d, [AppLocalizations? l]) =>
-    l?.localeName.startsWith('ru') == true
-    ? localizedDate(d, l!.localeName, pattern: 'EEE d MMM')
-    : '${weekdayShortName(d.weekday, l)} ${d.day} ${monthShortName(d.month, l)}';
+/// Translated locales use their own word order; [year] appends the year.
+String formatDay(DateTime d, [AppLocalizations? l, bool year = false]) =>
+    l == null || l.localeName == 'en'
+    ? '${weekdayShortName(d.weekday, l)} ${d.day} ${monthShortName(d.month, l)}'
+        '${year ? ' ${d.year}' : ''}'
+    : localizedDate(d, l.localeName,
+        pattern: year
+            ? 'yMMMEd'
+            : (l.localeName == 'ru' ? 'EEE d MMM' : 'MMMEd'));

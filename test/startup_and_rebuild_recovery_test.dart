@@ -262,6 +262,72 @@ void main() {
       }
     });
 
+    test('one damaged page does not lose the rest of its table', () async {
+      const name = 'rebuild_damaged_page_test.db';
+      created.add(name);
+      final path = await _dbPath(name);
+      await databaseFactory.deleteDatabase(path);
+      // v2 with the same broken metric_series as above, so the open fails.
+      final seed = await databaseFactory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 2,
+          onCreate: (db, _) async {
+            await db.execute('CREATE TABLE metric_series (bogus INTEGER)');
+            await db.execute('''
+              CREATE TABLE day_result (
+                day_id TEXT NOT NULL,
+                algo_version INTEGER NOT NULL,
+                payload_json TEXT NOT NULL,
+                window_json TEXT NOT NULL DEFAULT '{}',
+                computed_at INTEGER NOT NULL,
+                finalized INTEGER NOT NULL DEFAULT 0,
+                rhr REAL,
+                rmssd REAL,
+                readiness REAL,
+                skipped INTEGER NOT NULL DEFAULT 0,
+                partial INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day_id, algo_version)
+              )
+            ''');
+          },
+        ),
+      );
+      final batch = seed.batch();
+      for (var i = 0; i < 600; i++) {
+        batch.insert('day_result', {
+          'day_id': DateTime.utc(2024, 1, 1 + i)
+              .toIso8601String()
+              .substring(0, 10),
+          'algo_version': 1,
+          'payload_json': '{"mark":"row-$i-","pad":"${'x' * 500}"}',
+          'computed_at': 1,
+        });
+      }
+      await batch.commit(noResult: true);
+      await seed.close();
+
+      // Zero the one table page holding row 500.
+      final bytes = await File(path).readAsBytes();
+      final pageSize = (bytes[16] << 8) | bytes[17];
+      final at = String.fromCharCodes(bytes).indexOf('row-500-');
+      expect(at, greaterThan(0));
+      final start = at - at % pageSize;
+      bytes.fillRange(start, start + pageSize, 0);
+      await File(path).writeAsBytes(bytes, flush: true);
+
+      await LocalDb.close();
+      LocalDb.dbName = name;
+      final db = await LocalDb.instance;
+
+      final n = (await db.rawQuery('SELECT COUNT(*) AS n FROM day_result'))
+          .single['n'] as int;
+      expect(n, greaterThan(450));
+      expect(n, lessThan(600));
+      expect(LocalDb.lastRebuild!.salvaged['day_result'], n);
+      await LocalDb.close();
+    });
+
     test('a normal open records no rebuild', () async {
       const name = 'rebuild_not_needed_test.db';
       created.add(name);
@@ -281,6 +347,9 @@ void main() {
         Exception('database or disk is full (code 13 SQLITE_FULL)'),
         Exception('disk I/O error (code 10 SQLITE_IOERR)'),
         Exception('unable to open database file (code 14 SQLITE_CANTOPEN)'),
+        // What sqflite really sends for that one, on both platforms.
+        Exception('DatabaseException(open_failed '
+            '/data/user/0/x/databases/openstrap.db)'),
         const FileSystemException('rename failed'),
       ]) {
         expect(LocalDb.isTransientOpenError(e), isTrue, reason: '$e');
@@ -455,6 +524,22 @@ void main() {
       expect((await LocalDb.session('s1'))?['vo2max_estimate'], 48.0);
     });
 
+    test('delete everything removes the parked old file too', () async {
+      await seedThenBrickTheLadder('rebuild_reset_test.db');
+      await LocalDb.instance;
+      final parked = File(LocalDb.lastRebuild!.quarantinePath);
+      expect(parked.existsSync(), isTrue);
+      final wal = File('${parked.path}-wal')..writeAsStringSync('x');
+
+      await LocalDb.wipeAll();
+      expect(await LocalDb.deleteQuarantinedFiles(), 0);
+
+      expect(parked.existsSync(), isFalse);
+      expect(wal.existsSync(), isFalse);
+      expect(LocalDb.lastRebuild, isNull);
+      expect(File(await _dbPath('rebuild_reset_test.db')).existsSync(), isTrue);
+    });
+
     test('a ladder brick returns every table the salvage list promises',
         () async {
       await seedThenBrickTheLadder('rebuild_full_salvage_test.db');
@@ -488,7 +573,7 @@ void main() {
       expect((await LocalDb.schemaHealth())['ok'], isTrue);
 
       // THE USER IS TOLD. A rebuild nobody hears about is data vanishing.
-      final card = dbRebuiltCard(r);
+      final card = dbRebuiltCard(r, null, null, true);
       expect(card, isNotNull);
       expect(card!.what, contains('rebuilt'));
       expect(card.why, contains('journal 1'));
@@ -506,6 +591,31 @@ void main() {
         expect(await again.query(live), hasLength(1),
             reason: '$t lost on reopen');
       }
+      await LocalDb.close();
+    });
+
+    test('a rebuild keeps the list of deleted days the archive replay honours',
+        () async {
+      const name = 'rebuild_deleted_days_test.db';
+      created.add(name);
+      await databaseFactory.deleteDatabase(await _dbPath(name));
+      await LocalDb.close();
+      LocalDb.dbName = name;
+      await LocalDb.instance;
+      await LocalDb.deleteDays({'2026-08-01'});
+      final before =
+          await LocalDb.computeFreshness(LocalDb.kRedriveExcludedKey);
+      await LocalDb.close();
+      final raw = await databaseFactory.openDatabase(await _dbPath(name));
+      await raw.execute('CREATE TABLE _raw_old (hex TEXT)');
+      await raw.execute('PRAGMA user_version = 2');
+      await raw.close();
+      LocalDb.lastRebuild = null;
+
+      await LocalDb.instance;
+      expect(LocalDb.lastRebuild, isNotNull);
+      final after = await LocalDb.computeFreshness(LocalDb.kRedriveExcludedKey);
+      expect(after?['payload_json'], before!['payload_json']);
       await LocalDb.close();
     });
 

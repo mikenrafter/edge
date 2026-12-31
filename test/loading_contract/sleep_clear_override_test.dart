@@ -44,10 +44,13 @@ class _ClearingApp extends LoadingTabsApp {
   bool missingRecordings = false;
   bool clearTakes = true;
   String? overrideDate;
+  // The stored-row answer; null refuses the write.
+  bool? overrideApplied;
   @override
   Future<bool> setSleepOverride(String date, DateTime onset, DateTime offset,
       {String source = 'manual', bool requireSubstrate = true}) {
     overrideDate = date;
+    if (overrideApplied case final applied?) return Future.value(applied);
     return Future.error(StateError('override write refused'));
   }
   @override
@@ -182,6 +185,33 @@ void main() {
         findsOneWidget);
   });
 
+  // why: times stored for a day whose re-derive failed are not waiting for a
+  // sync: the next one doesn't fix them.
+  // catches: dropping setSleepOverride's answer on the way to the verdict.
+  for (final applied in [false, true]) {
+    testWidgets('typed times on a day with no row, re-analysis '
+        '${applied ? 'ran: waiting for a sync' : 'failed: not called waiting'}', (t) async {
+      final repo = _NightRepo()
+        ..empty = true
+        ..days = [];
+      final app = _ClearingApp(repo)..overrideApplied = applied;
+      await mountLoadingTab(t, repo, const SleepDetail(embedded: true), providedApp: app);
+      await loadingFrames(t);
+      await t.ensureVisible(find.text('I was asleep'));
+      await t.tap(find.text('I was asleep'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('OK'));
+      await loadingFrames(t);
+      expect(app.overrideDate, isNotNull);
+      expect(find.textContaining('this night wasn’t updated'),
+          applied ? findsNothing : findsOneWidget);
+      expect(find.textContaining('scores after the next sync'),
+          applied ? findsOneWidget : findsNothing);
+    });
+  }
+
   // why: CodeRabbit on #1212 and #1213: a refresh that started while the time
   // pickers were open made the save return before writing, and nothing said
   // the confirmed times were dropped.
@@ -234,11 +264,11 @@ void main() {
     gates[0].complete(repo.stored(loadingYesterday));
     gates[1].complete(repo.stored(loadingYesterday));
     await loadingFrames(t);
-    expect(find.textContaining('another run was busy'), findsNothing);
+    expect(find.textContaining('this night wasn’t updated'), findsNothing);
     expect(find.textContaining('scores after the next sync'), findsNothing);
     gates[2].complete(repo.stored(loadingYesterday));
     await loadingFrames(t);
-    expect(find.textContaining('another run was busy'), findsNothing);
+    expect(find.textContaining('this night wasn’t updated'), findsNothing);
     expect(find.text('Back to automatic'), findsNothing);
   });
 
@@ -266,7 +296,7 @@ void main() {
     await loadingFrames(t);
     gates[2].complete(repo.stored(loadingYesterday));
     await loadingFrames(t);
-    expect(find.textContaining('another run was busy'), findsOneWidget);
+    expect(find.textContaining('this night wasn’t updated'), findsOneWidget);
   });
 
   // why: the edit pins its night only until the reload lands; on the tab the
@@ -281,14 +311,14 @@ void main() {
     await t.ensureVisible(find.text('Back to automatic'));
     await t.tap(find.text('Back to automatic'));
     await loadingFrames(t);
-    expect(find.textContaining('another run was busy'), findsOneWidget);
+    expect(find.textContaining('this night wasn’t updated'), findsOneWidget);
 
     repo.days = [loadingToday, loadingYesterday, loadingOlder];
     app.bumpInsights();
     await loadingFrames(t);
     expect(repo.reads, contains('sleep:$loadingToday'), reason: 'the tab follows the newer night');
     expect(find.text('That correction has not been applied'), findsNothing);
-    expect(find.textContaining('another run was busy'), findsNothing);
+    expect(find.textContaining('this night wasn’t updated'), findsNothing);
   });
 
   // why: CodeRabbit on #1212: a saved correction whose night then fails to
@@ -309,6 +339,6 @@ void main() {
     await loadingFrames(t);
     expect(find.text('Try again'), findsWidgets);
     expect(find.text(waiting), findsNothing);
-    expect(find.textContaining('another run was busy'), findsNothing);
+    expect(find.textContaining('this night wasn’t updated'), findsNothing);
   });
 }

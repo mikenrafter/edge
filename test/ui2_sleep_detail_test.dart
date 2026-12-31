@@ -123,6 +123,20 @@ void main() {
     expect(find.textContaining('1h 00m shorter than usual'), findsOneWidget);
   });
 
+  testWidgets('a dismissed rough night is not swapped for the high-HR card',
+      (t) async {
+    SharedPreferences.setMockInitialValues(
+        {'rough_night.dismissed': '2026-05-20'});
+    await Prefs.reload();
+    addTearDown(() async {
+      SharedPreferences.setMockInitialValues({});
+      await Prefs.reload();
+    });
+    await _pump(t,
+        SleepData(day: '2026-05-20', night: _night(elevated: true)));
+    expect(find.text('Sleeping heart rate ran high'), findsNothing);
+  });
+
   testWidgets('an extreme night and an elevated sleeping heart rate are called '
       'out; nothing else is', (t) async {
     await _pump(
@@ -379,14 +393,15 @@ void main() {
         unobservedMin: 106, // 486 in bed, 380 watched
       ),
     );
-    expect(find.text('WATCHED'), findsOneWidget);
+    expect(find.text('RECORDED'), findsOneWidget);
     expect(find.text('6h 20m'), findsOneWidget);
-    expect(find.textContaining('is not a measurement'), findsOneWidget);
+    expect(find.textContaining('Percentages use the recorded time'),
+        findsOneWidget);
   });
 
   testWidgets('a fully observed night says nothing about watching', (t) async {
     await _pump(t, SleepData(day: '2026-05-20', night: _night()));
-    expect(find.text('WATCHED'), findsNothing);
+    expect(find.text('RECORDED'), findsNothing);
     expect(find.text('ASLEEP OF THAT'), findsOneWidget);
   });
 
@@ -483,7 +498,7 @@ void main() {
     );
     expect(find.textContaining('At least 3 wake-ups of 5 minutes or more'),
         findsOneWidget);
-    expect(find.textContaining('invisible to a wrist'), findsOneWidget);
+    expect(find.textContaining('invisible to a wrist'), findsNothing);
     expect(
         find.textContaining('Longest unbroken stretch 2h 42m'), findsOneWidget);
   });
@@ -511,7 +526,7 @@ void main() {
 
   testWidgets('tonight is one takeaway, not six numbers', (t) async {
     await _pump(t, planned(todayLabel()));
-    expect(find.text('lights out'), findsOneWidget);
+    expect(find.text('Turn in by'), findsOneWidget);
     expect(find.textContaining('Your need is 7h 42m'), findsOneWidget);
     expect(find.textContaining('22m down'), findsOneWidget);
   });
@@ -519,7 +534,7 @@ void main() {
   // Need, debt and bedtime are today's rollup whichever night is selected.
   testWidgets('a past night carries no plan for tonight', (t) async {
     await _pump(t, planned('2026-05-20'));
-    expect(find.text('lights out'), findsNothing);
+    expect(find.text('Turn in by'), findsNothing);
     expect(find.textContaining('Your need is'), findsNothing);
   });
 
@@ -528,13 +543,13 @@ void main() {
   testWidgets('a held-over night the screen opened on keeps tonight',
       (t) async {
     await _pump(t, planned('2026-05-20', latest: '2026-05-20'));
-    expect(find.text('lights out'), findsOneWidget);
+    expect(find.text('Turn in by'), findsOneWidget);
   });
 
   testWidgets('a night older than the held-over one carries no plan',
       (t) async {
     await _pump(t, planned('2026-05-18', latest: '2026-05-20'));
-    expect(find.text('lights out'), findsNothing);
+    expect(find.text('Turn in by'), findsNothing);
   });
 
   group('SleepData.load', () {
@@ -687,10 +702,10 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    testWidgets('leaves tonight to the plan below instead of saying it twice',
+    testWidgets('says when to turn in once, with the plan below it',
         (t) async {
       await tab(t, todayLabel());
-      expect(find.text('lights out'), findsNothing);
+      expect(find.text('Turn in by'), findsOneWidget);
       expect(find.text('the sleep plan'), findsOneWidget);
       expect(find.text('alarm and body clock'), findsOneWidget);
     });
@@ -767,6 +782,32 @@ void main() {
     });
   });
 
+  group('a night that began before midnight', () {
+    List<int> times(SleepData d, String lane) =>
+        [for (final e in d.timeline[lane] as List) (e as Map)['t'] as int];
+    final own = [
+      for (final (h, m) in [(1, 0), (22, 0), (23, 0), (23, 30)])
+        _MidnightRepo.at(20, h, m),
+    ];
+
+    test('its signals start at the onset, not at midnight', () async {
+      final d = await SleepData.load(_MidnightRepo(), want: '2026-05-20');
+      for (final lane in ['hr', 'hrv', 'resp']) {
+        expect(times(d, lane),
+            [_MidnightRepo.at(19, 23), _MidnightRepo.at(19, 23, 30), ...own],
+            reason: lane);
+      }
+      expect(times(d, 'skin_temp'), own,
+          reason: 'each day is relative to its own median');
+    });
+
+    test('a failed read of the evening keeps the day\'s own lanes', () async {
+      final d = await SleepData.load(_MidnightRepo(failEvening: true),
+          want: '2026-05-20');
+      expect(times(d, 'hr'), own);
+    });
+  });
+
   group('a device\'s own staging, beside ours', () {
     Map<String, Object?> deviceNight(String id, String label, String family,
             Map<String, int> minutes) =>
@@ -792,6 +833,8 @@ void main() {
         SleepData(
           day: '2026-05-20',
           night: _night(),
+          awakenings: 0,
+          longestSleepMin: 430,
           deviceNights: [
             deviceNight('mb-1', 'Mi Band', 'miband234',
                 {'light': 400, 'deep': 60, 'wake': 20}),
@@ -805,10 +848,13 @@ void main() {
       expect(find.text('Colmi ring'), findsOneWidget);
       expect(find.textContaining('Staged by'), findsNothing,
           reason: 'ours is the default view');
+      expect(find.textContaining('No wake-ups of 5 minutes'), findsOneWidget);
 
       await t.tap(find.text('Mi Band'));
       await t.pumpAndSettle();
       expect(find.text('Staged by Mi Band'), findsOneWidget);
+      expect(find.textContaining('No wake-ups of 5 minutes'), findsNothing,
+          reason: 'our count, not the device\'s');
       expect(find.textContaining('Deep 1h'), findsOneWidget);
       expect(find.textContaining('does not report REM'), findsOneWidget);
 
@@ -935,6 +981,34 @@ class _HeldOverRepo extends LocalRepository {
   Future<List<Map<String, dynamic>>> sleepWindows(
           {int days = 60, String? before}) async =>
       [];
+}
+
+/// A night from 23:00 on the 19th to 07:00 on the 20th, each day's lanes
+/// holding only its own calendar day.
+class _MidnightRepo extends _HeldOverRepo {
+  _MidnightRepo({this.failEvening = false});
+  final bool failEvening;
+  static int at(int day, int hour, [int min = 0]) =>
+      DateTime(2026, 5, day, hour, min).millisecondsSinceEpoch ~/ 1000;
+
+  @override
+  Future<Map<String, dynamic>> getDaySleepV2(String date) async =>
+      {'duration_min': 460, 'onset_ts': at(19, 23), 'wake_ts': at(20, 7)};
+
+  @override
+  Future<Map<String, dynamic>> getDayTimeline(String date) async {
+    final d = DateTime.parse(date).day;
+    if (d == 19 && failEvening) throw StateError('evening boom');
+    final lane = [
+      for (final (h, m) in [(1, 0), (22, 0), (23, 0), (23, 30)])
+        {'t': at(d, h, m), 'v': d},
+    ];
+    return {
+      'date': date,
+      'day_start': at(d, 0),
+      for (final k in ['hr', 'hrv', 'resp', 'skin_temp']) k: lane,
+    };
+  }
 }
 
 class _FailingTimelineRepo extends _HeldOverRepo {

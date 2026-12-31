@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/cloud/cloud_import.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/series_codec.dart';
@@ -118,15 +117,6 @@ void main() {
     final row = (await LocalDb.dayResult(edDay))!;
     expect(row['finalized'], 1);
     expect(row['payload_json'], _measured);
-  });
-
-  test('cloud import cannot count a refused write after preflight', () async {
-    // Queue the measurement behind the importer's read but ahead of its
-    // transaction on the same database handle.
-    final imported = CloudImporter.debugWriteDay(edDay, {'resting_hr': 99}, null);
-    expect(await _scored(_old), isA<DayResultStored>());
-    expect(await imported, isFalse);
-    await _expectScalars(_old);
   });
 
   test('a provisional row and a new version are independent of the lock', () async {

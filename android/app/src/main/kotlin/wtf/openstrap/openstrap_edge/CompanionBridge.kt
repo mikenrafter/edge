@@ -8,7 +8,6 @@ import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.companion.CompanionDeviceService
 import android.content.Context
-import android.content.Intent
 import android.content.IntentSender
 import android.os.Build
 import android.util.Log
@@ -96,6 +95,13 @@ object CompanionBridge {
     /** The visible Activity, registered by MainActivity (needed to launch the CDM dialog). */
     @Volatile
     var currentActivity: Activity? = null
+
+    /**
+     * Whether Dart wants the display held on. The flag itself lives on one window, and
+     * the engine outlives the Activity, so MainActivity puts it back on a new one.
+     */
+    @Volatile
+    var keepScreenOn: Boolean = false
 
     private val pending = PendingAssociations()
 

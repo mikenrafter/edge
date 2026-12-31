@@ -124,25 +124,6 @@ void main() {
 
       // The weekly rows count Monday as 0, `DateTime.weekday` as 1.
       final monday = DateTime(2026, 12, 28, 7);
-      List<AlarmScheduleEntry> rows(int weekday) => [
-        AlarmScheduleEntry(
-          weekday: weekday,
-          hour: 7,
-          minute: 0,
-          smartWindowMinutes: 30,
-        ),
-      ];
-      ({DateTime windowEnd, int minutes})? window(
-        int weekday, {
-        List<int> once = const [],
-      }) => armedSmartWakeWindow(
-        epoch: _sec(monday),
-        schedule: rows(weekday),
-        once: once,
-      );
-      expect(window(0), (windowEnd: monday, minutes: 30));
-      expect(window(1), isNull);
-      expect(window(0, once: [_sec(monday)]), isNull);
       expect(
         armedSmartWakeWindowForAlarms(
           epoch: _sec(monday),
@@ -284,18 +265,7 @@ void main() {
       );
     });
 
-    test('spent alarms, labels and stored rows', () {
-      expect(
-        spentOneTimeAlarmIds([
-          _once('2026-12-30', 6, 0),
-          _once('2026-12-31', 6, 0),
-          _once('2026-12-29', 6, 0, enabled: false),
-          _once('not a date', 6, 0),
-          _daily(5, 0),
-        ], now),
-        ['once 2026-12-30', 'once not a date'],
-      );
-
+    test('labels and stored rows', () {
       final armed = DateTime(2026, 12, 30, 7);
       final alarms = [
         _daily(7, 0).copyWith(label: 'Off', enabled: false),

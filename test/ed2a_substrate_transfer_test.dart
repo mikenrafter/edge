@@ -248,7 +248,7 @@ void main() {
       markTestSkipped('committed golden is UTC; run this test with TZ=UTC');
       return;
     }
-    expect(kFoldedMainAlgo, 158,
+    expect(kFoldedMainAlgo, 162,
         reason: 'ED-2b main history stays exact across our number lineage');
     final fixture = _fixture();
     final baseline = substrateFromDecodedPage(fixture.frames, fixture.rr);

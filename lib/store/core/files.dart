@@ -35,6 +35,12 @@ final _tempSuffix = RegExp(r'^[a-zA-Z0-9]{6}$');
 const _temp = StoredKind.running;
 const storedFolders = [
   StoredFolder(
+    'exercise3d/clip_store.dart',
+    r"${_dir!.path}/${path.split('/').first}",
+    StoredKind.rebuilt,
+    'Versioned exercise clips and drawing assets',
+  ),
+  StoredFolder(
     'data/auto_backup.dart',
     r'root.path/OpenStrap Backups',
     StoredKind.record,
@@ -69,6 +75,12 @@ const storedFolders = [
     'tmp.path/db_share',
     _temp,
     'Manual exports',
+  ),
+  StoredFolder(
+    'import/import_container.dart',
+    'tmp.path/file_picker',
+    _temp,
+    'Private copies of picked files',
   ),
   StoredFolder(
     'import/import_container.dart',

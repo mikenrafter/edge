@@ -89,8 +89,14 @@ class NoopIngest {
   /// Fixed for the length of one import, so a long run cannot move it.
   final int _maxTs = noopMaxPlausibleTs();
 
+  bool get wasReset => ResetGate.changedSince(_resetGen);
+
+  /// The cross-day rollup after the days landed threw. The days are in, so it
+  /// is reported apart from a failed import.
+  Object? finalizeError;
+
   void _stopIfReset() {
-    if (ResetGate.changedSince(_resetGen)) {
+    if (wasReset) {
       throw StateError('import stopped: the app data was deleted');
     }
   }
@@ -140,6 +146,10 @@ class NoopIngest {
   /// Record [date] as already held without reading it. Only for a source that
   /// knows the date's samples are not needed, as context or otherwise.
   void markKept(String date) => keptDates.add(date);
+
+  /// Set by the source once a channel can no longer be read. Days derived from
+  /// then on are stored as replaceable by a readable copy.
+  bool incomplete = false;
 
   void _kept(String day) => keptDates.add(day);
   void _failed(String day, Object e) => failedDates.putIfAbsent(day, () => '$e');
@@ -267,7 +277,8 @@ class NoopIngest {
       if (st != null) steps += await flushStepCoverage(st, last, resetGeneration: _resetGen);
       final sub = _buildSubstrate(_secs, _rrTs, _rrMs);
       days += await _engine.deriveImportedDays(sub, _profile, {last},
-          onDayKept: _kept, onDayFailed: _failed, resetGeneration: _resetGen);
+          onDayKept: _kept, onDayFailed: _failed, resetGeneration: _resetGen,
+          incomplete: incomplete);
       onProgress?.call(days);
     }
     // A date that carried ONLY a step counter still banks its real count —
@@ -278,7 +289,12 @@ class NoopIngest {
     }
     _stepsByDate.clear();
     _stopIfReset();
-    await _engine.finalizeImport(_profile);
+    try {
+      await _engine.finalizeImport(_profile);
+    } catch (e) {
+      if (wasReset) rethrow;
+      finalizeError = e;
+    }
   }
 
   Future<void> _deriveAndPrune(String date) async {
@@ -292,7 +308,8 @@ class NoopIngest {
     // midnight its context.
     final sub = _buildSubstrate(_secs, _rrTs, _rrMs);
     days += await _engine.deriveImportedDays(sub, _profile, {date},
-        onDayKept: _kept, onDayFailed: _failed, resetGeneration: _resetGen);
+        onDayKept: _kept, onDayFailed: _failed, resetGeneration: _resetGen,
+          incomplete: incomplete);
     onProgress?.call(days);
     // Keep [date]'s samples as the prior evening for the NEXT date; drop older.
     final keep = dayKeeper(date);
@@ -355,10 +372,14 @@ class NoopIngest {
     return derived.contains(date) ? RowOrder.late : RowOrder.buffer;
   }
 
-  /// Build a Substrate from the buffered seconds + RR beats. Gravity / SpO₂ /
-  /// skin-temp are forward-filled across seconds that lack their stream (the
-  /// real 1 Hz substrate carries a value every second); HR stays 0 when absent
-  /// (off-wrist semantics — meaningful, never forward-filled).
+  /// Longest hole (seconds) a gravity reading is carried across.
+  static const int gravityCarryMaxSec = 5;
+
+  /// Build a Substrate from the buffered seconds + RR beats. SpO₂ / skin-temp
+  /// are forward-filled across seconds that lack their stream; gravity only
+  /// across [gravityCarryMaxSec], then 0 (absent) — a held vector reads as
+  /// stillness. HR stays 0 when absent (off-wrist semantics — meaningful, never
+  /// forward-filled).
   static Substrate _buildSubstrate(
       Map<int, _Sec> secs, List<double> rrTs, List<double> rrMs) {
     final tsList = secs.keys.toList()..sort();
@@ -373,6 +394,7 @@ class NoopIngest {
     final skinTemp = List<int>.filled(n, 0);
 
     double fax = 0, fay = 0, faz = 0; // forward-fill carry
+    var tx = 0, ty = 0, tz = 0; // when each axis was last measured
     int fRed = 0, fIr = 0, fTemp = 0;
     for (var i = 0; i < n; i++) {
       final t = tsList[i];
@@ -382,12 +404,12 @@ class NoopIngest {
       // Each axis carries on its own. Gating y and z behind x meant a row that
       // reported only y or z left all three on the previous carry — silently
       // wrong rather than merely incomplete.
-      if (s.ax != null) fax = s.ax!;
-      if (s.ay != null) fay = s.ay!;
-      if (s.az != null) faz = s.az!;
-      ax[i] = fax;
-      ay[i] = fay;
-      az[i] = faz;
+      if (s.ax != null) (fax, tx) = (s.ax!, t);
+      if (s.ay != null) (fay, ty) = (s.ay!, t);
+      if (s.az != null) (faz, tz) = (s.az!, t);
+      ax[i] = t - tx <= gravityCarryMaxSec ? fax : 0;
+      ay[i] = t - ty <= gravityCarryMaxSec ? fay : 0;
+      az[i] = t - tz <= gravityCarryMaxSec ? faz : 0;
       if (s.spo2Red != null) fRed = s.spo2Red!;
       if (s.spo2Ir != null) fIr = s.spo2Ir!;
       if (s.skinTemp != null) fTemp = s.skinTemp!;

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
+import 'package:openstrap_edge/state/units_controller.dart';
 import 'package:openstrap_edge/ui2/onboarding/profile_setup.dart';
 import 'package:openstrap_edge/ui2/profile/profile.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart'
@@ -33,7 +34,7 @@ void main() {
       footer: [Text('plan below the night')],
     )));
     await t.pump();
-    expect(find.byType(ProfileAvatar), findsOneWidget);
+    expect(find.byType(ProfileButton), findsOneWidget);
     expect(find.text('plan below the night'), findsOneWidget);
     // A tab has no way back; the pushed screen keeps its arrow.
     expect(find.byIcon(LucideIcons.chevronLeft), findsNothing);
@@ -41,7 +42,7 @@ void main() {
     await t.pumpWidget(_app(const SleepDetail(data: SleepData())));
     await t.pump();
     expect(find.byIcon(LucideIcons.chevronLeft), findsOneWidget);
-    expect(find.byType(ProfileAvatar), findsNothing);
+    expect(find.byType(ProfileButton), findsNothing);
   });
 
   testWidgets('the first-weeks card names the gates the pipeline uses',
@@ -82,10 +83,32 @@ void main() {
     expect(saved, isTrue);
   });
 
+  testWidgets('a restored cycle tracking off stays off for a female profile',
+      (t) async {
+    t.view.physicalSize = const Size(390 * 3, 1600 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    SharedPreferences.setMockInitialValues({'cycle_tracking_enabled': false});
+    await Prefs.reload();
+    final app = AppState.forTesting()..user = {'sex': 'f'};
+    final units = UnitsController.seed(UnitSystem.metric);
+    addTearDown(app.dispose);
+    addTearDown(units.dispose);
+    await t.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider<UnitsController>.value(value: units),
+      ],
+      child: _app(const ProfileSetupScreen()),
+    ));
+    expect(t.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isFalse);
+  });
+
   test('cycle tracking defaults on for a female profile, and a choice wins',
       () async {
     SharedPreferences.setMockInitialValues({});
-    await Prefs.ensureLoaded();
+    await Prefs.reload();
     final app = AppState.forTesting();
     addTearDown(app.dispose);
     expect(app.cycleTrackingEnabled, isFalse);
@@ -96,7 +119,7 @@ void main() {
   });
 
   testWidgets('a provider-free avatar still clears the tap floor', (t) async {
-    await t.pumpWidget(_app(const Center(child: ProfileAvatar())));
+    await t.pumpWidget(_app(const Center(child: ProfileButton())));
     final size = t.getSize(find.byType(Pressable));
     expect(size.width, greaterThanOrEqualTo(S.tap));
     expect(size.height, greaterThanOrEqualTo(S.tap));
@@ -112,7 +135,7 @@ void main() {
     addTearDown(app.dispose);
     app.user = {'name': 'sam'};
     await t.pumpWidget(ChangeNotifierProvider<AppState>.value(
-        value: app, child: _app(const Center(child: ProfileAvatar()))));
+        value: app, child: _app(const Center(child: ProfileButton()))));
     expect(find.text('S'), findsOneWidget);
   });
 }

@@ -29,6 +29,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha1;
@@ -68,7 +69,7 @@ import 'attach_copy.dart';
 import 'backup_extras.dart';
 import '../models/activity_suggestion.dart';
 import '../days/core/accepted_naps.dart';
-import '../days/core/nap_edits.dart' show NapEditKind;
+import '../days/core/nap_edits.dart' show NapEdit, NapEditKind;
 import '../days/core/vendor_sleep.dart' show VendorEpoch, VendorNight;
 import 'journal_fields.dart';
 import 'live_coverage_policy.dart';
@@ -83,6 +84,7 @@ import 'nutrition_store.dart';
 import 'observation.dart';
 import 'series_codec.dart';
 import 'substrate_archive.dart';
+import 'year_wrap_rows.dart';
 
 part 'db_export.dart';
 part 'db_restore_open.dart';
@@ -344,7 +346,7 @@ const int _kBeforeEveryRowid = -0x8000000000000000;
 /// Compute snapshots affected days before a selection change and reconciles
 /// them afterwards. Pairing must await both halves, including in headless use.
 typedef WearableChange = Future<Set<String>> Function(
-    Future<void> Function() change);
+    Future<void> Function() change, {bool replacement});
 
 class LocalDb {
   static Database? _db;
@@ -485,6 +487,16 @@ class LocalDb {
   }) async {
     if (categoryOf(adapterId) != DeviceCategory.wearable) return;
     try {
+      // Replacing a watch of the same brand retains the days the old one
+      // decided, even when the raw rows have already been pruned.
+      final old = await activeWearable();
+      if (old != null && old.$2 == adapterId && old.$1 != deviceId) {
+        await aroundChange(() async {
+          await setCursor(kActiveWearableCursor, deviceId);
+          await refreshSessionSensorSources();
+        }, replacement: true);
+        return;
+      }
       await useDevice(deviceId, adapterId, true, aroundChange: aroundChange);
     } catch (e) {
       debugPrint('[pair] could not make $adapterId the active wearable: $e');
@@ -1613,6 +1625,10 @@ class LocalDb {
           // heavy pass the v42 rung refuses to do here: it is 1,035 short
           // frames on the largest real export, not the 492 MB of v20 hex
           // sitting beside them.
+          //
+          // The replay writes `beat_ts_ms`, which otherwise only arrives in
+          // the on-open repair, after this ladder.
+          await _ensureBeatTimeColumn(db);
           await redriveArchivedRecords(db, reasons: _ladderRedriveReasons);
         }
         if (selected.contains(45)) {
@@ -2083,10 +2099,13 @@ class LocalDb {
     final bytes = Uint8List(length <= maxBytes ? length : 0);
     row['state'] = bytes;
     if (length > maxBytes) return row;
-    for (var off = 0; off < length; off += 128 * 1024) {
+    // substr() loads the whole blob on every call, so take few slices; 1 MB
+    // stays under Android's 2 MB CursorWindow.
+    const chunk = 1024 * 1024;
+    for (var off = 0; off < length; off += chunk) {
       final parts = await db.rawQuery(
         'SELECT substr(state, ?, ?) AS part FROM day_checkpoint WHERE $where',
-        [off + 1, 128 * 1024, day, algorithm]);
+        [off + 1, chunk, day, algorithm]);
       if (parts.isEmpty) return null;
       final part = parts.single['part'] as Uint8List;
       if (part.length > length - off) return null;
@@ -2982,36 +3001,6 @@ class LocalDb {
     });
   }
 
-  /// Atomically replace legacy weekday rows + remove migrated recurring groups
-  /// in one transaction (used by legacy `setWakeTimeAllDays`).
-  static Future<void> _replaceLegacyWeeklyAlarmsImpl({
-    required List<Map<String, Object?>> scheduleRows,
-    required List<Map<String, Object?>> alarmRows,
-  }) async {
-    final db = await instance;
-    await db.scopedTransaction((txn) async {
-      for (final row in scheduleRows) {
-        await txn.insert(
-          'alarm_schedule',
-          row,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      await txn.delete(
-        'alarms',
-        where: "id LIKE 'migrated_rec_%'",
-      );
-      for (final row in alarmRows) {
-        await txn.insert(
-          'alarms',
-          row,
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-      await setCursor('alarms_migrated_v1', '1', txn: txn);
-    });
-  }
-
   static Future<void> _replaceLegacyWeekdayImpl({
     required Map<String, Object?> scheduleRow,
     required List<String> deleteAlarmIds,
@@ -3056,26 +3045,6 @@ class LocalDb {
         scheduleRow: scheduleRow,
         deleteAlarmIds: deleteAlarmIds,
         upsertAlarmRows: upsertAlarmRows,
-      );
-    });
-  }
-
-  static Future<void> replaceLegacyWeeklyAlarms({
-    required List<Map<String, Object?>> scheduleRows,
-    required List<Map<String, Object?>> alarmRows,
-    int? resetGeneration,
-  }) {
-    if (resetGeneration == null) {
-      return _replaceLegacyWeeklyAlarmsImpl(
-        scheduleRows: scheduleRows,
-        alarmRows: alarmRows,
-      );
-    }
-    return _withCommitGate(() {
-      _refuseAfterReset(resetGeneration);
-      return _replaceLegacyWeeklyAlarmsImpl(
-        scheduleRows: scheduleRows,
-        alarmRows: alarmRows,
       );
     });
   }
@@ -3564,6 +3533,26 @@ class LocalDb {
       whereArgs: [sinceEpochSec, untilEpochSec],
       orderBy: 'rec_ts ASC',
     );
+  }
+
+  /// How many of the [onehzHrAccelBetween] rows hold each heart rate, lowest
+  /// first: the same rows, a few dozen groups instead of one map a second.
+  static Future<List<({double hr, int n})>> onehzHrCountsBetween(
+    int sinceEpochSec,
+    int untilEpochSec,
+  ) async {
+    final db = await instance;
+    final rows = await db.rawQuery(
+      'SELECT hr, COUNT(*) AS n FROM decoded_onehz '
+      'WHERE rec_ts >= ? AND rec_ts <= ? '
+      'AND hr IS NOT NULL AND ax IS NOT NULL AND ay IS NOT NULL AND az IS NOT NULL '
+      'GROUP BY hr ORDER BY hr',
+      [sinceEpochSec, untilEpochSec],
+    );
+    return [
+      for (final r in rows)
+        (hr: (r['hr'] as num).toDouble(), n: (r['n'] as num).toInt()),
+    ];
   }
 
   /// sleep_nap — the user's edits to a day's naps.
@@ -4134,13 +4123,17 @@ class LocalDb {
       _ldbCreateImportedWorkout(db);
 
   /// Upsert imported workouts. Idempotent on the health store's uuid.
+  /// [unread] names the columns of a workout this read got nothing for: they
+  /// stay as stored, or empty. A sum of records an overlapping workout's read
+  /// happened to return is not this one's total.
   static Future<int> putImportedWorkouts(
-    List<Map<String, Object?>> rows,
-  ) async {
+    List<Map<String, Object?>> rows, {
+    Map<String, Set<String>> unread = const {},
+  }) async {
     if (rows.isEmpty) return 0;
     final db = await instance;
     await db.scopedTransaction((txn) async {
-      await _ldbPutImportedWorkouts(txn, rows);
+      await _ldbPutImportedWorkouts(txn, rows, unread);
     });
     return rows.length;
   }
@@ -4148,9 +4141,10 @@ class LocalDb {
   /// Imported workouts, newest first.
   static Future<List<Map<String, dynamic>>> importedWorkouts({
     int limit = 200,
+    int? sinceTs,
   }) async {
     final db = await instance;
-    return _ldbImportedWorkouts(db, limit);
+    return _ldbImportedWorkouts(db, limit, sinceTs);
   }
 
   /// Drop one imported workout AND its route. `deleteSession` cannot do this —
@@ -4167,7 +4161,9 @@ class LocalDb {
 
   /// Replace an imported workout with the band session scored over its window
   /// (#325). Its route, if the store had one, moves to [sessionId] instead of
-  /// being dropped; the row itself goes, so the workout is listed once.
+  /// being dropped; the row itself goes, so the workout is listed once. The
+  /// distance and steps the band did not measure go onto the session; the
+  /// source app's calories do not, since the session has its own.
   static Future<void> supersedeImportedWorkout(
     String uuid,
     String sessionId,
@@ -4567,16 +4563,21 @@ class LocalDb {
     });
   }
 
-  /// True when a coverage row for exactly this window already exists.
+  /// True when a [source] coverage row already covers this window. Contained, not
+  /// equal: the run a checkpoint caught half-way is banked at its full length.
   ///
   /// `live_coverage` is an append-only SUM (no uniqueness on the window), so a
   /// replayed write double-counts the day's real steps. The orphaned-session
   /// recovery uses this to stay idempotent: a process killed AFTER
   /// `_finalizeLivePedometer` wrote coverage but BEFORE it cleared the
   /// checkpoint would otherwise re-add the same bout on the next launch.
-  static Future<bool> hasLiveCoverageWindow(int startTs, int endTs) async {
+  static Future<bool> hasLiveCoverageWindow(
+    int startTs,
+    int endTs, {
+    required String source,
+  }) async {
     final db = await instance;
-    return _ldbHasLiveCoverageWindow(db, startTs, endTs);
+    return _ldbHasLiveCoverageWindow(db, startTs, endTs, source);
   }
 
   /// Phone-sourced steps already banked for [day].
@@ -4723,21 +4724,24 @@ class LocalDb {
   }) async {
     if (hiSec <= loSec) return const [];
     final db = await instance;
+    // `+device_id` keeps these on the ts index; the planner otherwise walks the
+    // device's whole history off the primary key. That walk ran in `hex` order,
+    // so `hex` settles two toggles on one second the way it always has.
     // One row before the window establishes the state we open in.
     final prior = await db.query(
       'band_events',
       columns: ['ts', 'event_id'],
-      where: 'device_id = ? AND ts < ? AND event_id IN (?, ?)',
+      where: '+device_id = ? AND ts < ? AND event_id IN (?, ?)',
       whereArgs: [deviceId, loSec, onId, offId],
-      orderBy: 'ts DESC',
+      orderBy: 'ts DESC, hex ASC',
       limit: 1,
     );
     final rows = await db.query(
       'band_events',
       columns: ['ts', 'event_id'],
-      where: 'device_id = ? AND ts >= ? AND ts < ? AND event_id IN (?, ?)',
+      where: '+device_id = ? AND ts >= ? AND ts < ? AND event_id IN (?, ?)',
       whereArgs: [deviceId, loSec, hiSec, onId, offId],
-      orderBy: 'ts ASC',
+      orderBy: 'ts ASC, hex ASC',
     );
 
     final spans = <List<int>>[];
@@ -4842,6 +4846,29 @@ class LocalDb {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  static const _heldSuggestion = 'held_suggestion:';
+
+  /// [day] has a workout that may still be going, as of data up to [edgeSec].
+  static Future<void> holdSuggestion(String day, int edgeSec) =>
+      setCursor('$_heldSuggestion$day', '$edgeSec');
+
+  /// Nothing on [day] waits any more, unless a pass with newer data than
+  /// [edgeSec] says so.
+  static Future<void> releaseSuggestion(String day, int edgeSec) async {
+    await (await instance).delete('sync_cursor',
+        where: 'name = ? AND CAST(value AS INTEGER) <= ?',
+        whereArgs: ['$_heldSuggestion$day', edgeSec]);
+  }
+
+  /// The days whose workout suggestion waits for the workout to be over.
+  static Future<Set<String>> heldSuggestionDays() async => {
+        for (final r in await (await instance).query('sync_cursor',
+            columns: ['name'],
+            where: 'name LIKE ?',
+            whereArgs: ['$_heldSuggestion%']))
+          (r['name'] as String).substring(_heldSuggestion.length),
+      };
+
   /// Garmin vendor rows stored before the FIT range checks (a 200 byte in
   /// spo2_avg, a 0 resting_hr); dropped once so the files are rebuilt. Value
   /// only: a day mean skewed by one bad byte but still in range is left, and
@@ -4857,8 +4884,8 @@ class LocalDb {
   /// Drop a sync-cursor row so a later [getCursor] sees it as unset again.
   /// Used when forgetting a device whose cursor must not outlive the row it
   /// was tracking — a re-paired device otherwise inherits stale progress.
-  static Future<void> deleteCursor(String name) async {
-    final db = await instance;
+  static Future<void> deleteCursor(String name, {DatabaseExecutor? txn}) async {
+    final db = txn ?? await instance;
     await db.delete('sync_cursor', where: 'name = ?', whereArgs: [name]);
   }
 
@@ -5056,9 +5083,6 @@ class LocalDb {
   /// intended, because `PRAGMA synchronous=FULL` was refused or did not stick.
   /// Not fatal (see the pragma block below) but never silent.
   static int _syncFullDowngrades = 0;
-
-  /// Read-only view of [_syncFullDowngrades] for diagnostics/tests.
-  static int get syncFullDowngrades => _syncFullDowngrades;
 
   /// Serialises the ACK-gating commit process-wide.
   ///
@@ -5918,22 +5942,6 @@ class LocalDb {
     );
   }
 
-  /// The most recent sets logged for one exercise, newest first — the
-  /// substrate for "previous" and "best" on the live screen.
-  static Future<List<Map<String, Object?>>> recentSetsFor(
-    String exerciseKey, {
-    int limit = 60,
-  }) async {
-    final db = await instance;
-    return db.query(
-      'strength_set',
-      where: 'exercise_key = ?',
-      whereArgs: [exerciseKey],
-      orderBy: 'at_ts DESC',
-      limit: limit,
-    );
-  }
-
   /// Every logged set of the finished sessions, oldest session first, with the
   /// time its session started as `session_ts` (the set's own time when the
   /// session row is gone). The open session is left out: a workout still
@@ -5943,11 +5951,12 @@ class LocalDb {
       {String? exerciseKey, int? limit}) async {
     final db = await instance;
     return db.rawQuery('''
-      SELECT s.*, COALESCE(se.start_ts, NULLIF(s.at_ts, 0)) AS session_ts
+      SELECT s.*, se.body_kg,
+             COALESCE(se.start_ts, NULLIF(s.at_ts, 0)) AS session_ts
       FROM strength_set s
       LEFT JOIN sessions se ON se.id = s.session_id
       WHERE se.status IS NOT 'live'
-        AND s.reps > 0
+        AND (s.reps > 0 OR s.hold_sec > 0)
         AND COALESCE(se.start_ts, NULLIF(s.at_ts, 0)) IS NOT NULL
         ${exerciseKey == null ? '' : 'AND s.exercise_key = ?'}
       ORDER BY session_ts ASC, s.session_id ASC, s.seq ASC
@@ -5955,20 +5964,44 @@ class LocalDb {
     ''', [?exerciseKey, ?limit]);
   }
 
-  /// Newest-set and heaviest-set candidates per logged exercise, in two
-  /// queries. The caller keeps the first row per key (most reps wins a tie).
+  /// Exercises with a set logged since [since] (epoch seconds), newest first.
+  static Future<List<String>> exercisesLoggedSince(int since) async {
+    final db = await instance;
+    final rows = await db.rawQuery('''
+      SELECT s.exercise_key,
+             MAX(COALESCE(NULLIF(s.at_ts, 0), se.start_ts)) AS last_ts
+      FROM strength_set s
+      LEFT JOIN sessions se ON se.id = s.session_id
+      GROUP BY s.exercise_key
+      HAVING last_ts >= ?
+      ORDER BY last_ts DESC
+    ''', [since]);
+    return [for (final r in rows) r['exercise_key'] as String];
+  }
+
+  /// Newest-set and best-set candidates per logged exercise. The best is the
+  /// longest hold where there is one, else the heaviest set. The caller keeps
+  /// the first row per key (most reps wins a tie).
+  /// Sets of the open session are left out: they are not last time's.
   /// No window functions: minSdk 26 can ship SQLite older than 3.25.
   static Future<({
     List<Map<String, Object?>> previous,
     List<Map<String, Object?>> best,
   })> strengthHistoryCandidates() async {
     final db = await instance;
+    const logged = '''
+      WITH logged AS (
+        SELECT s.* FROM strength_set s
+        LEFT JOIN sessions se ON se.id = s.session_id
+        WHERE se.status IS NOT 'live'
+      )''';
     final previous = await db.rawQuery('''
+      $logged
       SELECT s.*
-      FROM strength_set s
+      FROM logged s
       JOIN (
         SELECT exercise_key, MAX(COALESCE(at_ts, 0)) AS newest_at
-        FROM strength_set
+        FROM logged
         GROUP BY exercise_key
       ) newest
         ON newest.exercise_key = s.exercise_key
@@ -5977,11 +6010,12 @@ class LocalDb {
                s.session_id DESC, s.seq DESC
     ''');
     final best = await db.rawQuery('''
+      $logged
       SELECT s.*
-      FROM strength_set s
+      FROM logged s
       JOIN (
         SELECT exercise_key, MAX(load_kg) AS best_load
-        FROM strength_set
+        FROM logged
         WHERE load_kg IS NOT NULL
         GROUP BY exercise_key
       ) heaviest
@@ -5990,7 +6024,22 @@ class LocalDb {
       ORDER BY s.exercise_key ASC, COALESCE(s.reps, 0) DESC,
                COALESCE(s.at_ts, 0) DESC, s.session_id DESC, s.seq DESC
     ''');
-    return (previous: previous, best: best);
+    final holds = await db.rawQuery('''
+      $logged
+      SELECT s.*
+      FROM logged s
+      JOIN (
+        SELECT exercise_key, MAX(hold_sec) AS longest_sec
+        FROM logged
+        WHERE hold_sec > 0
+        GROUP BY exercise_key
+      ) longest
+        ON longest.exercise_key = s.exercise_key
+       AND longest.longest_sec = s.hold_sec
+      ORDER BY s.exercise_key ASC, COALESCE(s.load_kg, 0) DESC,
+               COALESCE(s.at_ts, 0) DESC, s.session_id DESC, s.seq DESC
+    ''');
+    return (previous: previous, best: [...holds, ...best]);
   }
 
   // ── USER-DATA STORE (journal / cycle / workouts / notifications) ────────────
@@ -6086,6 +6135,9 @@ class LocalDb {
   static Future<void> _ensureSessionTraceColumns(Database db) =>
       _ldbEnsureSessionTraceColumns(db);
 
+  /// `body_kg` is also kept by strength sessions, for the 1RM of a pull-up or
+  /// dip, see `keepsBodyWeight`.
+  ///
   /// The weight carried on a ruck (v63), and the body weight it was carried
   /// at, both in kg and both typed by the user: `load_kg` on the setup screen,
   /// `body_kg` in the profile, as the setup screen read it when the session
@@ -6926,6 +6978,9 @@ class LocalDb {
         'skin_temp_c': n.skinTempC,
         'dev_rmssd_ms': n.deviceRmssdMs,
         'dev_resp_brpm': n.deviceRespBrpm,
+        'ax': n.accelG?.$1,
+        'ay': n.accelG?.$2,
+        'az': n.accelG?.$3,
         'device_family': deviceFamily,
         'source': deviceFamily,
       },
@@ -6935,15 +6990,23 @@ class LocalDb {
       'UPDATE decoded_onehz SET hr = COALESCE(?, hr), '
       'skin_temp_c = COALESCE(?, skin_temp_c), '
       'dev_rmssd_ms = COALESCE(?, dev_rmssd_ms), '
-      'dev_resp_brpm = COALESCE(?, dev_resp_brpm), rec_ts = ?, counter = 0, '
+      'dev_resp_brpm = COALESCE(?, dev_resp_brpm), '
+      'ax = COALESCE(?, ax), ay = COALESCE(?, ay), az = COALESCE(?, az), '
+      'rec_ts = ?, counter = 0, '
       'device_family = ?, source = ? WHERE device_id = ? AND ts_ms = ?',
-      [n.hr, n.skinTempC, n.deviceRmssdMs, n.deviceRespBrpm, recTs,
-          deviceFamily, deviceFamily, deviceId, recTs * 1000],
+      [n.hr, n.skinTempC, n.deviceRmssdMs, n.deviceRespBrpm,
+          n.accelG?.$1, n.accelG?.$2, n.accelG?.$3,
+          recTs, deviceFamily, deviceFamily, deviceId, recTs * 1000],
     );
     var ops = 2;
     // A sample with no heart side (a temperature record) leaves the second's
     // beats alone: they belong to the HR sample it merged with.
-    if (n.hr == null && n.rrMs.isEmpty) return ops;
+    // Neither does a heart rate alone from a wearable whose beats arrive by
+    // themselves: its history is read again long after them.
+    if (n.rrMs.isEmpty &&
+        (n.hr == null || kRawFamilies.contains(deviceFamily))) {
+      return ops;
+    }
     // SCOPED TO THE WRITING DEVICE. Clear the second before reinserting so a
     // shrinking beat count can't strand stale high-index beats — same
     // reasoning as _queueRrBeats, and it must run even when this sample
@@ -7715,7 +7778,7 @@ class LocalDb {
   /// `(device_id, hex)`, so a row that lands on the primary's key when it came
   /// off another device is a frame the primary can evict. It defaults because
   /// the only wiring today is `BleEngine`'s `ArchiveSink`, and that engine
-  /// drives the primary band and nothing else (`_cursorDeviceId`); a secondary
+  /// drives the primary band and nothing else; a secondary
   /// device's frames go through `BandHost` → [commitSyncBatch], which already
   /// names its device.
   static Future<void> archiveRawRecord(
@@ -7825,6 +7888,7 @@ class LocalDb {
   static Future<int> redriveArchiveOnce({
     Duration budget = const Duration(seconds: 20),
   }) async {
+    final restores = dayRestores;
     Map<String, dynamic> state = {};
     if ((await computeFreshness(kArchiveRedriveKey))?['payload_json']
         case final String j) {
@@ -7844,6 +7908,12 @@ class LocalDb {
     // Deleted days we can no longer read back: replaying could refill one,
     // so the replay waits rather than guess.
     if (excluded == null) return 0;
+    // On record before the first page commits, so a pass killed partway
+    // already reads as unfinished ([archiveRedriveUnfinished]).
+    if (state.isEmpty) {
+      await putComputeFreshness(
+          kArchiveRedriveKey, jsonEncode({'recovered': 0}));
+    }
     final r = await _redrive(
       await instance,
       reasons: redrivableArchiveReasons,
@@ -7863,8 +7933,27 @@ class LocalDb {
           'after_device': d,
         },
       }),
+      // Frames restored meanwhile re-armed the replay: leave that standing.
+      ifRestores: restores,
     );
     return r.recovered;
+  }
+
+  /// Whether [redriveArchiveOnce] has started and not reached the end: any
+  /// old day may be half filled, so none may be locked, or pruned, yet.
+  ///
+  /// ponytail: a replay that has not moved for 30 days counts as over, or one
+  /// that fails every time would keep the raw prune off for good.
+  static Future<bool> archiveRedriveUnfinished() async {
+    final row = await computeFreshness(kArchiveRedriveKey);
+    if (row == null) return false;
+    final at = (row['updated_at'] as num?)?.toInt() ?? 0;
+    if (DateTime.now().millisecondsSinceEpoch - at >
+        const Duration(days: 30).inMilliseconds) {
+      return false;
+    }
+    final v = jsonDecode(row['payload_json'] as String);
+    return v is! Map || v['done'] != true;
   }
 
   /// Drop an unfinished [redriveArchiveOnce]'s resume point before a VACUUM.
@@ -8080,7 +8169,7 @@ class LocalDb {
             final end = i + 400 < keys.length ? i + 400 : keys.length;
             final slice = keys.sublist(i, end);
             for (final e in await db.rawQuery(
-              'SELECT rec_ts FROM decoded_onehz WHERE device_id = ? AND '
+              'SELECT rec_ts FROM decoded_onehz WHERE +device_id = ? AND '
               'rec_ts IN (${List.filled(slice.length, '?').join(',')})',
               [entry.key, ...slice],
             )) {
@@ -8565,7 +8654,8 @@ class LocalDb {
       'samples',
       where: 'device_id = ?',
       whereArgs: [kPrimaryDeviceId],
-      orderBy: 'ts DESC',
+      // ts_ms is ts * 1000 and is in the key, so this is a seek, not a sort.
+      orderBy: 'ts_ms DESC',
       limit: 1,
     );
     final plain = rows.isEmpty ? null : Sample.fromDbMap(rows.first);
@@ -8612,8 +8702,11 @@ class LocalDb {
       // row (e.g. via _queueDecodedOneHz's `raw.recTs ?? decoded.tsEpoch`,
       // which only substitutes on null, not on an explicit 0) would otherwise
       // make MIN(rec_ts) return 0 and render "Data from Jan 1" (1970 epoch).
-      'SELECT MIN(rec_ts) AS lo, MAX(rec_ts) AS hi FROM decoded_onehz '
-      'WHERE rec_ts > 0 AND ${derivableSourceSql()}',
+      // Two subqueries: SQLite seeks a lone MIN or MAX, but scans for both.
+      'SELECT (SELECT MIN(rec_ts) FROM decoded_onehz '
+      'WHERE rec_ts > 0 AND ${derivableSourceSql()}) AS lo, '
+      '(SELECT MAX(rec_ts) FROM decoded_onehz '
+      'WHERE rec_ts > 0 AND ${derivableSourceSql()}) AS hi',
     );
     if (rows.isEmpty) return (null, null);
     final lo = (rows.first['lo'] as num?)?.toInt();
@@ -8653,9 +8746,10 @@ class LocalDb {
       if (end == null) break;
       final rows = await db.rawQuery(
         'SELECT MAX(rec_ts) AS mx FROM decoded_onehz '
-        'WHERE rec_ts > 0 AND ${derivableSourceSql()} '
-        'AND rec_ts >= ? AND rec_ts < ?',
-        [localDayStartSec(day) ?? 0, end],
+        // One lower bound, never below 1: with a second `rec_ts > 0` an empty
+        // day seeks on that one and walks every older row.
+        'WHERE rec_ts >= ? AND rec_ts < ? AND ${derivableSourceSql()}',
+        [math.max(1, localDayStartSec(day) ?? 0), end],
       );
       final mx = rows.isEmpty ? null : (rows.first['mx'] as num?)?.toInt();
       if (mx != null) out[day] = mx;
@@ -8725,7 +8819,10 @@ class LocalDb {
       '(device_id > ? OR (device_id = ? AND ts_ms > ?)))))) '
       '$order',
       [
-        fromRecTs, toRecTs, afterRecTs, afterRecTs, afterCounter, afterCounter,
+        // The cursor second is the seek bound: the OR chain alone is only a
+        // filter, so every page would re-read all the pages before it.
+        math.max(fromRecTs, afterRecTs),
+        toRecTs, afterRecTs, afterRecTs, afterCounter, afterCounter,
         afterDeviceId, afterDeviceId, afterTsMs, limit,
       ],
     );
@@ -8834,6 +8931,23 @@ class LocalDb {
     return _ldbSignalPriorities(db);
   }
 
+  /// Just who has [signal] rows overlapping [from]..[to], for a caller that
+  /// never reads the intervals themselves.
+  static Future<Set<String>> coveringDeviceIds(
+    InputSignal signal,
+    int from,
+    int to,
+  ) async {
+    final rows = await (await instance).query(
+      'device_coverage',
+      distinct: true,
+      columns: ['device_id'],
+      where: 'signal = ? AND end_ts > ? AND start_ts < ?',
+      whereArgs: [signal.name, from, to], // rides idx_coverage_window
+    );
+    return {for (final r in rows) r['device_id'] as String};
+  }
+
   /// [signal]'s coverage intervals overlapping [from, to), every device.
   static Future<List<CoverageInterval>> coverageIntervals(
     InputSignal signal,
@@ -8916,6 +9030,9 @@ class LocalDb {
     // legacy quantity on a day just re-stamped) has to go with it, or the new
     // version stamp makes it look current.
     Set<String> dropSeries = const {},
+    // Corrected values for series rows this write does not own: the value
+    // changes, the stamps saying who wrote it stay. Skipped on a partial row.
+    Map<String, double?> patchSeries = const {},
     // WHO produced these scalars — 'band' for a day this app derived from 1 Hz
     // records, a vendor tag for an importer. NULL is the default and means
     // UNKNOWN; it is never filled in with a guess, because the whole point of
@@ -8972,7 +9089,7 @@ class LocalDb {
                 frozen['partial'] != (partial ? 1 : 0) ||
                 frozen['rhr'] != rhr || frozen['rmssd'] != rmssd ||
                 frozen['readiness'] != readiness ||
-                series.isNotEmpty || dropSeries.isNotEmpty || clearIfAbsent.isNotEmpty ||
+                series.isNotEmpty || patchSeries.isNotEmpty || dropSeries.isNotEmpty || clearIfAbsent.isNotEmpty ||
                 !SeriesCodec.samePayloadValues(frozen['payload_json'], payloadJson)) {
               return const Refused(DayResultRefusal.changedValues);
             }
@@ -9002,6 +9119,7 @@ class LocalDb {
           series: series,
           clearIfAbsent: clearIfAbsent,
           dropSeries: dropSeries,
+          patchSeries: patchSeries,
           source: source,
           seriesMethod: seriesMethod,
           deviceFamily: deviceFamily,
@@ -9075,7 +9193,8 @@ class LocalDb {
       'AND skin_temp_cand > 0 AND ambient_raw > 0 '
       // The primary band's own rows only: the same sensor the night's
       // skin_temp_z comes from, never a second band or a wearable's mix.
-      'AND $kPrimaryBandSourceSql AND device_id = ? GROUP BY m ORDER BY m',
+      // `+` keeps the read on the rec_ts index, not every row the band has.
+      'AND $kPrimaryBandSourceSql AND +device_id = ? GROUP BY m ORDER BY m',
       [fromSec, toSec, kPrimaryDeviceId],
     );
     return [
@@ -9131,6 +9250,17 @@ class LocalDb {
   /// v2: the v1 pass skipped every day the readiness backfill had restamped
   /// at v112+, so installs that already ran it run it once more.
   static const String kNapNextNightCleanupKey = 'nap_next_night_cleanup_v2';
+
+  /// `compute_freshness` keys marking the stress and strain rescales
+  /// (compute/stress_backfill.dart, compute/strain_backfill.dart) as applied.
+  /// Cleared by an import. Each is bumped with a later recalibration, so that
+  /// one is a new one-shot rather than a no-op.
+  static const String kStressRescaleKey = 'stress_rescale_v125';
+  static const String kStrainRescaleKey = 'strain_rescale_v63';
+
+  /// The readiness one (compute/readiness_calibration_backfill.dart).
+  static const String kReadinessCalibrationKey = 'readiness_calibration_v125';
+
   /// One-shot that queues every day holding an auto-logged nap for a recompose.
   static const String kNapReviewQueueKey = 'nap_review_queue_v1';
 
@@ -9345,8 +9475,9 @@ class LocalDb {
   }
 
   /// One day's stored `window_json` (see [sleepWindowRows]), or null.
-  static Future<String?> sleepWindowJsonFor(String dayId) async {
-    final db = await instance;
+  static Future<String?> sleepWindowJsonFor(String dayId,
+      {DatabaseExecutor? executor}) async {
+    final db = executor ?? await instance;
     return _ldbSleepWindowJsonFor(db, dayId);
   }
 
@@ -9730,6 +9861,7 @@ class LocalDb {
   /// cannot disagree about a row.
   static const String _importedPayloadLike = "'%\"imported\":true%'";
 
+
   /// Covering index for [finalizedDayIds]. Created only once every existing
   /// row's `imported` is filled, so its presence is also the "backfill done"
   /// marker: a database restored from a file without it backfills again.
@@ -10087,6 +10219,27 @@ class LocalDb {
     return deleted;
   }
 
+  /// Delete the old files [_openOrRebuild] parked, with their -wal/-shm. Only
+  /// for "delete everything": they hold the same health record [wipeAll] just
+  /// removed. Returns how many could not be deleted; [lastRebuild] stays while
+  /// one is left, because the file it names may still be there.
+  static Future<int> deleteQuarantinedFiles() async {
+    var left = 0;
+    for (final f in Directory(await getDatabasesPath()).listSync()) {
+      if (f is! File ||
+          !p.basename(f.path).startsWith('$dbName.unopenable-')) {
+        continue;
+      }
+      try {
+        await f.delete();
+      } catch (_) {
+        left++;
+      }
+    }
+    if (left == 0) lastRebuild = null;
+    return left;
+  }
+
   /// Every table this database owns, for callers that need to reason about the
   /// whole store rather than one part of it (the reset test, [wipeAll]).
   static Future<List<String>> tableNames() async {
@@ -10101,12 +10254,17 @@ class LocalDb {
 
   /// A longer raw export may finish an earlier partial-day snapshot.
   /// Both the preflight and the transaction must compare the same edges.
-  static bool importReachesFurther(Map<String, dynamic>? row, int edgeSec) {
+  static bool importReachesFurther(Map<String, dynamic>? row, int edgeSec,
+      {bool incomplete = false}) {
     if (row == null) return false;
     final p = SeriesCodec.decodePayloadJson(row['payload_json']);
     if (p == null || p['import_snapshot'] != true) return false;
     final prevEdge = (p['data_edge_sec'] as num?)?.toInt();
-    return prevEdge != null && edgeSec > prevEdge;
+    if (prevEdge == null) return false;
+    return edgeSec > prevEdge ||
+        (!incomplete &&
+            p['import_incomplete'] == true &&
+            edgeSec >= prevEdge);
   }
 
   /// True when [dayId] holds a day this device DERIVED ITSELF from real 1 Hz —
@@ -10128,10 +10286,9 @@ class LocalDb {
     if (row == null) return false;
     if (((row['skipped'] as num?) ?? 0).toInt() == 1) return false;
     try {
-      final p = SeriesCodec.decodePayloadJson(
-        (row['payload_json'] as String?) ?? '{}',
-      );
-      if (p != null) {
+      // Only top-level flags are read; SeriesCodec only rewrites curves.
+      final p = jsonDecode((row['payload_json'] as String?) ?? '{}');
+      if (p is Map) {
         if (p['skipped'] == true) return false;
         // A prior import (any importer) is replaceable — all of them are
         // snapshots, none of them is measured on-device data.
@@ -10242,9 +10399,13 @@ class LocalDb {
   /// scan behind it is over `day_result.payload_json` (whole day bundles), so
   /// a caller reading several series takes it ONCE and filters in Dart.
   /// (Once the `imported` column is backfilled the scan is an indexed read.)
-  static Future<Set<String>> importedDates() async {
-    final db = await instance;
-    final flagged = await _ensureDayResultImportedFlag(db);
+  ///
+  /// [executor] is for screen reads: it never runs that backfill.
+  static Future<Set<String>> importedDates({DatabaseExecutor? executor}) async {
+    final db = executor ?? await instance;
+    final flagged = executor == null
+        ? await _ensureDayResultImportedFlag(await instance)
+        : await _dayResultImportedFlagReady(executor);
     return {
       for (final r in await db.rawQuery(_importedDatesSql(flagged)))
         r['date'] as String,
@@ -10352,6 +10513,12 @@ class LocalDb {
   /// Set when settings failed to restore after a merge failure. Committed
   /// pages make the phone look established, so a retry treats this as fresh.
   static const _kSettingsPending = 'backup_settings_pending';
+
+  /// A restore landed its rows but still owes the settings: its retry is only
+  /// honoured while no onboarding choice is on record.
+  static Future<bool> settingsRestorePending() async =>
+      await getCursor(_kSettingsPending) != null &&
+      await getCursor(_kSettingsImported) == null;
 
   /// [pending] skips the table probe (a failed merge committed rows) but keeps
   /// the onboarding signals, so a user who finished setup since is not fresh.
@@ -10632,6 +10799,79 @@ class LocalDb {
   @visibleForTesting
   static Future<void> Function()? debugBeforeDetach;
 
+  /// Adds [src]'s deleted-day windows ([kRedriveExcludedKey]) to this
+  /// database's. A list that cannot be read, on either side, is kept
+  /// unreadable: the replay then waits instead of refilling a deleted day.
+  static Future<void> _mergeRedriveExclusions(
+    Database src,
+    Database db, {
+    required bool tolerant,
+    required Future<void> Function(Transaction) beforePageCommit,
+    required void Function() onPageCommitted,
+  }) async {
+    if (await _objectType(src, 'compute_freshness') != 'table') return;
+    String theirs;
+    try {
+      final rows = await src.query('compute_freshness',
+          columns: ['payload_json'],
+          where: 'key = ?', whereArgs: [kRedriveExcludedKey], limit: 1);
+      if (rows.isEmpty) return;
+      theirs = '${rows.first['payload_json']}';
+    } on DatabaseException {
+      if (!tolerant) rethrow;
+      theirs = 'unreadable';
+    }
+    final add = _parseWindows(theirs);
+    await db.scopedTransaction((txn) async {
+      final rows = await txn.query('compute_freshness',
+          where: 'key = ?', whereArgs: [kRedriveExcludedKey], limit: 1);
+      final ours = rows.isEmpty
+          ? const <(int, int)>[]
+          : _parseWindows(rows.first['payload_json']);
+      if (ours == null) return;
+      await beforePageCommit(txn);
+      await putComputeFreshness(
+        kRedriveExcludedKey,
+        add == null
+            ? theirs
+            : jsonEncode([
+                for (final w in _mergeWindows([...ours, ...add])) [w.$1, w.$2],
+              ]),
+        txn: txn,
+      );
+    });
+    onPageCommitted();
+  }
+
+  static const _snapshotSeries = ['metric_series', 'metric_series_version', 'metric_method'];
+
+  // An import writes day_result rows with a raw batch.insert, deliberately
+  // bypassing putDayResult (and therefore the curve-encode seam), so the rows
+  // arrive in whatever shape the source device stored — legacy, if it was on
+  // an older build. The re-encode walk is forward-only and latches `done`, so
+  // once it has finished those rows would never be looked at again and the
+  // growth this walk exists to remove would come straight back with the
+  // import. Rewind it.
+  //
+  // Restored days may still be on an old score scale too. The rescales leave
+  // a day already on the new one alone, so they just run again. Called with
+  // every write of days, in its transaction; a pass running beside the
+  // restore sees [dayRestores] move and does not mark itself done.
+  static Future<void> _rearmDayUpgrades(DatabaseExecutor x) {
+    _dayRestores++;
+    return x.delete(
+      'compute_freshness',
+      where: 'key IN (?, ?, ?, ?, ?)',
+      whereArgs: const [
+        kReencodeCursorKey,
+        kStressRescaleKey,
+        kStrainRescaleKey,
+        kReadinessCalibrationKey,
+        kNapNextNightCleanupKey,
+      ],
+    );
+  }
+
   static Future<Map<String, int>> _mergeFromDbFileBody(
     String path, {
     List<NumberMapping> algorithms = const [],
@@ -10721,6 +10961,7 @@ class LocalDb {
     // get the same protection, or trends and the rolling baselines would be
     // rebuilt from the other export's numbers while day detail serves ours.
     final finalizedDays = <String>{};
+    final keptSnapshots = <String>{};
     var staleSeries = const <String>{};
     final races = await _ldbRestoreRaces(db, removedBeforeWrite);
     var archiveSkipped = 0;
@@ -10744,7 +10985,7 @@ class LocalDb {
     );
 
     try {
-      if (!debugRowByRowMerge) {
+      if (!debugRowByRowMerge && !tolerant) {
         try {
           await bulk.attach();
           bulkAvailable = true;
@@ -10764,10 +11005,26 @@ class LocalDb {
           ))
             '${r['day_id']}',
         });
+        keptSnapshots.addAll({
+          for (final r in await txn.query(
+            'day_result',
+            columns: ['day_id'],
+            where: 'payload_json LIKE $_importedPayloadLike',
+            distinct: true,
+          ))
+            '${r['day_id']}',
+        });
         if (bulkAvailable) {
           await txn.execute('DROP TABLE IF EXISTS temp._restore_kept_days');
+          await txn.execute('DROP TABLE IF EXISTS temp._restore_snapshots');
+          await txn.execute('CREATE TEMP TABLE _restore_snapshots AS '
+              'SELECT DISTINCT day_id FROM main.day_result '
+              'WHERE payload_json LIKE $_importedPayloadLike');
+          await txn.execute('CREATE UNIQUE INDEX temp._restore_snapshot_id '
+              'ON _restore_snapshots(day_id)');
           await txn.execute('CREATE TEMP TABLE _restore_kept_days AS '
-              'SELECT day_id FROM main.day_result WHERE finalized = 1');
+              'SELECT day_id FROM main.day_result WHERE finalized = 1 '
+              'UNION SELECT day_id FROM temp._restore_snapshots');
         }
       });
       // The attach above only proved the file attaches; `src` reads next.
@@ -10821,6 +11078,8 @@ class LocalDb {
         if (t == 'raw_archive') {
           try {
             await bulk.detach(); // a detach a bulk table left failed
+            await _mergeRedriveExclusions(src, db, tolerant: tolerant,
+                beforePageCommit: beforePageCommit, onPageCommitted: onPageCommitted);
             counts[t] = await _ldbMergeRawArchive(src, db,
                 beforePageCommit: beforePageCommit,
                 onPageCommitted: onPageCommitted,
@@ -10836,7 +11095,8 @@ class LocalDb {
           // first, so a still-stuck attach fails THIS table's turn instead of
           // its `src` reads running exposed to the lock.
           await bulk.detach();
-          if (t == 'metric_series' && !tolerant && importedDays != null) {
+          if (t == 'metric_series' && !tolerant &&
+              await _objectType(src, 'day_result') == 'table') {
             staleSeries = await _ldbKeepLocalSeries(db, src, mapping);
             if (bulkAvailable && staleSeries.isNotEmpty) {
               final batch = db.batch();
@@ -10853,8 +11113,8 @@ class LocalDb {
           final description = descriptions.entries[t]?.table;
           if (description != null && await _objectType(src, t) != 'table') continue;
           final pages = description == null
-              ? await _ldbRestorePages(src, t)
-              : await _ldbRestorePages(src, t, limit: 400);
+              ? await _ldbRestorePages(src, t, tolerant: tolerant)
+              : await _ldbRestorePages(src, t, limit: 400, tolerant: tolerant);
           if (pages == null) continue;
           final firstPage = pages.first;
           if (t == 'day_result') importedDays = <String>{};
@@ -11150,6 +11410,7 @@ class LocalDb {
                   continue;
                 }
                 if (t == 'day_result') {
+                  if (keptSnapshots.contains('${row['day_id']}')) continue;
                   final local = protectedKeys['${row['day_id']}|${row['algo_version']}'];
                   if (local != null &&
                       (local.$1 || (!tolerant && local.$2 > (row['computed_at'] as int)))) {
@@ -11161,6 +11422,7 @@ class LocalDb {
                         t == 'metric_series_version' ||
                         t == 'metric_method') &&
                     (finalizedDays.contains('${row['date']}') ||
+                        keptSnapshots.contains('${row['date']}') ||
                         staleSeries.contains('${row['date']}'))) {
                   continue;
                 }
@@ -11219,8 +11481,8 @@ class LocalDb {
               }
               return rows;
             });
-            // Publish only after the transaction has committed. A later page
-            // can fail before the legacy finished-table count is available.
+            // Publish both counts after commit. If the next page fails, the
+            // caller can still report exactly what the earlier pages saved.
             if (progress != null) progress.unreadableRows += unreadable;
             if (t == SubstrateArchive.table) {
               progress?.recordRestored('main', accepted);
@@ -11230,6 +11492,7 @@ class LocalDb {
               addChanged(t, accepted);
             }
             copied += written + accepted;
+            counts[t] = copied;
             page = await pages.next(page);
           }
           counts[t] = copied;
@@ -11239,8 +11502,23 @@ class LocalDb {
           // the worst available outcome there, whereas a rebuild has no better
           // file to fall back to.
           if (!tolerant) rethrow;
-          counts[t] = 0;
+          counts[t] ??= 0;
         }
+      }
+      final merged = (only ?? tables).toSet().difference(skip);
+      try {
+        if (keptSnapshots.isNotEmpty &&
+            merged.containsAll(['day_result', ..._snapshotSeries])) {
+          await bulk.detach();
+          await _ldbTakeOverSnapshots(db, src, keptSnapshots, mapping,
+              destCols, beforePageCommit, onPageCommitted, (day, t, n, changed) {
+            (importedDays ??= <String>{}).add(day);
+            addChanged(t, changed);
+            counts[t] = (counts[t] ?? 0) + n;
+          });
+        }
+      } catch (_) {
+        if (!tolerant) rethrow;
       }
       if (owners.isNotEmpty) await replay(initial: false);
       failed = false;
@@ -11248,7 +11526,7 @@ class LocalDb {
       await bulk.cleanup(
         tempTables: bulkAvailable ? [
           '_restore_rr_carried', '_restore_rr_src_max',
-          '_restore_protected_day_results', '_restore_kept_days',
+          '_restore_protected_day_results', '_restore_kept_days', '_restore_snapshots',
         ] : const [],
         closeSource: true,
         preserveError: failed,
@@ -11269,17 +11547,7 @@ class LocalDb {
         await prefs.setStringList(kPendingWornOnPref, wornOn);
       }
     }
-    // An import writes day_result rows with a raw batch.insert, deliberately
-    // bypassing putDayResult (and therefore the curve-encode seam), so the rows
-    // arrive in whatever shape the source device stored — legacy, if it was on
-    // an older build. The re-encode walk is forward-only and latches `done`, so
-    // once it has finished those rows would never be looked at again and the
-    // growth this walk exists to remove would come straight back with the
-    // import. Rewind it.
-    if ((counts['day_result'] ?? 0) > 0) {
-      await putComputeFreshness(kReencodeCursorKey, jsonEncode({}));
-    }
-    // Same for the raw-free nap cleanup: imported old days, or legacy nap
+    // Repeat the raw-free nap cleanup: imported old days, or legacy nap
     // edits recomposed into kept days, may carry the next-night nap double
     // count it removes, so it runs again.
     if ((counts['day_result'] ?? 0) > 0 || (counts['sleep_nap'] ?? 0) > 0) {
@@ -11458,9 +11726,7 @@ class LocalDb {
 
   static Future<bool> _dbstatAvailable(Database db) async {
     try {
-      await db.rawQuery(
-        "SELECT SUM(pgsize) AS bytes FROM dbstat WHERE name = 'decoded_onehz'",
-      );
+      await db.rawQuery('SELECT 1 FROM dbstat LIMIT 1');
       return true;
     } catch (_) {
       return false;
@@ -11821,6 +12087,19 @@ class LocalDb {
     return rows.isEmpty ? null : rows.first;
   }
 
+  /// When [key]'s row was last written, without its payload. Null: no row.
+  static Future<int?> baselineUpdatedAt(String key) async {
+    final db = await instance;
+    final rows = await db.query(
+      'baselines',
+      columns: ['updated_at'],
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['updated_at'] as int?;
+  }
+
   static Future<int> activityReviewRevision() async {
     final rows = await (await instance).query('activity_review_meta', columns: ['revision']);
     return rows.isEmpty ? 0 : rows.single['revision'] as int;
@@ -11989,6 +12268,7 @@ class LocalDb {
 
     String? cursorDay;
     int? cursorVersion;
+    final restores = dayRestores;
     final prev = await computeFreshness(kReencodeCursorKey);
     final prevJson = prev?['payload_json'];
     if (prevJson is String && prevJson.isNotEmpty) {
@@ -12037,7 +12317,8 @@ class LocalDb {
       limit: limit,
     );
     if (rows.isEmpty) {
-      await putComputeFreshness(kReencodeCursorKey, jsonEncode({'done': true}));
+      await putComputeFreshness(kReencodeCursorKey, jsonEncode({'done': true}),
+          ifRestores: restores);
       return 0;
     }
 
@@ -12164,6 +12445,7 @@ class LocalDb {
     await putComputeFreshness(
       kReencodeCursorKey,
       jsonEncode({...mark, 'rewritten_last': rewritten}),
+      ifRestores: restores,
     );
     return rewritten;
   }
@@ -12209,11 +12491,26 @@ class LocalDb {
     return at;
   }
 
+  /// Counts the restore writes that brought days in. A one-shot pass over
+  /// stored days notes it before reading them and hands it back as `ifRestores`
+  /// with its marker: days that arrived meanwhile were not walked, so the
+  /// marker is not written and the next pass runs again.
+  static int get dayRestores => _dayRestores;
+  static int _dayRestores = 0;
+
   static Future<void> putComputeFreshness(
     String key,
     String payloadJson, {
     DatabaseExecutor? txn,
+    int? ifRestores,
   }) async {
+    if (ifRestores != null) {
+      // One transaction, so no restored page lands between check and write.
+      return (await instance).scopedTransaction((txn) async {
+        if (ifRestores != dayRestores) return;
+        await putComputeFreshness(key, payloadJson, txn: txn);
+      });
+    }
     final db = txn ?? await instance;
     await db.insert('compute_freshness', {
       'key': key,
@@ -12537,13 +12834,13 @@ class LocalDb {
     );
   }
 
-  static Future<void> enqueueDeriveJob({
+  static Future<String> enqueueDeriveJob({
     required String type,
     required String reason,
   }) async {
     final db = await instance;
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.scopedTransaction((txn) async {
+    return db.scopedTransaction((txn) async {
       // Only a QUEUED job covers a new request. A running pass may have
       // loaded its substrate before the batch behind this request landed, so
       // it queues behind it and drains when the pass finishes.
@@ -12553,22 +12850,24 @@ class LocalDb {
         where: 'scope = ? AND state = ?',
         whereArgs: ['derive', 'queued'],
       );
-      bool hasType(String t) =>
-          active.any((row) => row['type']?.toString() == t);
-      if (type == 'derive_light') {
-        if (hasType('derive_light') || hasType('derive_heavy')) return;
-      } else if (type == 'derive_heavy') {
-        if (hasType('derive_heavy')) return;
+      for (final row in active) {
+        if (row['type'] == type ||
+            (type == 'derive_light' && row['type'] == 'derive_heavy')) {
+          return row['id'] as String;
+        }
+      }
+      if (type == 'derive_heavy') {
         await txn.delete(
           'compute_jobs',
           where: 'scope = ? AND state = ? AND type = ?',
           whereArgs: ['derive', 'queued', 'derive_light'],
         );
       }
+      final id = 'derive_${type}_${DateTime.now().microsecondsSinceEpoch}';
       await txn.insert('compute_jobs', {
         // Microseconds: the running job this one may queue behind can share
         // its millisecond, and a PK collision would throw.
-        'id': 'derive_${type}_${DateTime.now().microsecondsSinceEpoch}',
+        'id': id,
         'type': type,
         'scope': 'derive',
         'priority': type == 'derive_heavy' ? 200 : 100,
@@ -12583,6 +12882,7 @@ class LocalDb {
         'created_at': now,
         'updated_at': now,
       });
+      return id;
     });
   }
 
@@ -12613,6 +12913,10 @@ class LocalDb {
     });
   }
 
+  // Older schedulers dispatch by type but merge fresh downloads by scope.
+  // A heavy job in its own scope safely repeats the sweep on downgrade.
+  static const rescanScope = 'baseline_rescan';
+
   /// Put a claimed job back on the queue without counting it as an attempt.
   ///
   /// Used when a gate closes DURING acquisition: `_drain()` clears the gate,
@@ -12620,17 +12924,21 @@ class LocalDb {
   /// have started. The job is already marked `running`, so it has to be handed
   /// back explicitly or it sits claimed until the next [recoverComputeJobs].
   /// The attempt increment is undone too — being deferred is not a failure.
-  /// [countAttempt] keeps it, for a pass that ran and failed.
+  /// [countAttempt] keeps it, for a pass that ran and failed. A completed
+  /// sweep awaiting only its rescan cannot cover newly arrived data, so
+  /// [rescanOnly] changes the scope in the same write that reopens the job.
   static Future<void> requeueComputeJob(
     String id, {
     bool countAttempt = false,
+    bool rescanOnly = false,
   }) async {
     final db = await instance;
     await db.rawUpdate(
-      'UPDATE compute_jobs SET state = ?, '
+      'UPDATE compute_jobs SET state = ?, scope = COALESCE(?, scope), '
       'attempts = MAX(attempts - ?, 0), updated_at = ? WHERE id = ?',
       [
         'queued',
+        rescanOnly ? rescanScope : null,
         countAttempt ? 0 : 1,
         DateTime.now().millisecondsSinceEpoch,
         id,
@@ -12640,7 +12948,12 @@ class LocalDb {
 
   static Future<void> completeComputeJob(String id) async {
     final db = await instance;
-    await db.delete('compute_jobs', where: 'id = ?', whereArgs: [id]);
+    final removed = await db.delete(
+      'compute_jobs',
+      where: 'id = ? AND state = ?',
+      whereArgs: [id, 'running'],
+    );
+    if (removed != 1) throw StateError('compute job $id was not retired');
   }
 
   static Future<void> failComputeJob(String id, String error) async {
@@ -12788,8 +13101,6 @@ class LocalDb {
     return _ldbJournalMetricsByDay(db, sinceDaysEpoch: sinceDaysEpoch);
   }
 
-  /// Every field name that has ever been recorded, so a user-defined field
-  /// keeps appearing in the editor after the day it was invented on.
   static Future<List<String>> journalMetricFields() async {
     final db = await instance;
     return _ldbJournalMetricFields(db);
@@ -12915,6 +13226,13 @@ class LocalDb {
       return revisions;
     });
   }
+
+  /// Whether [dayId] has a confirmed, logged or removed activity that its
+  /// stored day result may not carry yet.
+  static Future<bool> activityReviewQueued(String dayId) async =>
+      (await (await instance).query('activity_review_days',
+              where: 'day_id = ?', whereArgs: [dayId]))
+          .isNotEmpty;
 
   static Future<void> finishActivityReviews(Map<String, int> revisions) async {
     final db = await instance;
@@ -13143,7 +13461,8 @@ class LocalDb {
   // ── sessions (workouts) I/O ────────────────────────────────────────────────
 
   /// Upsert a workout session row (INSERT OR REPLACE — idempotent on id).
-  static Future<void> putSession(Map<String, dynamic> row) async {
+  static Future<void> putSession(Map<String, dynamic> row,
+      {bool retireSuggestions = true}) async {
     final db = await instance;
     await db.scopedTransaction((tx) async {
       // The distance a person typed (v65) is not the writer's to know: a row
@@ -13160,7 +13479,7 @@ class LocalDb {
       }
       await tx.insert('sessions', row, conflictAlgorithm: ConflictAlgorithm.replace);
       final start = row['start_ts'] as int?;
-      if (start != null) {
+      if (start != null && retireSuggestions) {
         await ActivityStore.supersede(tx, ActivityKind.workout, start,
           (row['end_ts'] as int?) ?? DateTime.now().millisecondsSinceEpoch ~/ 1000);
       }
@@ -13219,6 +13538,9 @@ class LocalDb {
         whereArgs: [id],
       );
       if (n > 0) {
+        // Cut from the old window too; a re-score writes them again.
+        await tx.delete('workout_split',
+            where: 'session_id = ?', whereArgs: [id]);
         await ActivityStore.supersede(tx, ActivityKind.workout, startTs,
             endTs ?? DateTime.now().millisecondsSinceEpoch ~/ 1000);
       }
@@ -13397,6 +13719,74 @@ class LocalDb {
     return out;
   }
 
+  /// Everything the year wrap adds up for [year], plus the first two weeks of
+  /// the next one. Days a wearable only estimated are left out, as trends do,
+  /// and so are private sessions.
+  static Future<YearWrapRows> yearWrapRows(int year) =>
+      withReadExecutor((db) async {
+        final from = '$year-01-01', to = '${year + 1}-01-14';
+        final fromTs = DateTime(year).millisecondsSinceEpoch ~/ 1000;
+        final toTs = DateTime(year + 1, 1, 15).millisecondsSinceEpoch ~/ 1000;
+        final series = <String, Map<String, double>>{};
+        for (final key in const [
+          'steps', 'tst_min', 'rhr', 'active_min', 'sleep_onset_sec', //
+          'midsleep_sec', 'readiness',
+        ]) {
+          final notOurs = await metricNotOursDates(key, executor: db);
+          series[key] = {
+            for (final r in await metricSeries(key, from: from, executor: db))
+              if ((r['date'] as String).compareTo(to) <= 0 &&
+                  !notOurs.contains(r['date']))
+                r['date'] as String: (r['value'] as num).toDouble(),
+          };
+        }
+        const mine = "se.status IS NOT 'live' AND se.private = 0 "
+            'AND se.start_ts >= ? AND se.start_ts < ?';
+        final span = [fromTs, toTs];
+        final before = await db.rawQuery(
+          "SELECT 1 FROM metric_series WHERE date < ? AND value IS NOT NULL "
+          'AND key IN (\'steps\', \'tst_min\', \'rhr\') '
+          'UNION ALL SELECT 1 FROM sessions WHERE start_ts < ? LIMIT 1',
+          [from, fromTs],
+        );
+        return (
+          hasEarlier: before.isNotEmpty,
+          series: series,
+          sessions: [
+            for (final s in await db.rawQuery(
+                'SELECT se.id, se.start_ts, se.end_ts, se.type, '
+                'se.duration_min, se.entered_distance_m, '
+                '(SELECT SUM(w.meters) FROM workout_split w '
+                'WHERE w.session_id = se.id) AS meters, '
+                'EXISTS (SELECT 1 FROM workout_route r '
+                'WHERE r.session_id = se.id) AS routed '
+                'FROM sessions se WHERE $mine ORDER BY se.start_ts',
+                span))
+              {...s},
+          ],
+          sets: await db.rawQuery(
+              'SELECT s.session_id, s.exercise_key, s.reps, s.load_kg, '
+              's.rest_sec FROM strength_set s '
+              'JOIN sessions se ON se.id = s.session_id '
+              'WHERE $mine ORDER BY se.start_ts, s.seq',
+              span),
+          naps: await db.rawQuery(
+              'SELECT start_ts, end_ts FROM sleep_nap '
+              "WHERE start_ts >= ? AND start_ts < ? AND source IS NOT 'rejected'",
+              span),
+          foods: await db.rawQuery(
+              'SELECT label, date, COUNT(*) AS n FROM food_entry '
+              'WHERE date >= ? AND date <= ? GROUP BY label, date',
+              [from, to]),
+          breathing: await db.rawQuery(
+              // Stored in milliseconds, unlike the rest; served in seconds.
+              'SELECT started_at / 1000 AS started_at, seconds '
+              'FROM breathing_session '
+              'WHERE started_at >= ? AND started_at < ?',
+              [fromTs * 1000, toTs * 1000]),
+        );
+      });
+
   /// TS-03 — the highest heart rate the band has ever OBSERVED on this user,
   /// and the local day it was held on. Null when no day ever produced one.
   ///
@@ -13514,18 +13904,15 @@ class LocalDb {
   /// ([sessionSensorSources]), not the active wearable (rule R6). The stored
   /// row is untouched, so turning the flag back on serves it again. A window
   /// with no worn rows left (pruned, or hand-entered) keeps its score.
-  ///
-  /// ponytail: one window scan per session; batch it into one join if a long
-  /// session list gets slow.
   static Future<List<Map<String, dynamic>>> withoutFlagOffScores(
       List<Map<String, dynamic>> rows, {DatabaseExecutor? executor}) async {
-    final out = <Map<String, dynamic>>[];
-    for (final r in rows) {
-      out.add(await _flagOffOnly(r, executor: executor)
-          ? {...r, for (final c in _sensorScoreColumns) c: null}
-          : r);
-    }
-    return out;
+    final off = await _flagOffOnly(rows, executor: executor);
+    return [
+      for (var i = 0; i < rows.length; i++)
+        off[i]
+            ? {...rows[i], for (final c in _sensorScoreColumns) c: null}
+            : rows[i],
+    ];
   }
 
   /// Stamp sources that count as on: flagged workout sensors plus the active wearable.
@@ -13534,14 +13921,25 @@ class LocalDb {
   static Set<String> get sessionStampSourcesOn =>
       {...sessionSensorSources, ?sessionWearableSource};
 
-  /// Whether finished session [r]'s window has worn seconds and every one of
-  /// them came from a device whose flag is now off (see
-  /// [withoutFlagOffScores]).
-  static Future<bool> _flagOffOnly(Map<String, dynamic> r,
+  /// For each of [rows], whether that finished session's window has worn
+  /// seconds and every one of them came from a device whose flag is now off
+  /// (see [withoutFlagOffScores]).
+  ///
+  /// The stamps are read once for the list, and a window that ended before the
+  /// oldest kept second is not probed: retention holds days, a workout list
+  /// spans years.
+  static Future<List<bool>> _flagOffOnly(List<Map<String, dynamic>> rows,
       {DatabaseExecutor? executor}) async {
-    final s = (r['start_ts'] as num?)?.toInt();
-    final e = (r['end_ts'] as num?)?.toInt();
-    if (s == null || e == null || r['status'] != 'done') return false;
+    final out = List<bool>.filled(rows.length, false);
+    final finished = [
+      for (var i = 0; i < rows.length; i++)
+        if (rows[i]['start_ts'] is num &&
+            rows[i]['end_ts'] is num &&
+            rows[i]['status'] == 'done')
+          i,
+    ];
+    if (finished.isEmpty) return out;
+    final db = executor ?? await instance;
     // Scored by a workout sensor whose flag is now off: its score is that
     // sensor's whatever else the window holds (a band's partial minutes, the
     // wearable's) and once its raw is pruned.
@@ -13551,20 +13949,40 @@ class LocalDb {
     // existed has no stamp, so its stored score still serves with the wearable
     // off; backfill from sessions.device_family if that matters.
     final on = sessionStampSourcesOn;
-    if ((await sessionSensorsOf(r['id'], executor: executor))
-        .any((s) => !on.contains(s))) {
-      return true;
+    final one = finished.length == 1;
+    final stampedOff = {
+      for (final r in await db.query('session_sensor',
+          columns: ['session_id', 'source'],
+          where: one ? 'session_id = ?' : null,
+          whereArgs: one ? [rows[finished.single]['id']] : null))
+        if (!on.contains(r['source'])) r['session_id'],
+    };
+    final oldest = Sqflite.firstIntValue(await db.rawQuery(
+        'SELECT MIN(rec_ts) FROM decoded_onehz WHERE rec_ts > 0'));
+    // Two existence probes instead of reading every second: any worn row from
+    // an on source, and any worn row at all. One statement, so a sync that
+    // commits mid-check cannot show the probes two different stores.
+    const window = 'SELECT 1 FROM decoded_onehz '
+        'WHERE rec_ts >= ? AND rec_ts <= ? AND hr > 0';
+    final orOn = on.isEmpty
+        ? ''
+        : ' OR source IN (${List.filled(on.length, '?').join(', ')})';
+    for (final i in finished) {
+      if (stampedOff.contains(rows[i]['id'])) {
+        out[i] = true;
+        continue;
+      }
+      final s = (rows[i]['start_ts'] as num).toInt();
+      final e = (rows[i]['end_ts'] as num).toInt();
+      if (s > 0 && (oldest == null || e < oldest)) continue;
+      final seen = (await db.rawQuery(
+              'SELECT EXISTS($window AND (${derivableSourceSql()}$orOn)) AS ours, '
+              'EXISTS($window) AS worn',
+              [s, e, ...on, s, e]))
+          .first;
+      out[i] = seen['ours'] == 0 && seen['worn'] == 1;
     }
-    final sources = [
-      for (final x in await (executor ?? await instance).rawQuery(
-          'SELECT DISTINCT source FROM decoded_onehz '
-          'WHERE rec_ts >= ? AND rec_ts <= ? AND hr > 0',
-          [s, e]))
-        x['source'],
-    ];
-    return sources.isNotEmpty &&
-        sources.every((x) =>
-            x != null && !kDerivableSources.contains(x) && !on.contains(x));
+    return out;
   }
 
   /// Rewrites `session_score_mask` to the finished sessions
@@ -13572,16 +13990,15 @@ class LocalDb {
   /// SQL and the CSV export) blanks the same scores. Run before reading it:
   /// the mask follows the flags and the substrate, neither of which a view
   /// can see.
-  ///
-  /// ponytail: rescans every finished session per call; keep it incremental
-  /// if a long history makes coach queries slow.
   static Future<void> refreshSessionScoreMask() async {
     final db = await instance;
+    final rows = await db.query('sessions',
+        columns: ['id', 'start_ts', 'end_ts', 'status'],
+        where: "status = 'done'");
+    final off = await _flagOffOnly(rows);
     final ids = [
-      for (final r in await db.query('sessions',
-          columns: ['id', 'start_ts', 'end_ts', 'status'],
-          where: "status = 'done'"))
-        if (await _flagOffOnly(r)) r['id'],
+      for (var i = 0; i < rows.length; i++)
+        if (off[i]) rows[i]['id'],
     ];
     await db.scopedTransaction((txn) async {
       await txn.delete('session_score_mask');
@@ -13676,8 +14093,7 @@ class LocalDb {
           where: 'session_id = ?', whereArgs: [id]);
       // …and so do its typed sets. These used to survive the delete, so a
       // mistyped 200 kg set on a deleted workout kept coming back as
-      // "previous" and "best" on the strength screen (recentSetsFor reads
-      // strength_set with no session-existence filter) and kept exporting
+      // "previous" and "best" on the strength screen and kept exporting
       // under a dead session_id.
       await txn.delete('strength_set',
           where: 'session_id = ?', whereArgs: [id]);
@@ -14571,7 +14987,7 @@ Future<int?> _ldbDeviceDaySteps(
     columns: ['value'],
     where: "device_id = ? AND date = ? AND key = 'steps' AND value > 0",
     whereArgs: [deviceId, date],
-    orderBy: 'ts_ms DESC',
+    orderBy: 'value DESC',
     limit: 1,
   );
   final v = rows.isEmpty ? null : rows.first['value'];

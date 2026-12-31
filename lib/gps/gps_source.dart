@@ -15,6 +15,7 @@
 
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 
 import 'route_models.dart';
@@ -26,6 +27,7 @@ enum GpsPermissionStatus {
   serviceOff, // device location services are disabled
   denied, // user declined this time (can re-prompt)
   deniedForever, // user permanently declined → only Settings can fix it
+  approximate, // allowed, but too coarse for a route → Settings
   error, // platform exception while checking
 }
 
@@ -46,7 +48,9 @@ class GpsSource {
       switch (perm) {
         case LocationPermission.always:
         case LocationPermission.whileInUse:
-          return GpsPermissionStatus.granted;
+          return await _isApproximate()
+              ? GpsPermissionStatus.approximate
+              : GpsPermissionStatus.granted;
         case LocationPermission.deniedForever:
           return GpsPermissionStatus.deniedForever;
         case LocationPermission.denied:
@@ -58,8 +62,42 @@ class GpsSource {
     }
   }
 
+  /// Location is allowed with precise location off: every fix is far worse
+  /// than RouteTracker accepts. A platform that can't say counts as precise.
+  static Future<bool> _isApproximate() async {
+    try {
+      return await Geolocator.getLocationAccuracy() ==
+          LocationAccuracyStatus.reduced;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether route fixes could be read right now. Never prompts, so it is safe on
+  /// every app resume (a permission dialog closing is itself a resume).
+  static Future<bool> isAllowed() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return false;
+      final perm = await Geolocator.checkPermission();
+      return (perm == LocationPermission.always ||
+              perm == LocationPermission.whileInUse) &&
+          !await _isApproximate();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// What a position-stream error mid-session means. A lost permission reads as
+  /// [GpsPermissionStatus.deniedForever]: the recorder is already running, so
+  /// Settings is the way back, not a second prompt.
+  static GpsPermissionStatus issueOf(Object error) => switch (error) {
+        LocationServiceDisabledException() => GpsPermissionStatus.serviceOff,
+        PermissionDeniedException() => GpsPermissionStatus.deniedForever,
+        _ => GpsPermissionStatus.error,
+      };
+
   /// Open the screen that can actually fix [issue]: the app's permission page
-  /// for denied/deniedForever, the system location toggle for serviceOff.
+  /// for denied/deniedForever/approximate, the system location toggle for serviceOff.
   static Future<void> openSettingsFor(GpsPermissionStatus issue) async {
     try {
       if (issue == GpsPermissionStatus.serviceOff) {
@@ -72,13 +110,19 @@ class GpsSource {
 
   /// A stream of GPS fixes suited to activity tracking (~5 m between fixes,
   /// best navigation accuracy), mapped to [GpsSample].
-  static Stream<GpsSample> stream() {
-    return Geolocator.getPositionStream(locationSettings: _settings())
-        .map(_toSample);
+  ///
+  /// [standstillFixes] drops the distance filter and asks for ~1 fix a second,
+  /// so a standing phone still reports. Auto-pause needs that: with the filter
+  /// a stop is silence, the same as a lost signal. Costs battery, so only then.
+  static Stream<GpsSample> stream({bool standstillFixes = false}) {
+    return Geolocator.getPositionStream(
+            locationSettings: settings(standstillFixes: standstillFixes))
+        .map(toSample);
   }
 
-  static LocationSettings _settings() {
-    const distanceFilter = 5; // metres
+  @visibleForTesting
+  static LocationSettings settings({bool standstillFixes = false}) {
+    final distanceFilter = standstillFixes ? 0 : 5; // metres
     const accuracy = LocationAccuracy.bestForNavigation;
     if (Platform.isAndroid) {
       // No geolocator foregroundNotificationConfig: that would spawn a SECOND
@@ -89,6 +133,8 @@ class GpsSource {
       return AndroidSettings(
         accuracy: accuracy,
         distanceFilter: distanceFilter,
+        // Unset means 5 s in the plugin, the whole age auto-pause accepts.
+        intervalDuration: standstillFixes ? const Duration(seconds: 1) : null,
       );
     }
     if (Platform.isIOS) {
@@ -111,16 +157,20 @@ class GpsSource {
         showBackgroundLocationIndicator: true,
       );
     }
-    return const LocationSettings(
+    return LocationSettings(
       accuracy: accuracy,
       distanceFilter: distanceFilter,
     );
   }
 
-  static GpsSample _toSample(Position p) => GpsSample(
+  @visibleForTesting
+  static GpsSample toSample(Position p) => GpsSample(
         lat: p.latitude,
         lng: p.longitude,
-        alt: p.altitude,
+        // A fix with no altitude arrives as 0.0. hasAltitude alone can't tell:
+        // geolocator_android 4.6.2 drops it, so it is always false there. The
+        // cost is that an exact 0.0 reading on Android is stored as unknown.
+        alt: (p.hasAltitude || p.altitude != 0) ? p.altitude : null,
         accuracy: p.accuracy,
         // Negative speed is a known platform artifact (bad fix) — treat as
         // unknown rather than a real negative pace.

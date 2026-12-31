@@ -1,5 +1,5 @@
 import '../store/core/transaction_scope.dart';
-import '../store/core/settings.dart' show kPrefsNotBackedUp, expectedPrefType, declaredSettings, StoredSetting;
+import '../store/core/settings.dart' show defaultBatteryAlertPercent, kPrefsNotBackedUp, expectedPrefType, declaredSettings, StoredSetting;
 export '../store/core/settings.dart'
     show kPrefsNotBackedUp, kPrefTypes, kPrefTypeFamilies, expectedPrefType;
 // Settings carried by full exports. These tables exist only in the copy;
@@ -358,6 +358,9 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
     if (await _hasTable(src, 'backup_prefs')) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
+      final legacyPct = prefs.get('notif_battery_pct');
+      final hadLegacyBatteryPct =
+          legacyPct != null && legacyPct != defaultBatteryAlertPercent;
       final rows = await src.query('backup_prefs');
       final files = sounds == null ? null : _SoundRestore(sounds, src, receipt);
       if (files != null) {
@@ -378,6 +381,16 @@ Future<ImportSummary> _restorePrefs(String path, Map<String, int> counts,
           if (!file) continue;
           retry = await files!.retryMetadata(key, row['value'], local);
           if (retry == null) continue;
+        }
+        // The low-battery levels replaced a single threshold. On an install
+        // that still holds only the old key, that IS this phone's choice
+        // (NotificationPrefs.resolveBatteryLevels reads it), so a backup's
+        // levels must not override it, the same way the old key would have
+        // been kept.
+        if (!freshInstall &&
+            key == 'notif_battery_levels' &&
+            hadLegacyBatteryPct) {
+          continue;
         }
         // What was sent to ONE phone's health store is not portable: carried
         // over, it keeps these weighings from ever reaching this phone's.

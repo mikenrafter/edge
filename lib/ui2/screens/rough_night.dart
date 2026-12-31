@@ -7,16 +7,20 @@
 // labels to train on; and a wrong "looks like a drinking night" is an
 // accusation on a phone somebody else can see.
 //
-// The first two are answered by asking instead of guessing. The third is not,
-// and a question that names alcohol is still the app raising alcohol. So the
-// screen is split in half:
+// The first two are answered by asking instead of guessing. On the third the
+// owner has ruled (2026-12-24): the card may ask "Had a drink last night?" and,
+// after a yes, show what moved. What still holds: the app ASKS and never
+// asserts, and nothing about alcohol goes into a notification or onto Home.
 //
 //   · THE STATE is a measurement and ships like any other. It says the night
 //     was harder than this person's own nights and names WHICH measurements
 //     moved. No cause, no score, no probability.
-//   · THE ATTRIBUTION is opt-in, once, by a tap that names nothing. Until then
-//     no tag vocabulary is rendered at all — and "alcohol" lives in that
-//     vocabulary, so nobody meets it unasked.
+//   · THE DRINK QUESTION is asked only on a settled night whose skin
+//     temperature was read and did NOT rise. A rise looks like illness, and a
+//     missing reading is not "no rise". See [roughNightDrink].
+//   · THE OPEN QUESTION behind "Tell it what happened" is opt-in, by a tap that
+//     names nothing. It is what every other night gets, and what is left after
+//     a "No".
 //
 // `alcoholNightFlag` IS NOT CALLED and must not be. What is called is
 // [ana.roughNight], the one function that file says may ship — for its
@@ -32,9 +36,10 @@
 // rate ran high" card in `sleep_detail._unusual` rather than stacking on it.
 // Two cards about one night are two observations as far as the reader can tell.
 
+import 'dart:async';
+
 import '../../journal/core/journal_days.dart';
 import '../../store/core/small_stores.dart' show Done, StepFailed;
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -44,7 +49,9 @@ import 'package:provider/provider.dart';
 import '../../ai/briefing.dart' show BriefingStore;
 import '../../ai/journal_ai.dart' show kJournalPresetTags;
 import '../../l10n/app_localizations.dart';
+import '../../l10n/decimal_text.dart' show displayFixed;
 import '../../l10n/display_text.dart';
+import '../../data/day_label.dart' show todayLabel;
 import '../../data/db.dart';
 import '../../data/journal_fields.dart' show formatMinuteOfDay;
 import '../../data/local_repository.dart';
@@ -77,6 +84,33 @@ const String kRoughNightAsk = 'rough_night.ask';
 /// The night the card was last dismissed on, so it does not come back.
 const String kRoughNightDismissed = 'rough_night.dismissed';
 
+/// The last night the drink question was answered "No" for. A yes needs no key:
+/// it is the `alcohol` tag in the journal.
+const String kRoughNightNoDrink = 'rough_night.no_drink';
+
+/// What the card does about a drink on this night.
+/// [none] is a night the question does not fit. [unread] is one it fits whose
+/// journal could not be read: the same plain card, but worth reading again.
+/// [ask] asks, [yes] shows what moved.
+enum RoughNightDrink { none, unread, ask, yes }
+
+/// Which of the four a night gets. [tempRose] is null when the skin
+/// temperature could not be judged, [logged] is null when the journal could not
+/// be read.
+RoughNightDrink roughNightDrink({
+  required bool settled,
+  required bool? tempRose,
+  required bool? logged,
+}) {
+  if (!settled || tempRose != false) return RoughNightDrink.none;
+  if (logged == null) return RoughNightDrink.unread;
+  return logged ? RoughNightDrink.yes : RoughNightDrink.ask;
+}
+
+/// One measurement that moved: its `metric_series` key, the night's value and
+/// the centre of this person's own nights it was judged against.
+typedef RoughNightShift = ({String key, double value, double usual});
+
 /// The four nightly series the signature is built from, and the ONLY four.
 /// Keys are `metric_series` keys, read as published — nothing is recomputed
 /// here.
@@ -93,6 +127,9 @@ class RoughNight {
     required this.moved,
     required this.knows,
     this.illnessFlagged = false,
+    this.shifts = const [],
+    this.drink = RoughNightDrink.none,
+    this.revision,
   });
 
   final String day;
@@ -118,6 +155,15 @@ class RoughNight {
   /// English words inside a sentence that is localized. See [ask].
   final bool illnessFlagged;
 
+  /// The numbers behind [moved], in the same order.
+  final List<RoughNightShift> shifts;
+
+  final RoughNightDrink drink;
+
+  /// [_Answers.revision] when this read began. A card holding an older one reads
+  /// the drink again. Null on a fixture, which stands as it is.
+  final int? revision;
+
   bool get rough => signs >= 2;
 
   /// Tags worth offering, once attribution is opted into: the shared preset
@@ -141,7 +187,15 @@ class RoughNight {
 /// the published foundations, the same two `alcoholNightFlag` uses. A sign that
 /// cannot clear its own minimal detectable change does not count, and a
 /// degenerate scale yields no MDC and therefore no sign — never a claim.
-({int signs, List<String> moved, bool tempMoved})? roughNightSignCount(
+///
+/// `tempRose` is null when the night has no skin temperature, or too few nights
+/// behind it to say whether it rose.
+({
+  int signs,
+  List<String> moved,
+  List<RoughNightShift> shifts,
+  bool? tempRose,
+})? roughNightSignCount(
   String day,
   Map<String, Map<String, double>> series, {
   int minNights = kRoughNightMinNights,
@@ -162,15 +216,20 @@ class RoughNight {
   double? tonight(String key) => series[key]?[day];
 
   final moved = <String>[];
+  final shifts = <RoughNightShift>[];
 
-  /// Did [v] sit [dir]·MDC away from the centre of [hist]? +1 = higher than
-  /// usual is the sign, −1 = lower than usual is.
-  bool fired(double? v, List<double> hist, int dir) {
-    if (v == null || hist.length < minNights) return false;
+  /// Did tonight's [key] sit [dir]·MDC away from the centre of its history?
+  /// +1 = higher than usual is the sign, −1 = lower than usual is. Null when
+  /// that cannot be judged. One that fired is noted in [shifts].
+  bool? fired(String key, int dir) {
+    final v = tonight(key), hist = history(key);
+    if (v == null || hist.length < minNights) return null;
     final b = ana.robustBaseline(hist, minValid: minNights);
     final m = ana.mdc(b);
-    if (m == null || b.center == null) return false;
-    return (v - b.center!) * dir > m;
+    if (m == null || b.center == null) return null;
+    if ((v - b.center!) * dir <= m) return false;
+    shifts.add((key: key, value: v, usual: b.center!));
+    return true;
   }
 
   final rhr = tonight(_kRhr), rmssd = tonight(_kRmssd);
@@ -185,27 +244,27 @@ class RoughNight {
   }
 
   var signs = 0;
-  if (fired(rhr, rhrHist, 1)) {
+  if (fired(_kRhr, 1) == true) {
     signs++;
     moved.add(l?.roughNightSignRhr ?? 'your resting heart rate ran higher');
   }
-  if (fired(rmssd, rmssdHist, -1)) {
+  if (fired(_kRmssd, -1) == true) {
     signs++;
     moved.add(l?.roughNightSignHrv ?? 'your HRV ran lower');
   }
-  if (fired(tonight(_kDip), history(_kDip), -1)) {
+  if (fired(_kDip, -1) == true) {
     signs++;
     moved.add(
       l?.roughNightSignDip ??
           'your heart rate dropped less overnight than it usually does',
     );
   }
-  final tempMoved = fired(tonight(_kTempZ), history(_kTempZ), 1);
-  if (tempMoved) {
+  final tempRose = fired(_kTempZ, 1);
+  if (tempRose == true) {
     signs++;
     moved.add(l?.roughNightSignTemp ?? 'your skin ran warmer');
   }
-  return (signs: signs, moved: moved, tempMoved: tempMoved);
+  return (signs: signs, moved: moved, shifts: shifts, tempRose: tempRose);
 }
 
 /// The journal day each [picked] tag is stored on when given as the cause of
@@ -255,15 +314,18 @@ DateTime? lateTrainingEnd(String day, List<Map<String, Object?>> sessions) {
 /// asking. Null whenever there is no card to show — a short record, a night
 /// that was ordinary, or a night this screen has no business commenting on.
 ///
-/// FOUR indexed series reads, one session-range read and two read-seam calls,
-/// no compute. `getToday` is not among them: [day] is passed in because the
-/// caller already knows which night it is looking at.
+/// FOUR indexed series reads, one session-range read and a few read-seam calls,
+/// no compute. `getToday` is asked only whether today's night has settled:
+/// [day] is passed in because the caller already knows which night it is
+/// looking at.
 Future<RoughNight?> loadRoughNight(
   LocalRepository repo,
   String day, {
   BuildContext? c,
+  DateTime? now,
 }) async {
   final l = c == null ? null : AppLocalizations.of(c);
+  final revision = _answers.revision;
   // MEASURED ONLY. This is a detection, not a chart: the night is called
   // rough by comparing it against the spread of the days behind it, and a
   // day another vendor's algorithm derived is not the same measurement.
@@ -342,16 +404,33 @@ Future<RoughNight?> loadRoughNight(
   // WARM ROOM — only when the temp sign is one of the ones that fired. The
   // channel is relative ADC, so this is "warmer than your usual", never a
   // temperature.
-  if (counted.tempMoved) {
+  if (counted.tempRose == true) {
     knows.add(
       l?.roughNightWarmRoom ??
           'Your skin ran warmer than your usual — a warm room does this too.',
     );
   }
 
+  // A DRINK. Settled by the same rule Home holds this night back on. Anything
+  // that could not be read leaves the question unasked.
+  var settled = false;
+  try {
+    settled = day != todayLabel(now) ||
+        ((await repo.getToday())['status'] as Map?)?['overnight_state'] ==
+            'ready';
+  } catch (_) {/* not known to be settled is not settled */}
+  final logged = await _drinkLogged(repo, day);
+
   return RoughNight(
     day: day,
     signs: counted.signs,
+    shifts: counted.shifts,
+    drink: roughNightDrink(
+      settled: settled,
+      tempRose: counted.tempRose,
+      logged: logged,
+    ),
+    revision: revision,
     // The descriptor is [ana.roughNight]'s, reached through the struct it
     // takes. Every other field is inert: `roughNight` reads `signsPresent` and
     // nothing else, and the hypothesis band is fixed to 'none' because no
@@ -378,6 +457,98 @@ Future<RoughNight?> loadRoughNight(
   );
 }
 
+/// Whether the journal holds a drink on the evening before the night of [day],
+/// as the tag or as units. Null when it could not be read.
+Future<bool?> _drinkLogged(LocalRepository repo, String day) async {
+  try {
+    final evening = ana.journalTagDayForNight(day, 'alcohol') ?? day;
+    final tagged = (await repo.getJournal(range: '30d')).any(
+      (e) =>
+          e['date'] == evening &&
+          ((e['tags'] as List?)?.contains('alcohol') ?? false),
+    );
+    return tagged ||
+        ((await repo.getJournalMetrics(evening))['alcohol_units']?.value ?? 0) >
+            0;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// The one save a rough-night card can be running, for the whole app: the Sleep
+/// tab and a pushed Sleep detail can both hold a card for the same night.
+///
+/// It keeps no answers. A yes is the journal's and a no is the prefs', and every
+/// card reads them there again when [revision] moves.
+class _Answers extends ChangeNotifier {
+  bool _busy = false;
+  bool get busy => _busy;
+
+  /// Moves whenever something was written.
+  int revision = 0;
+
+  /// The night whose last save failed, and whether part of it was written.
+  ({String day, bool partial})? _failed;
+  ({String day, bool partial})? failedFor(String day) =>
+      _failed?.day == day ? _failed : null;
+
+  /// The night a "No" is being stored for. The prefs cache shows a value before
+  /// the phone has taken it, so until then it is not an answer.
+  String? _storingNo;
+
+  bool saidNo(String day) =>
+      _storingNo != day && Prefs.getString(kRoughNightNoDrink, '') == day;
+
+  Future<bool> sayNo(String day) => _save(day, (_) async {
+        _storingNo = day;
+        try {
+          if (await Prefs.setStringAcked(kRoughNightNoDrink, day)) return;
+          // The cache keeps a refused value. What the phone holds decides.
+          await Prefs.reload();
+          if (Prefs.getString(kRoughNightNoDrink, '') != day) {
+            throw StateError('the answer was not stored');
+          }
+        } finally {
+          _storingNo = null;
+        }
+      });
+
+  /// The journal may have been edited somewhere else.
+  void changed() {
+    revision++;
+    notifyListeners();
+  }
+
+  /// Whether [write] ran and finished. False without running it while another
+  /// save is on its way.
+  Future<bool> _save(
+    String day,
+    Future<void> Function(VoidCallback wrote) write,
+  ) async {
+    if (_busy) return false;
+    _busy = true;
+    _failed = null;
+    notifyListeners();
+    var partial = false;
+    try {
+      await write(() => partial = true);
+      revision++;
+      return true;
+    } catch (_) {
+      _failed = (day: day, partial: partial);
+      if (partial) revision++;
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+
+}
+
+final _answers = _Answers();
+
 /// The card, and the tap that reveals the question.
 ///
 /// Dismissible, and dismissal is remembered per night so it never comes back.
@@ -402,85 +573,135 @@ class RoughNightCard extends StatefulWidget {
   /// other component here takes its state as a fixture.
   final String? ask;
 
-  void _dismiss() {
-    Prefs.setString(kRoughNightDismissed, night.day);
-    onDismiss?.call();
-  }
-
   @override
   State<RoughNightCard> createState() => _RoughNightCardState();
 }
 
 class _RoughNightCardState extends State<RoughNightCard> {
   final _picked = <String>{};
+  var _saved = <String>{};
+  JournalEdit? _edit;
   late String _ask = widget.ask ?? Prefs.getString(kRoughNightAsk, 'unset');
-  bool _saving = false;
-  bool _failed = false;
-  bool _partial = false;
+
+  /// The drink as this card last read it from the journal, once it has had to.
+  RoughNightDrink? _reread;
+  bool _reading = false;
+  int _token = 0;
+  int _seen = _answers.revision;
+
+  /// A night that does not fit the question has no drink to read.
+  RoughNightDrink get _drink => widget.night.drink == RoughNightDrink.none
+      ? RoughNightDrink.none
+      : _reread ?? widget.night.drink;
+
+  bool get _locked => _answers.busy || _reading;
+
+  @override
+  void initState() {
+    super.initState();
+    _answers.addListener(_onAnswers);
+    if (_stale) _read();
+  }
+
+  @override
+  void dispose() {
+    _answers.removeListener(_onAnswers);
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(RoughNightCard old) {
+    super.didUpdateWidget(old);
+    if (identical(widget.night, old.night)) return;
+    // The new night brings its own reading, so one still running is dropped.
+    if (widget.night.day != old.night.day) {
+      _picked.clear();
+      _saved = <String>{};
+      _edit = null;
+    }
+    _token++;
+    _reading = false;
+    if (widget.night.day != old.night.day || !_stale) _reread = null;
+    if (_stale) _read();
+  }
+
+  /// Something was written after this night's own read began.
+  bool get _stale =>
+      widget.night.revision != null &&
+      widget.night.revision != _answers.revision;
+
+  void _onAnswers() {
+    if (_seen != _answers.revision) _read();
+    setState(() {});
+  }
+
+  Future<void> _read() async {
+    _seen = _answers.revision;
+    final repo = context.read<AppState?>()?.repo;
+    if (repo == null || widget.night.drink == RoughNightDrink.none) return;
+    final token = ++_token;
+    _reading = true;
+    final logged = await _drinkLogged(repo, widget.night.day);
+    if (!mounted || token != _token) return;
+    setState(() {
+      _reading = false;
+      _reread = roughNightDrink(settled: true, tempRose: false, logged: logged);
+    });
+  }
+
+  /// "Do not ask again" tapped on this card, so it can still be taken back.
+  bool _justDeclined = false;
 
   void _setAsk(String v) {
     Prefs.setString(kRoughNightAsk, v);
     setState(() => _ask = v);
   }
 
-  // The two dates commit independently. A retry must not undo a removal
-  // made elsewhere on a day that already succeeded.
-  var _saved = <String>{};
-  JournalEdit? _edit;
-
-  @override
-  void didUpdateWidget(RoughNightCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.night.day != widget.night.day) {
-      _picked.clear();
-      _saved = <String>{};
-      _edit = null;
-      _failed = _partial = false;
-    }
+  /// A scrolled-out card can still notify its host. A card reused for a
+  /// different night must never dismiss that new night.
+  void _dismiss(RoughNightCard card) {
+    final day = card.night.day;
+    Prefs.setString(kRoughNightDismissed, day);
+    if (!mounted || widget.night.day == day) card.onDismiss?.call();
   }
 
-  Future<void> _save() async {
-    if (_saving || _picked.isEmpty) return;
-    setState(() {
-      _saving = true;
-      _failed = false;
-    });
+  /// Both journal saves end here: the reminders read what was logged.
+  Future<void> _log(Set<String> picked, {bool dismiss = false}) async {
     final app = context.read<AppState>();
-    // A scroll can dispose this card or reuse its state for another night.
-    // Keep the submitted days, dismissal and retry receipts together.
     final card = widget;
+    final day = card.night.day;
     final saved = _saved;
-    var changed = false;
-    try {
+    final byDay = roughNightTagDays(day, picked.difference(saved));
+    final ok = await _answers._save(day, (wrote) async {
       final repo = app.repo;
       if (repo == null) throw StateError('Journal unavailable');
       final edit = _edit ??= repo.journalDays.capture();
-      final byDay = roughNightTagDays(card.night.day, _picked.difference(saved));
-      for (final MapEntry(key: day, value: picked) in byDay.entries) {
-        final result = await edit(day, (current) => JournalDay(day, [
-          ...current.tags,
-          for (final tag in picked)
-            if (!current.tags.contains(tag)) tag,
-        ], current.note));
-        if (result is StepFailed) throw result.error;
-        saved.addAll(picked);
-        if (result is Done) {
-          changed = true;
-          BriefingStore.markJournalDone(day);
+      var changed = false;
+      try {
+        for (final MapEntry(key: date, value: tags) in byDay.entries) {
+          final result = await edit(date, (current) => JournalDay(date, [
+            ...current.tags,
+            for (final tag in tags)
+              if (!current.tags.contains(tag)) tag,
+          ], current.note));
+          if (result is StepFailed) throw result.error;
+          saved.addAll(tags);
+          wrote();
+          if (result is Done) {
+            changed = true;
+            BriefingStore.markJournalDone(date);
+          }
         }
+      } catch (_) {
+        if (saved == _saved && saved.isEmpty) _edit = null;
+        if (saved.isNotEmpty) wrote();
+        rethrow;
+      } finally {
+        if (changed) unawaited(app.refreshAiReminders());
       }
-      card._dismiss();
-    } catch (_) {
-      if (saved == _saved) {
-        // A failed first identity read needs a fresh capture. Partial
-        // progress must keep its original binding for the remaining day.
-        if (saved.isEmpty) _edit = null;
-        if (mounted) setState(() => (_failed = true, _partial = saved.isNotEmpty));
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-      if (changed) unawaited(app.refreshAiReminders());
-    }
+    });
+    if (!ok) return;
+    if (dismiss) _dismiss(card);
   }
 
   @override
@@ -488,8 +709,12 @@ class _RoughNightCardState extends State<RoughNightCard> {
     final p = P.of(c);
     final l = AppLocalizations.of(c);
     final n = widget.night;
+    final drank = _drink == RoughNightDrink.yes;
+    final asking = _drink == RoughNightDrink.ask &&
+        _ask != 'never' &&
+        !_answers.saidNo(n.day);
 
-    return AbsorbPointer(absorbing: _saving, child: Surface(
+    return Surface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -511,18 +736,20 @@ class _RoughNightCardState extends State<RoughNightCard> {
               const SizedBox(width: S.x2),
               Pressable(
                 semanticLabel: l?.roughNightDismiss ?? 'Dismiss',
-                onTap: widget._dismiss,
+                onTap: () => _dismiss(widget),
                 child: Icon(LucideIcons.x, size: 16, color: p.ink3),
               ),
             ],
           ),
           const SizedBox(height: S.x3),
-          Text(
-            l?.roughNightSummary(_sentence(l, n.moved)) ??
-                '${_sentence(l, n.moved)}, against your own nights. '
-                    'This is a measurement of the night, not a verdict on you.',
-            style: F.cap.copyWith(color: p.ink2, height: 1.5),
-          ),
+          if (drank)
+            ..._impact(c, p, n)
+          else
+            Text(
+              l?.roughNightSummary(_sentence(l, n.moved)) ??
+                  '${_sentence(l, n.moved)}, compared with your own nights.',
+              style: F.cap.copyWith(color: p.ink2, height: 1.5),
+            ),
           // WHAT THE APP ALREADY KNOWS. Stated, never asked — a screen that
           // asks about the session it recorded itself is a form, not an
           // observation.
@@ -542,11 +769,104 @@ class _RoughNightCardState extends State<RoughNightCard> {
               ],
             ),
           ],
-          const SizedBox(height: S.x4),
-          if (_ask == 'on') ..._question(c, p, n) else ..._invite(c, p),
+          if (!drank) ...[
+            const SizedBox(height: S.x4),
+            if (asking)
+              ..._drinkQuestion(c, p)
+            else if (_ask == 'on')
+              ..._question(c, p, n)
+            else
+              ..._invite(c, p),
+          ],
         ],
       ),
-    ));
+    );
+  }
+
+  /// What moved, in numbers. Only measurements past their own detectable
+  /// change, and no reading of them.
+  List<Widget> _impact(BuildContext c, P p, RoughNight n) {
+    final l = AppLocalizations.of(c);
+    return [
+      Text(
+        l?.roughNightDrinkHeading ?? 'How it affected your night',
+        style: F.body.copyWith(color: p.ink, fontWeight: FontWeight.w600),
+      ),
+      for (final s in n.shifts) ...[
+        const SizedBox(height: S.x2),
+        Text(_row(c, l, s), style: F.body.copyWith(color: p.ink2)),
+      ],
+    ];
+  }
+
+  static String _row(BuildContext c, AppLocalizations? l, RoughNightShift s) {
+    final (name, mark, unit) = switch (s.key) {
+      _kRhr => (l?.healthRowRestingHr ?? 'Resting heart rate', '', 'bpm'),
+      _kRmssd => (l?.healthRowHrv ?? 'HRV', '', 'ms'),
+      _ => (uiText(c, 'Overnight HR dip'), '%', ''),
+    };
+    // The difference is taken between the printed numbers, so the row adds up.
+    // A shift too small for whole numbers gets one decimal.
+    final places = s.value.round() == s.usual.round() ? 1 : 0;
+    double at(double v) => double.parse(v.toStringAsFixed(places));
+    final d = at(s.value) - at(s.usual);
+    final value = '${displayFixed(s.value, places)}$mark';
+    final usual = '${displayFixed(s.usual, places)}$mark';
+    final delta = [
+      signed(d, displayFixed(d.abs(), places)),
+      if (unit.isNotEmpty) uiText(c, unit),
+    ].join(' ');
+    return l?.roughNightDrinkRow(name, value, usual, delta) ??
+        '$name $value, usually $usual ($delta)';
+  }
+
+  List<Widget> _drinkQuestion(BuildContext c, P p) {
+    final l = AppLocalizations.of(c);
+    return [
+      Text(
+        l?.roughNightDrinkAsk ?? 'Had a drink last night?',
+        style: F.body.copyWith(color: p.ink, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: S.x3),
+      ..._failure(l, p),
+      Row(
+        children: [
+          Expanded(
+            child: BigButton(
+              l?.roughNightDrinkYes ?? 'Yes',
+              color: C.indigo,
+              soft: true,
+              onTap: _locked ? null : () => _log(const {'alcohol'}),
+            ),
+          ),
+          const SizedBox(width: S.x3),
+          Expanded(
+            child: BigButton(
+              l?.roughNightDrinkNo ?? 'No',
+              color: C.indigo,
+              soft: true,
+              onTap: _locked ? null : () => _answers.sayNo(widget.night.day),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _failure(AppLocalizations? l, P p) {
+    final failed = _answers.failedFor(widget.night.day);
+    return [
+      if (failed != null) ...[
+        Text(
+          failed.partial
+              ? (l?.roughNightPartialSave ??
+                  'Part of that may have been saved. Try again.')
+              : (l?.napsNotAppliedTitle ?? 'That has not been applied'),
+          style: F.cap.copyWith(color: p.on(C.red)),
+        ),
+        const SizedBox(height: S.x2),
+      ],
+    ];
   }
 
   /// The half nobody sees until they ask for it. The action names nothing that
@@ -562,6 +882,14 @@ class _RoughNightCardState extends State<RoughNightCard> {
           soft: true,
           onTap: () => _setAsk('on'),
         )
+      else if (_justDeclined)
+        Pressable(
+          onTap: () => _setAsk('on'),
+          child: Text(
+            l?.roughNightDeclinedUndo ?? 'Will not ask again. Undo',
+            style: F.cap.copyWith(color: p.on(C.domMind)),
+          ),
+        ),
     ];
   }
 
@@ -596,23 +924,16 @@ class _RoughNightCardState extends State<RoughNightCard> {
         ],
       ),
       const SizedBox(height: S.x4),
-    if (_failed) ...[
-      Text(
-        _partial
-            ? (l?.roughNightPartialSave ??
-                'Part of that may have been saved. Try again.')
-            : (l?.napsNotAppliedTitle ?? 'That has not been applied'),
-        style: F.cap.copyWith(color: p.on(C.red)),
-      ),
-      const SizedBox(height: S.x2),
-    ],
+    ..._failure(l, p),
     BigButton(
-      _saving
+      _answers.busy
           ? (l?.roughNightSaving ?? 'Saving')
           : (l?.roughNightLogIt ?? 'Log it for that night'),
       icon: LucideIcons.check,
       color: C.domMind,
-      onTap: _saving || _picked.isEmpty ? null : _save,
+      onTap: _answers.busy || _picked.isEmpty
+          ? null
+          : () => _log(_picked, dismiss: true),
     ),
     const SizedBox(height: S.x3),
     // The amounts live in the editor that already asks for them, and the
@@ -626,7 +947,7 @@ class _RoughNightCardState extends State<RoughNightCard> {
           builder: (_) =>
               JournalCompose(date: ana.shiftDayLabel(n.day, -1) ?? n.day),
         ),
-      ),
+      ).then((_) => _answers.changed()),
       child: Text(
         l?.roughNightAddHowMuch ?? 'Add how much',
         style: F.cap.copyWith(color: p.on(C.domMind)),
@@ -634,7 +955,10 @@ class _RoughNightCardState extends State<RoughNightCard> {
     ),
     const SizedBox(height: S.x2),
     Pressable(
-      onTap: () => _setAsk('never'),
+      onTap: () {
+        _justDeclined = true;
+        _setAsk('never');
+      },
       child: Text(
         l?.roughNightDoNotAskAgain ?? 'Do not ask again',
         style: F.over.copyWith(color: p.ink3),

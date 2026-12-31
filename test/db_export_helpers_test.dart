@@ -144,7 +144,7 @@ void main() {
       try {
         expect(await copy.getVersion(), 97);
         expect(await copy.query('build_line'), [
-          {'line': 'rebuild', 'main_schema': 66, 'main_algo': 158, 'our_algo': 159},
+          {'line': 'rebuild', 'main_schema': 66, 'main_algo': 162, 'our_algo': 164},
         ]);
         expect(
           (await copy.query('decoded_onehz', orderBy: 'rec_ts')).map((r) => r['rec_ts']),

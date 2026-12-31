@@ -198,6 +198,18 @@ void main() {
       Directory(p.join(dir.path, 'osm_tiles')).createSync();
       final staged = Directory(p.join(dir.path, 'backup_AbC123'))..createSync();
       await _touch(staged, 'snapshot.db.gz');
+      // A killed import's unpacked database, and the picker's copies.
+      for (final n in [
+        'openstrap_restore_AbC123',
+        'openstrap_import_AbC123',
+        'openstrap_gz_AbC123',
+        'openstrap_noopbak_AbC123',
+        'openstrap_noopfix_AbC123',
+        'file_picker/1797669720000',
+      ]) {
+        final d = Directory(p.join(dir.path, n))..createSync(recursive: true);
+        await _touch(d, 'whole.db');
+      }
       for (final n in [
         'openstrap_export_1.db',
         'openstrap_export_1.db.osbk',
@@ -208,6 +220,8 @@ void main() {
         'openstrap_days_11.db-journal',
         'openstrap_days_12.db-wal',
         'openstrap_days_12.db-shm',
+        'restore-1797669720000.db',
+        'restore-1797669720000.db-wal',
         'openstrap-report-2026-12-19.pdf',
         'openstrap-ecg-2026-12-18-084200-ecg_1797669720000_1797669750.pdf',
         'openstrap-ecg-2026-12-18-084200-ecg_1797669720000_1797669750.pdf.part',
@@ -215,8 +229,23 @@ void main() {
       ]) {
         await _touch(dir, n);
       }
-      await purgeResetFiles(cache: dir);
+      // On mobile both roots can refer to the same private directory.
+      await purgeResetFiles(cache: dir, scratch: dir);
       expect(_names(dir), ['unrelated.db']);
+    });
+
+    test('sweeps the platform cache and a private system temp', () async {
+      final cache = Directory(p.join(dir.path, 'cache'))..createSync();
+      final system = Directory(p.join(dir.path, 'system'))..createSync();
+      Directory(p.join(cache.path, 'file_picker')).createSync();
+      Directory(p.join(system.path, 'openstrap_import_AbC123')).createSync();
+      final previous = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _FakePathProvider(cache.path);
+      addTearDown(() => PathProviderPlatform.instance = previous);
+      // Desktop system temp is shared. Supply a private scratch root.
+      await purgeResetFiles(scratch: system);
+      expect(_names(cache), isEmpty);
+      expect(_names(system), isEmpty);
     });
   });
 }

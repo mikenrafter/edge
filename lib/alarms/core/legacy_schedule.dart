@@ -77,6 +77,20 @@ class AlarmScheduleEntry {
       'enabled: $enabled, smartWindowMinutes: $smartWindowMinutes)';
 }
 
+/// The interval the smart-wake window of an armed alarm covers: from
+/// [minutes] before [windowEnd] (the wake time) up to [windowEnd] itself.
+///
+/// One helper so the editor's note and the detector agree on what the window
+/// is — the startup code absolutely may not build a `Duration` inside
+/// `lib/ui2` (the token guard bans it there; animation timing has to pass
+/// through `Motion`), and `inSmartWakeWindow` is the other place this same
+/// subtraction lives.
+({DateTime start, DateTime end}) smartWakeWindowRange(
+  DateTime windowEnd,
+  int minutes,
+) =>
+    (start: windowEnd.subtract(Duration(minutes: minutes)), end: windowEnd);
+
 /// Whether a smart-wake early-fire attempt should happen right now.
 ///
 /// [windowEnd] is always the strap's own already-armed fallback alarm epoch —
@@ -92,35 +106,8 @@ bool inSmartWakeWindow({
   required DateTime now,
 }) {
   if (minutes <= 0) return false;
-  final start = windowEnd.subtract(Duration(minutes: minutes));
+  final start = smartWakeWindowRange(windowEnd, minutes).start;
   return !now.isBefore(start) && now.isBefore(windowEnd);
-}
-
-/// The currently-armed alarm's smart-wake window, or null when there's no
-/// armed [epoch] or that weekday's slot has smart wake off
-/// (`smartWindowMinutes <= 0`) — both cases mean "no window" to every caller,
-/// same as [inSmartWakeWindow] returning false for `minutes <= 0`.
-///
-/// Extracted so `AppState._checkSmartWake` and
-/// `HighFreqWakeWindow`'s callers share one lookup instead of each doing
-/// their own weekday-entry matching.
-({DateTime windowEnd, int minutes})? armedSmartWakeWindow({
-  required int? epoch,
-  required List<AlarmScheduleEntry> schedule,
-  List<int> once = const [],
-}) {
-  // A one-time alarm is a plain fixed-time wake: the smart window belongs to
-  // a weekday's slot, and the weekday the one-time alarm happens to land on
-  // must not lend it its own.
-  if (epoch == null || once.contains(epoch)) return null;
-  final windowEnd = DateTime.fromMillisecondsSinceEpoch(epoch * 1000);
-  final entry = schedule.firstWhere(
-    (e) => e.weekday == windowEnd.weekday - 1,
-    orElse: () =>
-        AlarmScheduleEntry(weekday: 0, hour: 0, minute: 0, enabled: false),
-  );
-  if (entry.smartWindowMinutes <= 0) return null;
-  return (windowEnd: windowEnd, minutes: entry.smartWindowMinutes);
 }
 
 /// The default slot for a weekday nobody has configured yet: 07:00, off. A
@@ -254,7 +241,8 @@ class AlarmItem {
   final String label;
   final bool enabled;
 
-  /// Smart Wake Window in minutes (0 = off; otherwise 15/30/45).
+  /// Smart Wake Window in minutes (0 = off; the editor offers 15/30/45/60,
+  /// read back clamped to 0..120).
   final int smartWindowMinutes;
 
   /// Last local modification time (unix ms), used for backup merge resolution.
@@ -537,18 +525,6 @@ bool hasMultipleAlarmsSameDay(List<AlarmItem> alarms, DateTime now) {
   return false;
 }
 
-/// IDs of enabled one-time alarms whose scheduled time is at or before [now]
-/// (so the store can auto-disable them cleanly after they fire or pass).
-List<String> spentOneTimeAlarmIds(List<AlarmItem> alarms, DateTime now) {
-  final ids = <String>[];
-  for (final a in alarms) {
-    if (!a.enabled || !a.isOneTime) continue;
-    final at = a.onceDateTime();
-    if (at == null || !at.isAfter(now)) ids.add(a.id);
-  }
-  return ids;
-}
-
 /// Pure one-time conversion from legacy 7-weekday `alarm_schedule` rows +
 /// SharedPreferences `alarm_once` epochs into unified [AlarmItem]s.
 ///
@@ -614,10 +590,11 @@ List<AlarmItem> migrateLegacyAlarms(
 }
 
 /// Target local date for a Siri "enable tomorrow's alarm" request made at
-/// [requestedAt], mirroring [siriTomorrowAlarmWeekday]'s pre-noon rule against
-/// [alarms]: before noon, if any morning alarm (repeating on today's weekday or
-/// one-time for today, or default 07:00 when none match) is still ahead today,
-/// return today; otherwise return tomorrow.
+/// [requestedAt] (local time) against [alarms]. Asked at 00:40 the user means
+/// the morning still ahead, not the next calendar day's: before noon, if any
+/// morning alarm (repeating on today's weekday or one-time for today, or
+/// default 07:00 when none match) is still ahead today, return today;
+/// otherwise return tomorrow.
 DateTime siriTomorrowDateForAlarms(
   List<AlarmItem> alarms,
   DateTime requestedAt,

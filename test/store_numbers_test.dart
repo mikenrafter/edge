@@ -18,9 +18,9 @@ const folded = MainNumbers(
 void main() {
   test('D1 own numbers start above the shared main lineage', () {
     expect(kStoreSchemaVersion, 97);
-    expect(kAlgoVersion, 159);
+    expect(kAlgoVersion, 164);
     expect(kFoldedMainSchema, 66);
-    expect(kFoldedMainAlgo, 158);
+    expect(kFoldedMainAlgo, 162);
     expect(kMainNumbers.mergeBase,
         'a685276fab4f76264a7cd9ba5d6c4f646525baf3');
     expect(numberProblems(kMainNumbers), isEmpty);
@@ -31,11 +31,11 @@ void main() {
     ('ours', 97, 'rebuild', 159, null),
     ('older ours', 96, 'rebuild', 158, null),
     ('newer schema', 98, 'rebuild', 159, StoreNewerThanApp),
-    ('newer algorithm only', 97, 'rebuild', 160, StoreNewerThanApp),
+    ('newer algorithm only', 97, 'rebuild', 165, StoreNewerThanApp),
     ('legacy main', 1, null, 1, null),
-    ('current main', 66, null, 158, null),
+    ('current main', 66, null, 162, null),
     ('main backup', 66, null, 157, null),
-    ('unmerged main calculation', 66, null, 159, StoreUnknown),
+    ('unmerged main calculation', 66, null, 163, StoreUnknown),
     ('unmerged main schema', 67, null, 158, StoreUnknown),
     ('same number without our marker', 97, null, 158, StoreUnknown),
     ('unknown marker', 66, 'other', 158, StoreUnknown),

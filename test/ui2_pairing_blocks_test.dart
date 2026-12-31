@@ -12,6 +12,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/slot_comparison.dart';
 import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart' show slotColumnFor;
+import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/ui2/pairing/category_filter_pills.dart';
 import 'package:openstrap_edge/ui2/ui2.dart' show S;
 import 'package:openstrap_edge/ui2/pairing/pair_text.dart';
@@ -39,6 +40,14 @@ void main() {
       expect(other, ['ble_hrs']);
     });
 
+    test('only a WHOOP is grouped and titled as a WHOOP', () {
+      final l = lookupAppLocalizations(const Locale('en'));
+      for (final e in kBandRegistry.where((e) => !e.canBeMainDevice)) {
+        expect(pairFilterOf(e.kind), isNot(PairFilter.whoop), reason: e.id);
+        expect(deviceSheetTitle(l, e), isNot(l.pairThisIsWhoop), reason: e.id);
+      }
+    });
+
     test('the kinds the owner named', () {
       expect(kWhoopGen4.kind, DeviceKind.strap);
       expect(kWhoopGen5.kind, DeviceKind.strap);
@@ -47,6 +56,7 @@ void main() {
       expect(kUltrahuman.kind, DeviceKind.ring);
       expect(kGarmin.kind, DeviceKind.watch);
       expect(kMiBand234.kind, DeviceKind.band);
+      expect(kHelioStrap.kind, DeviceKind.band);
       expect(kBleHrs.kind, DeviceKind.other);
       expect(kThermometer.kind, DeviceKind.thermometer);
       expect(kMiScale2.kind, DeviceKind.scale);
@@ -257,8 +267,9 @@ void main() {
 
     testWidgets('every row is drawn, under the two column heads', (t) async {
       await pumpPair(t, table(slotComparisonFor(kWhoopGen5, column: slotColumnFor(kWhoopGen5.id))));
-      expect(find.text('Every day'), findsOneWidget);
-      expect(find.text('Workouts only'), findsOneWidget);
+      // The heads break between the two words.
+      expect(find.text('Every\nday'), findsOneWidget);
+      expect(find.text('Workouts\nonly'), findsOneWidget);
       expect(find.byKey(const ValueKey('slot-head-everyDay')), findsOneWidget);
       expect(find.byKey(const ValueKey('slot-head-workoutsOnly')), findsOneWidget);
       for (final c in kTableRows) {
@@ -386,7 +397,7 @@ void main() {
       expect(colorOf('workoutsOnly'), isNull);
     });
 
-    testWidgets('dim fades only the other column (Opacity 0.28)', (t) async {
+    testWidgets('dim fades only the other column (Opacity 0.6)', (t) async {
       double opacityIn(String s) => t
           .widget<Opacity>(find.descendant(
                   of: find.byKey(ValueKey('slot-cell-$s')).first,
@@ -394,10 +405,10 @@ void main() {
               .first)
           .opacity;
       await pumpPair(t, table(slotComparisonFor(kBleHrs, column: slotColumnFor(kBleHrs.id)), dim: DeviceSlot.everyDay));
-      expect(opacityIn('everyDay'), 0.28);
+      expect(opacityIn('everyDay'), 0.6);
       expect(opacityIn('workoutsOnly'), 1);
       await pumpPair(t, table(slotComparisonFor(kOura, column: slotColumnFor(kOura.id)), dim: DeviceSlot.workoutsOnly));
-      expect(opacityIn('workoutsOnly'), 0.28);
+      expect(opacityIn('workoutsOnly'), 0.6);
       expect(opacityIn('everyDay'), 1);
     });
 

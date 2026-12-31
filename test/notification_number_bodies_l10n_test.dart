@@ -27,7 +27,6 @@ void main() {
   BatteryForecast forecast({required DateTime empty, double? atWake}) =>
       BatteryForecast(
         samplesUsed: 6,
-        spanUsed: const Duration(hours: 3),
         drainPctPerHour: 4.1,
         currentPct: 20,
         predictedPctAtWake: atWake,
@@ -113,6 +112,8 @@ void main() {
         'Charge your strap before bed',
         'Wind down',
         'Still working out?',
+        '2 things to look at',
+        'Habit',
       ]) {
         final out = localizedNotificationText(l(code), title);
         expect(out, isNotEmpty, reason: '$code $title');

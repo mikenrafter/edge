@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../band/core/paired_metadata.dart';
 import '../data/db.dart';
+import '../data/step_calibration.dart';
 
 export '../band/core/paired_metadata.dart' show cleanDeviceLabel, kBandSourceTier;
 
@@ -37,6 +38,10 @@ class PairedDevice extends PairedMetadata {
   static const String _kRemoteId = 'paired_remote_id';
   static const String _kSerial = 'paired_serial';
   static const String _kGeneration = 'paired_generation';
+
+  /// When the current band was paired (ms). The sync cursor survives a change
+  /// of band, so this is what tells a new band from one gone silent.
+  static const String kPairedAtMs = 'paired_at_ms';
 
   /// `[remoteId, wearing, wearing_set_ts]` of a forgotten band's explicit
   /// wearing choice, or a restored one (remoteId `''`, any band). NOT cleared
@@ -216,6 +221,16 @@ class PairedDevice extends PairedMetadata {
           clearAdapterId: !sameDevice,
           executor: txn,
         );
+        // Nor where it was worn. Before the adoption below, which only fills
+        // a row that has no choice of its own.
+        if (knownRemoteId != null && !sameDevice) {
+          await txn.update(
+            'device',
+            {'wearing': Wearing.wrist, 'wearing_set_ts': null},
+            where: 'id = ?',
+            whereArgs: [LocalDb.kPrimaryDeviceId],
+          );
+        }
         if (worn != null &&
             worn.length == 3 &&
             (worn[0] == remoteId || worn[0].isEmpty)) {
@@ -257,6 +272,11 @@ class PairedDevice extends PairedMetadata {
         Error.throwWithStackTrace(error, stack);
       }
     }
+    if (!sameDevice) {
+      try {
+        await prefs.setInt(kPairedAtMs, DateTime.now().millisecondsSinceEpoch);
+      } catch (_) {/* the pairing itself is saved */}
+    }
   }
 
   /// Forget the primary band. BOTH copies, or the mirror puts it straight back
@@ -284,5 +304,6 @@ class PairedDevice extends PairedMetadata {
     await prefs.remove(_kRemoteId);
     await prefs.remove(_kSerial);
     await prefs.remove(_kGeneration);
+    await prefs.remove(kPairedAtMs);
   }
 }

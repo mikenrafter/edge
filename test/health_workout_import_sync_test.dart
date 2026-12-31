@@ -42,11 +42,19 @@ HealthDataPoint _w(
 /// Stubs the platform channel calls sync() makes so it never leaves Dart:
 /// no route fetch (routesSupported is false for a non-Apple fake here).
 class _FakeHealth extends Health {
-  _FakeHealth(this.points);
+  _FakeHealth(this.points, {this.granted = true});
   final List<HealthDataPoint> points;
+  final bool granted;
 
   @override
   Future<void> configure() async {}
+
+  @override
+  Future<bool?> hasPermissions(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  }) async =>
+      granted;
 
   @override
   Future<List<HealthDataPoint>> getHealthDataFromTypes({
@@ -56,6 +64,27 @@ class _FakeHealth extends Health {
     List<RecordingMethod> recordingMethodsToFilter = const [],
   }) async =>
       points;
+}
+
+/// The workouts read fine, the distance, calories and steps around them don't.
+/// The plugin either throws or, more often, answers with nothing.
+class _NoTotalsHealth extends _FakeHealth {
+  _NoTotalsHealth(super.points, {required this.throws});
+  final bool throws;
+
+  @override
+  Future<List<HealthDataPoint>> getHealthDataFromTypes({
+    required List<HealthDataType> types,
+    required DateTime startTime,
+    required DateTime endTime,
+    List<RecordingMethod> recordingMethodsToFilter = const [],
+  }) async {
+    if (!types.contains(HealthDataType.WORKOUT)) {
+      if (throws) throw PlatformException(code: 'unavailable');
+      return const [];
+    }
+    return points;
+  }
 }
 
 /// A store that refuses the read after the permission check passed, the way
@@ -128,6 +157,34 @@ void main() {
   tearDown(() async {
     await LocalDb.close();
     await databaseFactory.deleteDatabase(p.join(dir.path, LocalDb.dbName));
+  });
+
+  test('unreadable totals keep the workout and the totals stored before',
+      () async {
+    final start = DateTime(2026, 8, 1, 9).millisecondsSinceEpoch ~/ 1000;
+    await LocalDb.putImportedWorkouts([
+      {
+        'uuid': 'w1',
+        'start_ts': start,
+        'end_ts': start + 3600,
+        'kind': 'RUNNING',
+        'energy_kcal': null,
+        'distance_m': 5000.0,
+        'steps': null,
+        'source': 'Strava',
+      },
+    ]);
+    for (final throws in [true, false]) {
+      final r = await HealthWorkoutImporter(
+        health: _NoTotalsHealth([_w('w1'), _w('w2')], throws: throws),
+        isApple: false,
+      ).sync(now: DateTime(2026, 8, 2));
+      expect(r.workouts, 2);
+      expect({
+        for (final w in await LocalDb.importedWorkouts())
+          w['uuid']: w['distance_m'],
+      }, {'w1': 5000.0, 'w2': null}, reason: 'throws: $throws');
+    }
   });
 
   test('a fully-tombstoned read reports zero, not the pre-filter count',
@@ -332,7 +389,7 @@ void main() {
       nowFn: () => DateTime(2026, 10, 1, 12),
     );
     expect(health.reads, 1);
-    expect(out, AutoImportOutcome.skipped);
+    expect(out, AutoImportOutcome.failed);
   });
 
   group('a workout deleted in the health app leaves the history', () {
@@ -411,6 +468,57 @@ void main() {
       ).sync(now: now);
 
       expect(await LocalDb.importedWorkouts(), isEmpty);
+    });
+
+    test('health connect: only our own exports and no read grant deletes nothing',
+        () async {
+      const app = 'wtf.openstrap.openstrap_edge';
+      PackageInfo.setMockInitialValues(
+        appName: 'OpenStrap',
+        packageName: app,
+        version: '1.0.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      await LocalDb.putImportedWorkouts([
+        row('garmin', DateTime(2026, 8, 1, 9)),
+      ]);
+
+      await HealthWorkoutImporter(
+        health: _FakeHealth(
+          [_w('ours', sourceId: '', sourceName: app)],
+          granted: false,
+        ),
+        isApple: false,
+      ).sync(now: now);
+
+      final stored = await LocalDb.importedWorkouts();
+      expect(stored.map((r) => r['uuid']), ['garmin']);
+    });
+
+    test('apple: a read of only our own exports deletes nothing', () async {
+      // Read access denied: HealthKit still returns what we wrote ourselves.
+      const app = 'wtf.openstrap.openstrap_edge';
+      PackageInfo.setMockInitialValues(
+        appName: 'OpenStrap',
+        packageName: app,
+        version: '1.0.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      await LocalDb.putImportedWorkouts([
+        row('garmin', DateTime(2026, 8, 1, 9)),
+      ]);
+
+      await HealthWorkoutImporter(
+        health: _FakeHealth([
+          _w('ours', sourceId: app, sourceName: 'OpenStrap'),
+        ]),
+        isApple: true,
+      ).sync(now: now);
+
+      final stored = await LocalDb.importedWorkouts();
+      expect(stored.map((r) => r['uuid']), ['garmin']);
     });
 
     test('an empty read (a denied HealthKit read) deletes nothing', () async {

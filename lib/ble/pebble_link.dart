@@ -30,6 +30,7 @@ import 'package:flutter/foundation.dart'
     show debugPrint, visibleForTesting;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import '../data/day_label.dart';
 import '../data/db.dart';
 import '../data/models.dart' show ArchiveRecord;
 import 'adapters/_registry.dart';
@@ -93,7 +94,7 @@ class PebbleLink {
   /// does not connect, whatever its `_deviceId` says.
   int _forgets = 0;
 
-  bool _busy = false;
+  Future<bool>? _inflight;
 
   /// How long one connect stays open before this host tears it down on its
   /// own — see the header on why the adapter's own stream never ends.
@@ -102,13 +103,10 @@ class PebbleLink {
   /// Connect to the paired watch, drive [kPebbleAdapter] for [window], then
   /// disconnect. Returns false when nothing is paired, the connect failed, or
   /// the watch sent nothing for the whole window ([lastSyncHeard]).
-  /// SERIALISED: a second call while one is in flight is a no-op rather than a
-  /// second radio session over the same peripheral.
-  Future<bool> sync({Duration window = _defaultWindow}) {
-    if (_busy) return Future.value(false);
-    _busy = true;
-    return _sync(window).whenComplete(() => _busy = false);
-  }
+  /// SERIALISED: a second call while one is in flight shares its answer rather
+  /// than opening a second radio session over the same peripheral.
+  Future<bool> sync({Duration window = _defaultWindow}) =>
+      _inflight ??= _sync(window).whenComplete(() => _inflight = null);
 
   Future<bool> _sync(Duration window) async {
     // Read before the first await: a "delete everything" that lands while
@@ -243,11 +241,14 @@ class PebbleLink {
     final prior = <DateTime, int>{};
     if (hw > 0) {
       final t = DateTime.fromMillisecondsSinceEpoch(hw * 1000);
-      final day = DateTime(t.year, t.month, t.day);
-      final stored = await LocalDb.deviceObservationValues(deviceId, 'steps',
-          fromMs: day.millisecondsSinceEpoch);
-      stored.forEach((ts, v) =>
-          prior[DateTime.fromMillisecondsSinceEpoch(ts)] = v.toInt());
+      // By date label, not by row timestamp: the stored row sits at the
+      // midnight of whatever time zone wrote it. Two days, because a zone
+      // change can put the mark a date behind the newest total.
+      for (var i = 0; i < 2; i++) {
+        final day = DateTime(t.year, t.month, t.day + i);
+        final n = await LocalDb.deviceDaySteps(deviceId, dayLabelOf(day));
+        if (n != null) prior[day] = n;
+      }
     }
     return BandHost(
       resetGeneration: resetGeneration,

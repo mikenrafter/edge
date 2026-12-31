@@ -9,12 +9,15 @@ import '../../l10n/app_localizations.dart';
 import '../theme.dart';
 
 export '../../days/core/activity_catalogue.dart'
-    show Track, loadCarried, distanceEntered;
+    show Track, loadCarried, distanceEntered, keepsBodyWeight;
 export '../../days/core/exercises.dart'
     show
         ExerciseCredit,
         ExerciseDef,
         coreExerciseCount,
+        calisthenicsExerciseCount,
+        wholeBodyLifts,
+        movesBody,
         exerciseByKey,
         exerciseLibrary,
         wgerExerciseCount;
@@ -172,8 +175,8 @@ Activity? activityByName(String? type) =>
 /// What the app has to say about a calorie figure, in one place because it was
 /// said in four and drifted: one site kept quoting a "±15%" error bar that no
 /// estimator computes, long after the others dropped it.
-const kCalorieWhy = 'MET value × your weight, refined by heart rate — or '
-    'heart rate alone, for an activity that carries no MET.';
+const kCalorieWhy =
+    'Calories are estimates based on your weight and on the activity, your heart rate, or both.';
 
 /// TS-03 — what every zone chart in the app has to admit about its own edges.
 ///
@@ -204,7 +207,7 @@ String zonesWhyFootnote([AppLocalizations? l]) => l?.catalogueZonesWhy ?? kZones
 
 /// THE sentence a zone chart carries, for the anchors THAT chart was banded on.
 ///
-/// [source] is the set's own stamp (`karvonen` · `observed` · `tanaka`) and
+/// [source] is the set's own stamp (`karvonen` · `observed` · `entered` · `tanaka`) and
 /// [maxHr] the ceiling it is 100 % of. One function because the day-strain
 /// detail and a session's summary card draw the same bands off the same
 /// `trainingZones` set, and only one of them was reading the stamp: the summary
@@ -237,6 +240,10 @@ String zonesWhy(String? source, num? maxHr, [AppLocalizations? l]) => source ==
           l?.dayStrainZoneFootnoteObserved(maxHr.round()) ??
               'Zone edges are percentages of the highest heart rate we have seen '
                   '(${maxHr.round()} bpm) — measured, not estimated.',
+        'entered' =>
+          l?.activityZonesAnchorEntered(maxHr.round()) ??
+              'Zone edges are percentages of the maximum heart rate you '
+                  'entered (${maxHr.round()} bpm).',
         _ => zonesWhyFootnote(l),
       };
 
@@ -258,8 +265,7 @@ extension ExercisePresentation on ExerciseDef {
   }
 
   bool matches(String query, String languageCode) {
-    final q = searchFold(query.trim());
-    if (q.isEmpty) return true;
+    if (query.trim().isEmpty) return true;
     return <String>{
       labelFor(languageCode),
       label,
@@ -269,7 +275,7 @@ extension ExercisePresentation on ExerciseDef {
       ...secondaryMuscles,
       ...equipment,
       category,
-    }.any((v) => searchFold(v).contains(q));
+    }.any((v) => searchHit(v, query));
   }
 }
 
@@ -280,6 +286,8 @@ const _searchFoldMap = {
   'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ø': 'o', 'ō': 'o',
   'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ū': 'u', 'ý': 'y', 'ÿ': 'y',
   'ß': 'ss', 'œ': 'oe', 'æ': 'ae',
+  // Russian writers mostly type е for ё (both Cyrillic).
+  'ё': 'е',
   // Typographic apostrophes, so "dell'anca" finds "dell’anca".
   '\u2019': "'", '\u2018': "'",
 };
@@ -299,6 +307,27 @@ String searchFold(String s) {
     out.write(_searchFoldMap[ch] ?? ch);
   }
   return out.toString();
+}
+
+final _searchGap = RegExp(r"[\s\-]+");
+final _beforeWord = RegExp(r'^[^\p{L}\p{N}]+', unicode: true);
+
+/// Whether [text] answers a search for [query]. "pullup", "pull up" and
+/// "pull-up" are one search: past a plain match, spaces and hyphens don't
+/// count, as long as the match starts at a word ("dip" is not in "and ips").
+bool searchHit(String text, String query) {
+  final t = searchFold(text);
+  final q = searchFold(query.trim());
+  if (t.contains(q)) return true;
+  final joined = q.replaceAll(_searchGap, '').replaceFirst(_beforeWord, '');
+  if (joined.isEmpty) return false;
+  // "(Single Arm)" starts a word at its S.
+  final words = [
+    for (final w in t.split(_searchGap)) w.replaceFirst(_beforeWord, ''),
+  ];
+  return [
+    for (var i = 0; i < words.length; i++) words.skip(i).join(),
+  ].any((v) => v.startsWith(joined));
 }
 
 final _arbExerciseLocalizations = {

@@ -344,6 +344,7 @@ Future<ResolvedNoopDatabase?> resolveNoopDatabase(String path) async {
     await input.close();
     throw ImportFormatException(
       'Could not read “${p.basename(path)}” as an archive: $e',
+      ImportFault.damaged,
     );
   }
   try {
@@ -416,6 +417,7 @@ Future<ResolvedNoopDatabase?> resolveNoopDatabase(String path) async {
           '“${p.basename(path)}” does not hold what it says it does — its '
           'database does not match the archive checksum. It is likely '
           'damaged; export it again.',
+          ImportFault.damaged,
         );
       }
       return ResolvedNoopDatabase(destPath, tempDir);
@@ -564,6 +566,7 @@ Future<ResolvedImportFiles> resolveImportCsvPaths(
             throw ImportFormatException(
               '“${p.basename(path)}” is a database file, not a $flavor CSV '
               'export.',
+              ImportFault.notAnExport,
             );
           case ImportContainer.gzip:
             // Used to be a flat refusal ("unzip it first"). It is inflated now:
@@ -585,6 +588,7 @@ Future<ResolvedImportFiles> resolveImportCsvPaths(
               throw ImportFormatException(
                 '“${p.basename(path)}” unpacks to something that is not a '
                 '$flavor CSV export.',
+                ImportFault.notAnExport,
               );
             }
             out.add(inflated!);
@@ -593,11 +597,14 @@ Future<ResolvedImportFiles> resolveImportCsvPaths(
             throw ImportFormatException(
               '“${p.basename(path)}” is saved as UTF-16 text. Re-save it as '
               'UTF-8 CSV and import it again.',
+              ImportFault.notUtf8,
+              p.basename(path),
             );
           case ImportContainer.binary:
             throw ImportFormatException(
               '“${p.basename(path)}” is not a text file, so there is nothing to '
               'read as a $flavor CSV export.',
+              ImportFault.notAnExport,
             );
         }
       } catch (e) {
@@ -638,6 +645,7 @@ Future<List<String>> _extractCsvMembers(
     await input.close();
     throw ImportFormatException(
       'Could not read “$name” as an archive: $e',
+      ImportFault.damaged,
     );
   }
 
@@ -672,6 +680,7 @@ Future<List<String>> _extractCsvMembers(
         '“$name” is an archive with no CSV files inside '
         '(${archive.files.length} entr${archive.files.length == 1 ? 'y' : 'ies'}). '
         'Pick the $flavor CSV export instead.',
+        ImportFault.notAnExport,
       );
     }
 

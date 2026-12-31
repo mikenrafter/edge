@@ -63,11 +63,26 @@ import 'profile.dart' show plausibleAgeYears;
 /// different from `observed`/`karvonen`. The device-dependent ceiling — the one
 /// the band actually MEASURED — is `observedCeilingBpm`, and that one still
 /// refuses for an unknown family, in analytics' `observed_max_hr.dart`.
-double? estimatedMaxHr(num? age, String? deviceFamily) {
+///
+/// [entered] is the maximum the user typed in their profile
+/// ([enteredMaxHrFromProfile]). The age line's error is around 10 bpm either
+/// way, so a figure they know replaces it outright, and no age is needed.
+double? estimatedMaxHr(num? age, String? deviceFamily, {num? entered}) {
+  if (entered != null && plausibleMaxHr(entered)) return entered.toDouble();
   // An age already stored before the profile forms checked it (a birth year,
   // a negative) gets no ceiling rather than a negative one.
   if (age == null || !plausibleAgeYears(age)) return null;
   return 208.0 - 0.7 * age.toDouble();
+}
+
+/// A typed maximum outside this is a typo or a resting rate, not a ceiling.
+bool plausibleMaxHr(num v) => v >= 100 && v <= kHrHardCeilBpm;
+
+/// The user's own maximum heart rate off a profile map (`max_hr`), or null when
+/// it is unset or implausible.
+int? enteredMaxHrFromProfile(Map<String, dynamic>? profile) {
+  final v = profile?['max_hr'];
+  return v is num && plausibleMaxHr(v) ? v.round() : null;
 }
 
 /// Whether [source] means BOTH zone anchors were measured on this user.

@@ -27,7 +27,7 @@ void main() {
 
   test('the supplement catalogue reads in hindi', () {
     expect(hi.supplementNeedNights(3), '3 और रातें चाहिए');
-    expect(hi.supplementNeedDays(2), 'अनलॉक करने के लिए 2 दिन और पहनें');
+    expect(hi.supplementNeedDays(2), '2 दिन और पहनना ज़रूरी है');
     expect(hi.supplementDidYouNapccbced, isNot(en.supplementDidYouNapccbced));
   });
 
@@ -45,6 +45,8 @@ void main() {
   });
 
   test('counts agree with their noun', () {
+    expect(hi.homeFirstWeekSoFar(0), 'अब तक 0 दिन रिकॉर्ड हुए');
+    expect(hi.connectedAppsIntervalsConnected(0), contains('0 दिन'));
     expect(hi.homeFirstWeekSoFar(1), 'अब तक 1 दिन रिकॉर्ड हुआ');
     expect(hi.homeFirstWeekSoFar(3), 'अब तक 3 दिन रिकॉर्ड हुए');
     expect(hi.homeRecoveryStartsIn(1), 'रिकवरी 1 रात में शुरू होगी');

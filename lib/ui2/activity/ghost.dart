@@ -22,6 +22,7 @@ import '../../gps/ghost_math.dart';
 import '../../gps/route_models.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
+import '../../l10n/decimal_text.dart';
 import '../../state/units_controller.dart';
 import '../grammar.dart';
 import '../screens/detail_load.dart';
@@ -62,21 +63,22 @@ String ghostGapText(double meters, [UnitsController? u]) {
   if (u != null && u.isImperial) {
     final ft = m / 0.3048;
     return ft >= 528
-        ? '${(m / 1609.344).toStringAsFixed(1)} mi'
+        ? '${displayFixed(m / 1609.344, 1)} mi'
         : '${ft.round()} ft';
   }
-  if (m >= 1000) return '${(m / 1000).toStringAsFixed(1)} km';
+  if (m >= 1000) return '${displayFixed(m / 1000, 1)} km';
   return '${m.round()} m';
 }
 
 /// The {km} of a split: its number for a whole kilometre, else the stretch it
 /// really covers ("0.0-0.6", "0.1-1.1"), since a partial split is not "km 1".
-String ghostSplitKm(GhostSplit s) {
+/// [unitM] is the split length: a kilometre, or a mile for miles users.
+String ghostSplitKm(GhostSplit s, [double unitM = 1000]) {
   final whole =
-      (s.fromM % 1000 < 1 || s.fromM % 1000 > 999) &&
-      (s.toM - s.fromM - 1000).abs() < 1;
-  if (whole) return '${(s.fromM / 1000).round() + 1}';
-  String k(double m) => (m / 1000).toStringAsFixed(1);
+      (s.fromM % unitM < 1 || s.fromM % unitM > unitM - 1) &&
+      (s.toM - s.fromM - unitM).abs() < 1;
+  if (whole) return '${(s.fromM / unitM).round() + 1}';
+  String k(double m) => displayFixed(m / unitM, 1);
   return '${k(s.fromM)}-${k(s.toM)}';
 }
 
@@ -252,9 +254,9 @@ class _GhostLiveState extends _GhostRead<GhostLive, GhostTrack?> {
   );
 }
 
-/// How a race keeps going while its screen is minimised: the race and buzz
-/// state live in [_keeps] under [key], and a one-second timer carries on
-/// from [elapsedSec] (null = the session is over) and [fix].
+/// How a race keeps going while its screen is minimised or the phone is
+/// locked: the race and buzz state live in [_keeps] under [key], and a
+/// one-second timer carries on from [elapsedSec] (null = the session is over) and [fix].
 class GhostKeep {
   final String key;
   final int? Function() elapsedSec;
@@ -273,6 +275,24 @@ class _Keep {
 }
 
 final Map<String, _Keep> _keeps = {};
+
+/// One tick of a race with no panel being drawn.
+void _keepRacing(Timer t, _Keep k, GhostKeep keep,
+    Future<void> Function()? buzz, bool on) {
+  final e = keep.elapsedSec();
+  if (e == null) {
+    t.cancel();
+    _keeps.remove(keep.key);
+    return;
+  }
+  if (keep.paused?.call() ?? false) return;
+  final f = keep.fix();
+  final r = k.race.update(e * 1000, lat: f?.latitude, lng: f?.longitude);
+  if (on && k.policy.shouldBuzz(r, e * 1000)) {
+    HapticFeedback.mediumImpact();
+    if (buzz != null) unawaited(buzz().catchError((_) {}));
+  }
+}
 
 /// The live gap, the mini route and the finish moment. Takes the race clock
 /// and the latest fix; owns the race state, the trail and the buzz debounce.
@@ -316,31 +336,28 @@ class _GhostPanelState extends State<GhostPanel> {
   void initState() {
     super.initState();
     _k.timer?.cancel();
-    _k.timer = null;
+    // No frame is drawn while the phone is locked, so didUpdateWidget stops
+    // with it and this timer runs the race until frames are back.
+    _k.timer = widget.keep == null
+        ? null
+        : Timer.periodic(Motion.tick, (t) {
+            final keep = widget.keep;
+            if (keep == null || WidgetsBinding.instance.framesEnabled) return;
+            _keepRacing(t, _k, keep, widget.buzz, widget.buzzOn);
+          });
     _r = _step();
   }
 
   @override
   void dispose() {
     final keep = widget.keep;
+    _k.timer?.cancel();
     // Minimised, not finished: carry on buzzing from the session clock.
     if (keep != null && keep.elapsedSec() != null) {
       final buzz = widget.buzz, on = widget.buzzOn;
-      _k.timer = Timer.periodic(Motion.tick, (t) {
-        final e = keep.elapsedSec();
-        if (e == null) {
-          t.cancel();
-          _keeps.remove(keep.key);
-          return;
-        }
-        if (keep.paused?.call() ?? false) return;
-        final f = keep.fix();
-        final r = _k.race.update(e * 1000, lat: f?.latitude, lng: f?.longitude);
-        if (on && _k.policy.shouldBuzz(r, e * 1000)) {
-          HapticFeedback.mediumImpact();
-          if (buzz != null) unawaited(buzz().catchError((_) {}));
-        }
-      });
+      final k = _k;
+      k.timer = Timer.periodic(
+          Motion.tick, (t) => _keepRacing(t, k, keep, buzz, on));
     } else if (keep != null) {
       _keeps.remove(keep.key);
     }
@@ -653,7 +670,7 @@ typedef GhostPick = ({GhostCandidate? picked});
 String ghostCandidateLabel(BuildContext c, GhostCandidate g) {
   final dist =
       unitsOf(c)?.distance(g.distanceM) ??
-      '${(g.distanceM / 1000).toStringAsFixed(2)} km';
+      '${displayFixed(g.distanceM / 1000, 2)} km';
   return '${displayDate(c, g.start)} · $dist · ${_clock(g.durationSec)}';
 }
 
@@ -866,18 +883,30 @@ class _GhostSummaryState extends _GhostRead<GhostSummary, GhostComparison?> {
   // Survives the card being unmounted by a tab switch: the comparison is not
   // re-read and the win haptic is not replayed.
   static final Map<String, Future<GhostComparison?>> _cache = {};
+
+  /// Split length: a mile for miles users, as the live splits are.
+  double _unitM = 1000;
+
   @override
-  String get identity => '${widget.sessionId}|${widget.ghostId}';
+  void didChangeDependencies() {
+    _unitM = unitsOf(context)?.distanceUnitMeters ?? 1000;
+    super.didChangeDependencies();
+  }
+
+  @override
+  String get identity => '${widget.sessionId}|${widget.ghostId}|$_unitM';
 
   @override
   Future<GhostComparison?> read() => _cache.putIfAbsent(identity, () async {
     final request = widget;
+    final splitM = _unitM;
     final load = request.loadRoute;
     if (load == null) return null;
     final you = await load(request.sessionId);
     final ghost = await load(request.ghostId);
     if (you == null || ghost == null) return null;
     return compareRuns(you, ghost,
+        splitM: splitM,
         pausedMs: request.pausedMs, startMs: request.startMs);
   });
 
@@ -888,7 +917,8 @@ class _GhostSummaryState extends _GhostRead<GhostSummary, GhostComparison?> {
           retry();
         })
       : GhostSummaryCard(comparison,
-          hapticKey: identity,
+          // Not [identity]: a units change is the same race.
+          hapticKey: '${widget.sessionId}|${widget.ghostId}',
           held: comparison == null && Shown.placeholder(c, model.key)));
 }
 
@@ -1007,7 +1037,9 @@ class _GhostSummaryCardState extends State<GhostSummaryCard> {
       (m, s) => math.max(m, s.deltaSec.abs()),
     );
 
-    String km(GhostSplit s) => ghostSplitKm(s);
+    final u = unitsOf(c);
+    final mi = u?.isImperial ?? false;
+    String km(GhostSplit s) => ghostSplitKm(s, u?.distanceUnitMeters ?? 1000);
     final best = cmp.biggestGain, worst = cmp.biggestLoss;
     return Surface(
       color: p.wash(accent),
@@ -1061,18 +1093,23 @@ class _GhostSummaryCardState extends State<GhostSummaryCard> {
             const SizedBox(height: S.x3),
             if (best != null)
               Text(
-                l?.ghostBestStretch(km(best), ghostTimeText(best.deltaSec)) ??
-                    'Most time gained: km ${km(best)}, '
+                (mi
+                        ? l?.ghostBestStretchMi(
+                            km(best), ghostTimeText(best.deltaSec))
+                        : l?.ghostBestStretch(
+                            km(best), ghostTimeText(best.deltaSec))) ??
+                    'Most time gained: ${mi ? 'mi' : 'km'} ${km(best)}, '
                         '${ghostTimeText(best.deltaSec)} up',
                 style: F.cap.copyWith(color: p.ink2),
               ),
             if (worst != null)
               Text(
-                l?.ghostWorstStretch(
-                      km(worst),
-                      ghostTimeText(worst.deltaSec),
-                    ) ??
-                    'Most time lost: km ${km(worst)}, '
+                (mi
+                        ? l?.ghostWorstStretchMi(
+                            km(worst), ghostTimeText(worst.deltaSec))
+                        : l?.ghostWorstStretch(
+                            km(worst), ghostTimeText(worst.deltaSec))) ??
+                    'Most time lost: ${mi ? 'mi' : 'km'} ${km(worst)}, '
                         '${ghostTimeText(worst.deltaSec)} down',
                 style: F.cap.copyWith(color: p.ink2),
               ),
@@ -1080,8 +1117,7 @@ class _GhostSummaryCardState extends State<GhostSummaryCard> {
           const SizedBox(height: S.x3),
           Text(
             l?.ghostEstimateNote ??
-                'Gaps come from GPS fixes and are estimates. A few metres is '
-                    'inside GPS drift, so it reads as level.',
+                'Gaps are GPS estimates.',
             style: F.over.copyWith(color: p.ink3),
           ),
         ],
@@ -1101,7 +1137,11 @@ class _GhostSummaryCardState extends State<GhostSummaryCard> {
     final up = s.deltaSec >= 0;
     final accent = up ? C.green : C.orange;
     final f = (s.deltaSec.abs() / maxAbs).clamp(0.0, 1.0);
-    final label = l?.ghostSplitLabel(ghostSplitKm(s)) ?? 'km ${ghostSplitKm(s)}';
+    final u = unitsOf(c);
+    final mi = u?.isImperial ?? false;
+    final n = ghostSplitKm(s, u?.distanceUnitMeters ?? 1000);
+    final label = (mi ? l?.ghostSplitLabelMi(n) : l?.ghostSplitLabel(n)) ??
+        '${mi ? 'mi' : 'km'} $n';
     final txt = '${up ? '+' : '-'}${ghostTimeText(s.deltaSec)}';
     return Semantics(
       label: '$label, $txt',

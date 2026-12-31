@@ -77,7 +77,11 @@ void main() {
       app.startWorkout(workoutId: 'w4-g1', type: 'running');
       await sessionLanded('w4-g1');
       await routeSettled(app);
-      expect(geo(), ['isLocationServiceEnabled', 'checkPermission']);
+      expect(geo(), [
+        'isLocationServiceEnabled',
+        'checkPermission',
+        'getLocationAccuracy',
+      ]);
       expect(spies.geoListens, 1);
       expect(app.routeTracking, isTrue);
       expect(app.routeTracker, isNotNull);
@@ -128,6 +132,19 @@ void main() {
       await finish(app);
     });
 
+    test('location switched off mid-run is named, and cleared by the next fix',
+        () async {
+      final app = await run('w4-p1b', 'running');
+      expect(app.routeLocationIssue, isNull);
+      spies.emitGeoError('LOCATION_SERVICES_DISABLED');
+      await until(() => app.routeLocationIssue != null);
+      expect(app.routeLocationIssue, GpsPermissionStatus.serviceOff);
+      expect(app.routeTracker, isNotNull, reason: 'the recorder keeps going');
+      spies.emitFix(12.97, 77.59);
+      await until(() => app.routeLocationIssue == null);
+      await finish(app);
+    });
+
     test('denied: the permission is requested, the refusal named', () async {
       spies.permission = _denied;
       final app = await run('w4-p2', 'walking');
@@ -144,6 +161,22 @@ void main() {
       final app = await run('w4-p3', 'hiking');
       expect(geo(), ['isLocationServiceEnabled', 'checkPermission']);
       expect(app.routeLocationIssue, GpsPermissionStatus.deniedForever);
+      await finish(app);
+    });
+
+    test('approximate location only: named, and back from Settings it starts '
+        'only once precise is on', () async {
+      spies.accuracy = 0;
+      final app = await run('w4-p3b', 'running');
+      expect(app.routeLocationIssue, GpsPermissionStatus.approximate);
+      expect(app.routeTracker, isNull);
+      await app.retryRouteAfterSettings();
+      expect(app.routeTracker, isNull);
+      expect(app.routeLocationIssue, GpsPermissionStatus.approximate);
+      spies.accuracy = 1;
+      await app.retryRouteAfterSettings();
+      expect(app.routeTracker, isNotNull);
+      expect(app.routeLocationIssue, isNull);
       await finish(app);
     });
 
@@ -174,6 +207,47 @@ void main() {
       await app.retryRouteTracking();
       expect(identical(app.routeTracker, tracker), isTrue);
       expect(spies.geolocator.length, calls);
+      await finish(app);
+    });
+
+    test('back from Settings: starts only once location is allowed, and never '
+        'prompts', () async {
+      spies.permission = _deniedForever;
+      final app = await run('w4-t1b', 'running');
+      final prompts = geo().where((m) => m == 'requestPermission').length;
+      await app.retryRouteAfterSettings();
+      expect(app.routeTracker, isNull);
+      expect(app.routeLocationIssue, GpsPermissionStatus.deniedForever);
+      spies.permission = 2;
+      await app.retryRouteAfterSettings();
+      expect(app.routeTracker, isNotNull);
+      expect(app.routeLocationIssue, isNull);
+      expect(geo().where((m) => m == 'requestPermission').length, prompts);
+      await finish(app);
+    });
+
+    test('a recorder whose stream errored listens again and keeps its route',
+        () async {
+      final app = await run('w4-t1c', 'running');
+      spies.emitFix(51.0, 0.0);
+      await until(() => app.routeTracker!.pointCount == 1);
+      final tracker = app.routeTracker;
+      spies.emitGeoError('SOMETHING_ELSE');
+      await until(() => app.routeLocationIssue != null);
+      expect(app.routeLocationIssue, GpsPermissionStatus.error);
+      await app.retryRouteTracking();
+      await until(() => spies.geoListens == 2 && spies.geoListening);
+      expect(identical(app.routeTracker, tracker), isTrue);
+      expect(app.routeLocationIssue, isNull);
+      spies.emitFix(51.001, 0.0);
+      await until(() => app.routeTracker!.pointCount == 2);
+      // Switched off and back on in Settings: the return does the same.
+      spies.emitGeoError('LOCATION_SERVICES_DISABLED');
+      await until(() => app.routeLocationIssue != null);
+      await app.retryRouteAfterSettings();
+      await until(() => spies.geoListens == 3 && spies.geoListening);
+      expect(identical(app.routeTracker, tracker), isTrue);
+      expect(app.routeLocationIssue, isNull);
       await finish(app);
     });
 

@@ -74,7 +74,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     if (ended > 0) {
       unawaited(HealthExporter.exportWorkoutId(workoutId));
     }
-    return {'workout_id': workoutId};
+    return {'workout_id': workoutId, 'ended': ended > 0};
   }
 
   @override
@@ -112,6 +112,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
         prior != null &&
         (prior['end_ts'] as num?)?.toInt() == endTs &&
         prior['type'] == type;
+    if (same) await _assertRecomputable(prior, startTs, endTs);
     return _writeManualSession(
       startTs: startTs,
       endTs: endTs,
@@ -143,43 +144,8 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     if (existing['status'] == 'live') {
       throw StateError('setWorkoutWindow: session $id is still live');
     }
-    // The rescore reads only the 1 Hz substrate, which is pruned after
-    // `rawRetentionDays` and never existed for an imported session. With none
-    // over the new window the replace-write would land every banked figure as
-    // null — strain, calories, HR, zones, the frozen trace — and nothing could
-    // rebuild them. Refuse before touching the Health store or the row.
-    if (_hasBankedScore(existing)) {
-      if ((await LocalDb.hrSamplesInRange(startTs, endTs - 1)).isEmpty) {
-        throw const ManualWindowException(
-          ManualWindowError.scoreNotRecomputable,
-        );
-      }
-      // Same for a session the prune has cut into: only its tail is left, and
-      // rescoring that would replace the full figures and frozen trace with
-      // tail-only ones. Judge the OLD window against what the trace banked.
-      final oStart = (existing['start_ts'] as num?)?.toInt();
-      final oEnd = (existing['end_ts'] as num?)?.toInt();
-      // Known gap: a banked score with no trace has nothing to compare, so a
-      // prune-cut session like that is not caught here (rare; scored rows
-      // nearly always carry a trace).
-      final banked = ManualSessionData.bankedSeconds(existing);
-      if (banked != null && oStart != null && oEnd != null && oEnd > oStart) {
-        final rows = await LocalDb.hrSamplesInRange(oStart, oEnd - 1);
-        final ts = [for (final e in rows) (e['rec_ts'] as num).toInt()];
-        final c = ManualSessionData.cadencesOf(rows);
-        final spans = c.any((v) => v > 1)
-            ? sampleSpansSec(ts, capsSec: c, endSec: oEnd)
-            : null;
-        final covered = spans == null
-            ? rows.length
-            : spans.fold<int>(0, (a, b) => a + b);
-        if (covered < banked) {
-          throw const ManualWindowException(
-            ManualWindowError.scoreNotRecomputable,
-          );
-        }
-      }
-    }
+    // Refuse before touching the Health store or the row.
+    await _assertRecomputable(existing, startTs, endTs);
     // Same check the write seam runs, but BEFORE the Health delete below: a
     // refused retime must leave the old Health sample where it is.
     final invalid = validateManualWindow(
@@ -198,18 +164,63 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     //
     // A retimed session keeps its id, so the OLD row is replaced rather than
     // orphaned — including its GPS route, which still belongs to it.
-    Future<Map<String, dynamic>> write() => _writeManualSession(
-      startTs: startTs,
-      endTs: endTs,
-      existing: existing,
-      validateAgainstId: id,
-    );
+    Future<Map<String, dynamic>> write() async {
+      final res = await _writeManualSession(
+        startTs: startTs,
+        endTs: endTs,
+        existing: existing,
+        validateAgainstId: id,
+      );
+      // The km splits were cut from the old window. The rescore, due now that
+      // the trace is gone, writes them again.
+      await LocalDb.putWorkoutSplits(id, const []);
+      return res;
+    }
     final oldStart = (existing['start_ts'] as num?)?.toInt();
     final oldEnd = (existing['end_ts'] as num?)?.toInt();
     if (oldStart != null && oldEnd != null) {
       return HealthExporter.retimeWorkout(oldStart, oldEnd, write);
     }
     return write();
+  }
+
+  /// The rescore reads only the 1 Hz substrate, which is pruned after
+  /// `rawRetentionDays` and never existed for an imported session. With none
+  /// over the new window the replace-write would land every banked figure as
+  /// null — strain, calories, HR, zones, the frozen trace — and nothing could
+  /// rebuild them.
+  static Future<void> _assertRecomputable(
+      Map<String, dynamic> existing, int startTs, int endTs) async {
+    if (!_hasBankedScore(existing)) return;
+    if ((await LocalDb.hrSamplesInRange(startTs, endTs - 1)).isEmpty) {
+      throw const ManualWindowException(
+          ManualWindowError.scoreNotRecomputable);
+    }
+    // Same for a session the prune has cut into: only its tail is left, and
+    // rescoring that would replace the full figures and frozen trace with
+    // tail-only ones. Judge the OLD window against what the trace banked.
+    final oStart = (existing['start_ts'] as num?)?.toInt();
+    final oEnd = (existing['end_ts'] as num?)?.toInt();
+    // Known gap: a banked score with no trace has nothing to compare, so a
+    // prune-cut session like that is not caught here (rare; scored rows
+    // nearly always carry a trace).
+    final banked = ManualSessionData.bankedSeconds(existing);
+    if (banked != null && oStart != null && oEnd != null && oEnd > oStart) {
+      final rows = await LocalDb.hrSamplesInRange(oStart, oEnd - 1);
+      if (_coveredSeconds(rows, oEnd) < banked || ManualSessionData.headPruned(existing, rows)) {
+        throw const ManualWindowException(
+            ManualWindowError.scoreNotRecomputable);
+      }
+    }
+  }
+
+  /// The seconds HR rows stand for, clipped as the scorer clips them.
+  static int _coveredSeconds(List<Map<String, dynamic>> rows, int endTs) {
+    final c = ManualSessionData.cadencesOf(rows);
+    if (!c.any((v) => v > 1)) return rows.length;
+    return sampleSpansSec([for (final e in rows) (e['rec_ts'] as num).toInt()],
+            capsSec: c, endSec: endTs)
+        .fold<int>(0, (a, b) => a + b);
   }
 
   static bool _hasBankedScore(Map<String, dynamic> row) =>
@@ -228,6 +239,9 @@ final class _ManualActivityCommands implements ManualActivityCommands {
   /// calories come from the whole-day substrate independently. So there is no
   /// analytics output to invalidate here and no `kAlgoVersion` bump to make;
   /// the next ordinary derive picks up the exclusion on its own.
+  static bool _coversWindow(ManualSessionStats stats, int windowSec) =>
+      windowSec > 0 && stats.coveredSec >= (windowSec * 0.9).floor();
+
   Future<Map<String, dynamic>> _writeManualSession({
     required int startTs,
     required int endTs,
@@ -317,11 +331,15 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     // trace all band on the SAME ceiling this write did — `putSession` is
     // INSERT-OR-REPLACE, so omitting it would blank an edit's existing stamp.
     row['device_family'] = deviceFamily;
+    // A scored import that covers too little is removed again by the caller,
+    // so it retires nothing.
+    final kept = source != kScoredImportSessionSource ||
+        (!stats.isUnscored && _coversWindow(stats, endTs - startTs));
     var wrote = true;
     if (confirm != null) {
       wrote = await confirm(row);
     } else {
-      await LocalDb.putSession(row);
+      await LocalDb.putSession(row, retireSuggestions: kept);
     }
 
     if (wrote) {
@@ -340,7 +358,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
         window: (startTs, endTs),
       );
     }
-    if (wrote && confirm == null) {
+    if (wrote && confirm == null && kept) {
       // Retire the fragment(s) this window supersedes, so the athlete isn't
       // asked "did you work out?" about the session they just logged.
       try {
@@ -360,6 +378,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     return {
       'workout_id': row['id'],
       'unscored': stats.isUnscored,
+      'covers_window': _coversWindow(stats, endTs - startTs),
       'hr_samples': stats.hrSampleCount,
     };
   }
@@ -406,8 +425,17 @@ final class _ManualActivityCommands implements ManualActivityCommands {
       // Returned to the caller: `getWorkout` enriches from the SAME 1 Hz window
       // straight after this, and a two-hour session is ~7200 rows to scan twice.
       final hrRows = await LocalDb.hrSamplesInRange(startTs, endTs - 1);
+      // Thinner than the banked trace = the prune cut into the window and only
+      // its tail is left; scoring that would overwrite the full-window max and
+      // avg HR with the tail's, with no rows left to restore them from.
+      final banked = ManualSessionData.bankedSeconds(row);
       if (hrRows.isEmpty) {
         return (row: row, hrRows: hrRows, zoneMinutesRebinned: true);
+      }
+      if ((banked != null && _coveredSeconds(hrRows, endTs) < banked) ||
+          ManualSessionData.headPruned(row, hrRows)) {
+        // Null rows: the sweep must not record a refusal as settled.
+        return (row: row, hrRows: null, zoneMinutesRebinned: true);
       }
       final profile = Profile.fromMap(data.getProfileMap());
       final hrBpm = [for (final e in hrRows) (e['hr'] as num).toInt()];
@@ -447,8 +475,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
       // stand for (one each at 1 Hz, a minute each for a wearable's minute
       // HR) against the window; 90% absorbs the usual handful of drops.
       final windowSec = endTs - startTs;
-      final complete =
-          windowSec > 0 && stats.coveredSec >= (windowSec * 0.9).floor();
+      final complete = _coversWindow(stats, windowSec);
 
       final merged = reconcileSessionScore(
         substrateIsComplete: complete,
@@ -485,11 +512,15 @@ final class _ManualActivityCommands implements ManualActivityCommands {
               ? (storedTrace['trace_seconds'] as num?)?.toInt()
               : null) ??
           (row['trace_samples'] as num?)?.toInt();
-      final needsTrace = storedSec == null || stats.coveredSec > storedSec;
       // `identical`, not `==`: `reconcileSessionScore` returns one of the two
       // vectors it was handed, so identity IS the answer to which side won —
       // the same test its own `changed` flag is built on.
       final rebinned = identical(merged.zoneMinutes, stats.zoneMinutes);
+      // As full as the stored one also counts when the zone minutes are being
+      // replaced: the trace carries the edges they were cut at.
+      final needsTrace = storedSec == null ||
+          stats.coveredSec > storedSec ||
+          (stats.coveredSec == storedSec && merged.changed && rebinned);
       // A missing VO2max estimate is backfilled on its own account: enough
       // heart rate can remain for a qualifying km while every score is
       // unchanged, and the estimate would otherwise never be banked (or

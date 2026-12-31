@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import 'ai/briefing.dart' show BriefingPeriod;
 import 'coach/coach_config.dart';
+import 'ble/garmin_link.dart' show GarminLink;
+import 'ble/helio_strap_link.dart' show HelioStrapLink;
 import 'data/db.dart';
 import 'data/backup_extras.dart' show settingsRestoredSignal;
 import 'l10n/app_localizations.dart';
@@ -32,18 +34,21 @@ import 'ui2/onboarding/welcome.dart';
 import 'ui2/profile/alarm.dart';
 import 'ui2/profile/profile.dart';
 import 'ui2/screens/ai_briefing.dart';
+import 'ui2/screens/athlete_type.dart';
 import 'ui2/screens/calm_breathing.dart';
 import 'ui2/screens/what_changed.dart';
 import 'ui2/screens/health_screen.dart';
 import 'ui2/screens/home_screen.dart';
 import 'ui2/screens/journal_compose.dart';
 import 'ui2/screens/log_workout.dart';
+import 'models/activity_suggestion.dart' show ActivityKind;
 import 'ui2/screens/detected_activities.dart';
 import 'ui2/screens/nutrition_screen.dart';
 import 'ui2/screens/sleep_tab.dart';
 import 'ui2/screens/wellness_screen.dart';
 import 'ui2/screens/workout_screen.dart';
-import 'ui2/ui2.dart';
+import 'ui2/ui2.dart'
+    show AppShell, C, F, P, Pressable, R, S, ShellDomain, buildTheme, maybeShowWhatsNew;
 import 'ui2/guides/guide_runner.dart';
 import 'ui2/profile/settings.dart' show MoreSettings;
 import 'ui2/guides/guide_dim.dart';
@@ -63,6 +68,14 @@ bool screenReadsForeground(AppLifecycleState? state) =>
     state != AppLifecycleState.hidden &&
     state != AppLifecycleState.paused &&
     state != AppLifecycleState.detached;
+
+/// A wearable that sends its detail only live has its night recorded from here
+/// (`ble/night_stream.dart`), at launch and on every return to the app. A no-op
+/// unless its switch is on.
+void armNights() {
+  unawaited(GarminLink.instance.armNight());
+  unawaited(HelioStrapLink.instance.armNight());
+}
 
 class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
@@ -147,6 +160,7 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
     if (state == AppLifecycleState.resumed) {
       AppLock.instance.onResume();
       unawaited(LocalDb.setForeground(true));
+      armNights();
       app.resumeDerivationRetention();
       // The user may have flipped our notification switch either way in OS
       // Settings while we were backgrounded. Drop the cached authorization
@@ -161,6 +175,7 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
       // currently unreadable.
       unawaited(context.read<CoachConfig>().refreshKeyOnResume());
       app.maybeFinishFromLiveActivity();
+      unawaited(app.retryRouteAfterSettings());
       unawaited(app.maybeStopBreathingFromLiveActivity());
       app.refreshAppStatus(); // re-check OTA + admin banner on every foreground
       app.runCadenceChecks(); // evening wind-down / weekly recap nudges (best-effort)
@@ -177,6 +192,7 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
       // already-running process (openAppWhenRun doesn't guarantee a fresh
       // launch) — the constructor-time check alone would miss that case.
       unawaited(app.checkPendingSiriRoute());
+      unawaited(app.syncExerciseClips());
       // Backups run on foreground, when due — there is no background scheduler
       // that works on both platforms, and a schedule that claims "daily" while
       // delivering whenever the OS feels like it is worse than one that is
@@ -191,7 +207,8 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
       // repository read) and it is what stops a week-old readiness sitting on
       // a lock screen looking current.
       unawaited(WidgetService.refresh(app.repo));
-      if (app.isPaired) app.openSession();
+      // Also with no band paired: it lifts the background hold on derivation.
+      app.openSession();
       app.startScaleWatcher();
     } else if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
@@ -417,6 +434,7 @@ class _InitFailed extends StatelessWidget {
   Widget build(BuildContext c) {
     final p = P.of(c);
     final app = c.watch<AppState>();
+    final l = AppLocalizations.of(c);
     return Scaffold(
       backgroundColor: p.bg,
       body: SafeArea(
@@ -427,13 +445,13 @@ class _InitFailed extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('OpenStrap could not start',
+                Text(l?.initFailedTitle ?? 'OpenStrap could not start',
                     style: F.t2.copyWith(color: p.ink)),
                 const SizedBox(height: 8),
                 Text(
-                  'Your data is still on this device — nothing was deleted. '
-                  'This is a start-up step failing, and it will fail the same '
-                  'way each launch until it is fixed.',
+                  l?.initFailedBody ??
+                      'Your data is still on this device. Nothing was '
+                          'deleted. A start-up step failed.',
                   style: F.body.copyWith(color: p.ink2, height: 1.5),
                 ),
                 const SizedBox(height: 16),
@@ -445,14 +463,16 @@ class _InitFailed extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: SelectableText(
-                    app.initError ?? 'No error was recorded.',
+                    app.initError ??
+                        l?.initFailedNoError ??
+                        'No error was recorded.',
                     style: F.cap.copyWith(color: p.ink2),
                   ),
                 ),
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: app.retryInit,
-                  child: const Text('Try again'),
+                  child: Text(l?.homeTryAgain ?? 'Try again'),
                 ),
               ],
             ),
@@ -533,7 +553,7 @@ ShellDomain domainForRoute(String route) => switch (routePath(route)) {
       // The alarm safety notifications and the alarm-fired note: the alarm
       // lives on the Sleep tab now.
       kRouteAlarm => ShellDomain.sleep,
-      kRouteRecap => ShellDomain.health,
+      kRouteRecap || kRouteAthleteType => ShellDomain.health,
       _ => ShellDomain.today,
     };
 
@@ -567,9 +587,9 @@ Widget? screenForRoute(String route) => switch (routePath(route)) {
       kRouteWater => const NutritionScreen(page: true),
       // The medication reminder lands on the checklist itself: Wellness is a
       // pushed page now, so the sub-tab is a constructor argument.
-      kRouteMeds => const WellnessScreen(initialTab: WellnessScreen.medsTab),
+      kRouteMeds => const WellnessScreen(tab: WellnessScreen.medsTab),
       kRouteHabits =>
-        const WellnessScreen(initialTab: WellnessScreen.habitsTab),
+        const WellnessScreen(tab: WellnessScreen.habitsTab),
       // The detected bout, with the three answers to it: log it, adjust the
       // times first, or say it never happened. PUSHED by `_consume`, so every
       // tap builds a fresh one and the id reaches it.
@@ -586,6 +606,7 @@ Widget? screenForRoute(String route) => switch (routePath(route)) {
       // findings, which the app has been computing every night and delivering
       // only as a notification you could dismiss into nothing.
       kRouteRecap => const WhatChangedScreen(),
+      kRouteAthleteType => const AthleteTypeScreen(),
       _ => null,
     };
 
@@ -738,7 +759,8 @@ class _ShellState extends State<AppMainShell> implements GuideShellLink {
     // SELECT, not watch: a bool that flips twice a workout, not the ~1 Hz
     // AppState tick.
     final live = context.select<AppState, bool>((a) => a.activeWorkout != null);
-    return AppShell(
+    return PendingReview(ActivityKind.workout, (context, n) => AppShell(
+      waiting: {if (n > 0) ShellDomain.activity: reviewText(context, n)},
       initial: _domain,
       selection: _selection,
       banner: live ? const _LiveSessionBar() : null,
@@ -756,7 +778,7 @@ class _ShellState extends State<AppMainShell> implements GuideShellLink {
         ShellDomain.activity => const WorkoutScreen(),
         ShellDomain.health => const HealthScreen(),
       },
-    );
+    ));
   }
 }
 
@@ -785,15 +807,40 @@ class _LiveSessionBar extends StatelessWidget {
   static Activity? _activityFor(AppState app) => activityByName(
       LiveDraft.current?.activityKey ?? app.activeWorkout?.type);
 
+  /// A second tap while the history loads would open a second live screen on
+  /// the same session, and both write its sets.
+  static bool _opening = false;
+
   Future<void> _resume(BuildContext c) async {
     final app = c.read<AppState>();
-    final draft = LiveDraft.current;
     final a = _activityFor(app);
-    if (a == null) return;
+    if (a == null || _opening) return;
+    final draft = LiveDraft.currentOrOpen(a, app.activeWorkout?.startTime);
+    final session = app.activeWorkout?.workoutId;
     final nav = Navigator.of(c);
+    final messenger = ScaffoldMessenger.maybeOf(c);
+    final failed = AppLocalizations.of(c)?.activityLoadFailed ??
+        'Could not load activities. Try again.';
     // The lifter's previous and best. Absent renders as "First time on this
     // lift", which would be a false claim on a resumed session.
-    final history = await loadSetHistory();
+    final Map<String, SetHistory> history;
+    _opening = true;
+    try {
+      history = await loadSetHistory();
+      await fillDraftSets(draft, session);
+    } catch (_) {
+      // Not opened on an empty log: its next write would replace the sets.
+      messenger?.showSnackBar(SnackBar(content: Text(failed)));
+      return;
+    } finally {
+      _opening = false;
+    }
+    // Ended, or replaced by another, while the history loaded: a screen for
+    // this one must not attach to that.
+    if (app.activeWorkout?.workoutId != session ||
+        !identical(LiveDraft.current, draft)) {
+      return;
+    }
     await nav.push(MaterialPageRoute<void>(
       builder: (_) => liveFor(a,
           private: draft?.private,
@@ -807,27 +854,29 @@ class _LiveSessionBar extends StatelessWidget {
     final p = P.of(c);
     final app = c.read<AppState>();
     final a = _activityFor(app);
+    final l = AppLocalizations.of(c);
     // A session the app is holding but this build cannot draw — an older
     // build's type key, say. Never nothing: the bar is the ONLY control that
     // can end an open session, and hiding it left the workout open forever
     // with every later one refused. Offer the one action that is certainly
     // right rather than a button that opens the wrong screen.
     if (a == null) {
+      final finish =
+          l?.shellSessionRunningFinish ?? 'Session running — tap to finish';
       return Container(
         decoration: BoxDecoration(
           color: p.card,
           border: Border(top: BorderSide(color: p.line)),
         ),
         child: Pressable(
-          semanticLabel: 'Finish the session that is still running',
+          semanticLabel: finish,
           onTap: () => app.stopWorkout(),
           child: Padding(
             padding:
                 const EdgeInsets.symmetric(horizontal: S.x4, vertical: S.x3),
             child: Row(children: [
               Expanded(
-                child: Text('Session running — tap to finish',
-                    style: F.body.copyWith(color: p.ink)),
+                child: Text(finish, style: F.body.copyWith(color: p.ink)),
               ),
               Icon(LucideIcons.square, size: 18, color: p.ink3),
             ]),
@@ -835,13 +884,15 @@ class _LiveSessionBar extends StatelessWidget {
         ),
       );
     }
+    final name = a.displayName(c);
     return Container(
       decoration: BoxDecoration(
         color: p.card,
         border: Border(top: BorderSide(color: p.line)),
       ),
       child: Pressable(
-        semanticLabel: 'Back to your ${a.name.toLowerCase()} session',
+        semanticLabel:
+            l?.shellBackToSession(name) ?? 'Back to your $name session',
         onTap: () => _resume(c),
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -859,12 +910,12 @@ class _LiveSessionBar extends StatelessWidget {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(a.name,
+                    Text(name,
                         style: F.body.copyWith(
                             color: p.ink, fontWeight: FontWeight.w600),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
-                    Text('Session running',
+                    Text(l?.shellSessionRunning ?? 'Session running',
                         style: F.over.copyWith(color: p.ink3)),
                   ]),
             ),

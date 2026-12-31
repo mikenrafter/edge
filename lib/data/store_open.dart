@@ -53,7 +53,7 @@ bool isTransientStoreError(Object error) {
 final _transientOpenError = RegExp(
   r'database is locked|database table is locked|sqlite_busy|sqlite_locked'
   r'|disk is full|sqlite_full|disk i/o error|sqlite_ioerr'
-  r'|unable to open database file|sqlite_cantopen',
+  r'|unable to open database file|sqlite_cantopen|open_failed',
 );
 
 /// Caller holds main's commit gate if a writer is open. SQLite reads the

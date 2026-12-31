@@ -146,7 +146,8 @@ void main() {
       if (progress.phase == 'sample_record' && ++page == 2) throw StateError('stop');
     };
     await expectLater(LocalDb.importFromDbFile(path, progress: progress), throwsStateError);
-    expect(progress.counts, isNot(contains('sample_record')));
+    expect(progress.counts['sample_record'], 400);
+    expect(progress.counts[LocalDb.kRestoreChangedRowsKey], 400);
     expect(progress.report.restored['sample'], 400);
     expect(progress.settings!.report.restored['sample'], 400);
     expect(await dest.query('sample_record'), hasLength(400));

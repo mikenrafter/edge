@@ -33,6 +33,7 @@
 // walk one LOCAL DAY at a time (the unit [NoopIngest] derives anyway) and read
 // each table for that day in pages.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
@@ -44,7 +45,6 @@ import '../compute/derivation_engine.dart';
 import '../compute/profile.dart';
 import '../compute/substrate.dart' show localDateLabel;
 import '../data/db.dart';
-import '../data/series_codec.dart';
 import 'import_container.dart';
 import 'noop_import.dart';
 import 'noop_ingest.dart';
@@ -100,7 +100,8 @@ class NoopBackupImporter {
     int? resetGeneration,
   }) async {
     if (!await File(path).exists()) {
-      throw const ImportFormatException('That backup could not be read.');
+      throw const ImportFormatException(
+          'That backup could not be read.', ImportFault.damaged);
     }
     Directory? scratch;
     try {
@@ -113,6 +114,7 @@ class NoopBackupImporter {
         throw ImportFormatException(
           'That backup\'s database could not be opened ($e). If it came off '
           'another phone, try exporting it again.',
+          ImportFault.damaged,
         );
       }
       try {
@@ -240,6 +242,7 @@ class NoopBackupImporter {
       throw ImportFormatException(
         'That database is not a NOOP backup — it has no `hrSample` table '
         '(found: ${tables.take(6).join(', ')}${tables.length > 6 ? '…' : ''}).',
+        ImportFault.notAnExport,
       );
     }
 
@@ -281,6 +284,7 @@ class NoopBackupImporter {
       throw const ImportFormatException(
         'That database has an `hrSample` table without the columns we read '
         '(`ts`, `bpm`), so there is no heart rate to import.',
+        ImportFault.notAnExport,
       );
     }
 
@@ -312,13 +316,15 @@ class NoopBackupImporter {
               '${corrupt.join(', ')}, and those are every table this app '
               'imports. There is nothing left to recover from this file; '
               'export a new backup from NOOP.'
-          : 'That NOOP backup holds no samples — there is nothing to import.');
+          : 'That NOOP backup holds no samples — there is nothing to import.',
+          _fault(corrupt), corrupt.join(', '));
     }
     final (minTs, maxTs) = span;
 
     final ingest = NoopIngest(profile, engine,
         onProgress: onProgress, resetGeneration: resetGeneration);
 
+    try {
     // Dates this device already holds, decided BEFORE any sample is read. The
     // engine would keep them anyway (its commit-time guard below stays), but
     // only after this walk had read and grouped every row of every day: a
@@ -386,6 +392,10 @@ class NoopBackupImporter {
         });
       }
 
+      // This day derives when the next one opens (or in finish), so it is
+      // marked and the complete day before it is not.
+      if (corrupt.isNotEmpty) ingest.incomplete = true;
+
       // Jump straight to the next local day holding a sample, so a gap between
       // export spans (or one stray early row) is not walked an empty day at a
       // time. Only when every live table can seek its key: without that, this
@@ -429,12 +439,15 @@ class NoopBackupImporter {
               '${corrupt.join(', ')}, and those are every table this app '
               'imports. There is nothing left to recover from this file; '
               'export a new backup from NOOP.'
-          : 'That NOOP backup holds no samples we could read.');
+          : 'That NOOP backup holds no samples we could read.',
+          _fault(corrupt), corrupt.join(', '));
     }
     await ingest.finish();
-    return NoopImportResult(ingest.days, ingest.rows, ingest.lateRows,
-        ingest.steps, ingest.strandedDates, corrupt,
-        Set.unmodifiable(ingest.keptDates), Map.unmodifiable(ingest.failedDates));
+    return NoopImportResult.of(ingest, corrupt);
+    } catch (e, st) {
+      Error.throwWithStackTrace(
+          NoopPartialImportException.wrap(e, ingest, corrupt), st);
+    }
   }
 
   /// Whether any readable table has a row of these devices in [from, to).
@@ -535,11 +548,16 @@ class NoopBackupImporter {
       // a backup exported mid-night left the rest of that night out. That edge
       // is the snapshot day's last sample, so the date is only held when this
       // backup has nothing later on it. Unknown edge: read it, as before.
-      final p = SeriesCodec.decodePayloadJson(row!['payload_json']);
-      if (p != null && p['import_snapshot'] == true) {
+      Object? p;
+      try {
+        p = jsonDecode(row!['payload_json'] as String);
+      } catch (_) {}
+      if (p is Map && p['import_snapshot'] == true) {
         final edge = (p['data_edge_sec'] as num?)?.toInt();
         final (_, to) = bounds[d]!;
+        // A day from a damaged file is read again too; the engine decides.
         if (edge == null ||
+            p['import_incomplete'] == true ||
             await _hasRowsIn(src, readable, ids, edge + 1, to)) {
           continue;
         }
@@ -811,3 +829,6 @@ class NoopBackupImporter {
   /// so far, but REAL is representable and must page correctly either way.
   static num? _raw(Object? v) => v is num ? v : null;
 }
+
+ImportFault _fault(Set<String> corrupt) =>
+    corrupt.isEmpty ? ImportFault.noSamples : ImportFault.corruptBackup;

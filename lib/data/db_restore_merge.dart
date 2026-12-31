@@ -39,9 +39,11 @@ Future<int> _ldbMergeRawArchive(
       await db.scopedTransaction((txn) async {
         await beforePageCommit(txn);
         final batch = txn.batch();
+        final reasons = <Object?>[];
         for (final r in page) {
           final hex = r['hex'];
           if (hex is! String) continue;
+          reasons.add(r['reason']);
           batch.insert(
             LocalDb.rawArchiveTable,
             LocalDb.rawArchiveRow(
@@ -58,9 +60,21 @@ Future<int> _ldbMergeRawArchive(
           copied++;
         }
         // An ignored insert (a frame already here) returns no row id.
-        added = (await batch.commit())
-            .where((id) => id is int && id > 0)
-            .length;
+        final ids = await batch.commit();
+        var redrivable = false;
+        for (var i = 0; i < ids.length; i++) {
+          final id = ids[i];
+          if (id is! int || id <= 0) continue;
+          added++;
+          redrivable |= LocalDb.redrivableArchiveReasons.contains(reasons[i]);
+        }
+        // The replay may already be done here. Unfinished rather than
+        // absent, so no day is locked before it has run again.
+        if (redrivable) {
+          LocalDb._dayRestores++;
+          await LocalDb.putComputeFreshness(
+              LocalDb.kArchiveRedriveKey, jsonEncode({'recovered': 0}), txn: txn);
+        }
       });
       onPageCommitted();
       onRowsAdded?.call(added);
@@ -385,6 +399,8 @@ _ldbRestoreAttachment(
       filters.add('NOT ($sourceTsMs IS NULL AND NOT (${numericSql(keyTime)}))');
     }
     if (t == 'day_result') {
+      filters.add('NOT EXISTS (SELECT 1 FROM temp._restore_snapshots p '
+          'WHERE p.day_id = CAST(${sourceColumn('day_id')} AS TEXT))');
       // The oracle compares interpolated strings, before destination
       // affinity can coerce a foreign TEXT version such as '0100' to 100.
       final newer = !tolerant && expressions.containsKey('computed_at')
@@ -538,6 +554,7 @@ _ldbRestoreAttachment(
               : Sqflite.firstIntValue(
                   await txn.rawQuery(changedSql, [lower, upper]),
                 );
+          if (t == 'day_result') await LocalDb._rearmDayUpgrades(txn);
           await insert(txn, insertSql, lower, upper);
           final wrote =
               Sqflite.firstIntValue(await txn.rawQuery('SELECT changes()')) ??
@@ -652,17 +669,29 @@ Future<
     next,
   })?
 >
-_ldbRestorePages(Database src, String t, {int limit = 2000}) async {
+_ldbRestorePages(Database src, String t, {int limit = 2000, bool tolerant = false}) async {
   final isArchive = t == SubstrateArchive.table;
-  final pageSize = isArchive ? 8 : limit;
+  var pageSize = isArchive ? 8 : limit;
   const rowidKey = '_rowid';
   var lastRowid = _kBeforeEveryRowid;
   final projection = isArchive ? SubstrateArchive.metaColumns.join(', ') : '*';
-  Future<List<Map<String, Object?>>> nextPage() => src.rawQuery(
-    'SELECT rowid AS $rowidKey, $projection FROM $t '
-    'WHERE rowid > ? ORDER BY rowid ASC LIMIT ?',
-    [lastRowid, pageSize],
-  );
+  // A salvage shrinks the page on a read error, to get every row up to
+  // the damaged one. ponytail: rows past it stay in the quarantined
+  // file; a backwards walk would reach the tail if that ever matters.
+  Future<List<Map<String, Object?>>> nextPage() async {
+    for (;;) {
+      try {
+        return await src.rawQuery(
+          'SELECT rowid AS $rowidKey, $projection FROM $t '
+          'WHERE rowid > ? ORDER BY rowid ASC LIMIT ?',
+          [lastRowid, pageSize],
+        );
+      } on DatabaseException {
+        if (!tolerant || pageSize == 1) rethrow;
+        pageSize ~/= 2;
+      }
+    }
+  }
 
   try {
     final first = await nextPage();
@@ -918,6 +947,7 @@ Future<int> _ldbCommitRestorePage(
       if (++ops >= chunkOps) await flush();
     }
 
+    if (t == 'day_result') await LocalDb._rearmDayUpgrades(txn);
     final rows = await prepare(txn, queue);
     if (rows == null) return;
     // REPLACE the beat set for a colliding second, don't patch it.
@@ -993,4 +1023,176 @@ Future<int> _ldbCommitRestorePage(
   onPageCommitted();
   addChanged(t, pageChanged);
   return copied;
+}
+
+/// Neither the attached copy nor the page writer touches snapshot days.
+/// Use the measured day this build can serve, even if its version is older
+/// than the import. Recheck local measurements inside the write transaction.
+Future<void> _ldbTakeOverSnapshots(
+  Database db,
+  Database src,
+  Set<String> days,
+  Map<int, int> mapping,
+  Future<Set<String>> Function(String) destCols,
+  Future<void> Function(Transaction) beforePageCommit,
+  void Function() onPageCommitted,
+  void Function(String, String, int, int) record,
+) async {
+  const series = LocalDb._snapshotSeries;
+  Map<String, Object?> translate(Map<String, Object?> row) {
+    final version = mapping[row['algo_version']];
+    return version == null ? row : {...row, 'algo_version': version};
+  }
+
+  Future<Set<String>> srcCols(String t) async => {
+        for (final c in await src.rawQuery('PRAGMA table_info($t)'))
+          '${c['name']}',
+      };
+  final dayCols = await srcCols('day_result');
+  if (dayCols.isEmpty) return;
+  String flag(String c) => dayCols.contains(c) ? c : '0 AS $c';
+  final cols = {
+    for (final t in ['day_result', ...series])
+      if ((await srcCols(t)).isNotEmpty) t: await destCols(t),
+  };
+  for (final day in days) {
+    final headers = await src.rawQuery(
+        'SELECT algo_version, ${flag('computed_at')}, ${flag('finalized')}, '
+        '${flag('skipped')}, ${flag('partial')}, payload_json LIKE ${LocalDb._importedPayloadLike} AS snap '
+        'FROM day_result WHERE day_id = ?',
+        [day]);
+    if (headers.any((h) => h['algo_version'] is! int)) continue;
+    // Compare in this store's numbering, including the stamp left by a
+    // one-shot rescale. Apply the same translation to the rows we install.
+    final rows = [for (final h in headers) translate(h)];
+    // Only the row this build will serve, whole and as final as the
+    // snapshot. A newer build's headline-only row stays out, and so does an
+    // older import. A whole one refuses the day: a one-shot rescore there
+    // changes the series and leaves the stamp.
+    if (rows.any((h) =>
+        (h['algo_version'] as int) > LocalDb._servedAlgoCeiling &&
+        h['partial'] != 1)) {
+      continue;
+    }
+    final readable = [
+      for (final h in rows)
+        if ((h['algo_version'] as int) <= LocalDb._servedAlgoCeiling) h,
+    ];
+    if (readable.isEmpty) continue;
+    final served = readable.reduce((a, b) =>
+        (a['algo_version'] as int) > (b['algo_version'] as int) ? a : b);
+    final version = served['algo_version'] as int;
+    if (served['snap'] == 1 ||
+        served['finalized'] != 1 ||
+        served['partial'] == 1 ||
+        served['skipped'] == 1) {
+      continue;
+    }
+    final incoming = {
+      for (final MapEntry(key: t, value: dest) in cols.entries)
+        t: [
+          for (final row in await src.query(t,
+              where: '${t == 'day_result' ? 'day_id' : 'date'} = ?',
+              whereArgs: [day]))
+            {
+              for (final e in row.entries)
+                if (dest.contains(e.key)) e.key: e.value,
+            },
+        ],
+    };
+    for (final t in ['day_result', 'metric_series_version']) {
+      if (incoming.containsKey(t)) {
+        incoming[t] = incoming[t]!.map(translate).toList();
+      }
+    }
+    final carried = {
+      for (final h in readable)
+        if (h['snap'] != 1) h['algo_version'],
+    };
+    incoming['day_result']!
+        .removeWhere((r) => !carried.contains(r['algo_version']));
+    // The series carry no version of their own, so they must be known to be
+    // that row's. A rescale writes a later row over an older stamp; a row
+    // the stamp's own version was written after is not one.
+    final stamp = incoming['metric_series_version']?.firstOrNull;
+    final stamped = stamp?['algo_version'];
+    if (stamp == null
+        ? rows.length > 1
+        : (stamp['source'] ?? 'band') != 'band' ||
+            stamped is! int ||
+            stamped > version ||
+            rows.any((h) =>
+                h['algo_version'] == stamped &&
+                (h['computed_at'] as num? ?? 0) >
+                    (served['computed_at'] as num? ?? 0))) {
+      continue;
+    }
+    final changed = <String, int>{};
+    await db.scopedTransaction((txn) async {
+      await beforePageCommit(txn);
+      // This device has its own row, maybe derived in the meantime.
+      // An older empty marker is not one.
+      final own = await txn.query('day_result',
+          columns: ['day_id'],
+          where: 'day_id = ? AND payload_json NOT LIKE ${LocalDb._importedPayloadLike} '
+              'AND (skipped = 0 OR finalized = 1 OR algo_version >= ?)',
+          whereArgs: [day, version],
+          limit: 1);
+      if (own.isNotEmpty) return;
+      Map? bundle(List<Map<String, Object?>> from) {
+        if (from.isEmpty) return null;
+        try {
+          return jsonDecode('${from.first['payload_json']}') as Map;
+        } catch (_) {
+          return null; // unreadable: no night window to compare
+        }
+      }
+
+      final previous = bundle(await txn.query('day_result',
+          columns: ['payload_json'],
+          where: 'day_id = ? AND algo_version <= ?',
+          whereArgs: [day, LocalDb._servedAlgoCeiling],
+          orderBy: 'algo_version DESC',
+          limit: 1));
+      for (final MapEntry(key: t, value: add) in incoming.entries) {
+        changed[t] = await _ldbCountChangingRows(
+            txn, t, await _ldbPrimaryKeyColumns(txn, t), add, (_) => false);
+      }
+      await txn.delete('day_result',
+          where: 'day_id = ? AND payload_json LIKE ${LocalDb._importedPayloadLike}',
+          whereArgs: [day]);
+      for (final t in series) {
+        await txn.delete(t, where: 'date = ?', whereArgs: [day]);
+      }
+      final batch = txn.batch();
+      for (final MapEntry(key: t, value: add) in incoming.entries) {
+        for (final row in add) {
+          batch.insert(t, row, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+      await batch.commit(noResult: true);
+      await LocalDb._rearmDayUpgrades(txn);
+      await ActivityStore.queueNapsCoveredBy(
+          txn,
+          day,
+          bundle([
+                for (final row in incoming['day_result']!)
+                  if (row['algo_version'] == version) row,
+              ]) ??
+              const {},
+          previous: previous);
+      // Naps decided here go into the new bundle too.
+      if ((await txn.query('sleep_nap',
+              columns: ['day_id'],
+              where: 'day_id = ?',
+              whereArgs: [day],
+              limit: 1))
+          .isNotEmpty) {
+        await ActivityStore.markDayChanged(txn, day);
+      }
+    });
+    onPageCommitted();
+    if (changed.isEmpty) continue;
+    changed.forEach((t, n) => record(day, t, incoming[t]!.length, n));
+  }
 }

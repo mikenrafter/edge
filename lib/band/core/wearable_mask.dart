@@ -2,8 +2,7 @@ import 'metric_class.dart';
 
 /// A missing column or method leaves the original day untouched.
 typedef WearableClasses = MetricClass Function(String key)? Function(
-  String? family,
-);
+  String? family, {Object? rawNight});
 
 /// A stored day as the native cards (Today, Sleep, Strain) may show it: on a
 /// wearable's day, every scalar its column serves as Estimated is taken out,
@@ -21,7 +20,7 @@ Map<String, dynamic> withoutWearableEstimates(
   Map<String, dynamic> b, {
   required WearableClasses wearableClasses,
 }) {
-  final of = wearableClasses(b['device_family'] as String?);
+  final of = wearableClasses(b['device_family'] as String?, rawNight: b['raw_night']);
   final scalars = b['scalars'];
   if (of == null || scalars is! Map) return b;
   // A row the column serves as unavailable is not this wearable's number

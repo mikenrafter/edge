@@ -4,10 +4,12 @@ Future<bool> _ldbHasLiveCoverageWindow(
   DatabaseExecutor db,
   int startTs,
   int endTs,
+  String source,
 ) async {
   final r = await db.rawQuery(
-    'SELECT 1 FROM live_coverage WHERE start_ts = ? AND end_ts = ? LIMIT 1',
-    [startTs, endTs],
+    'SELECT 1 FROM live_coverage WHERE start_ts <= ? AND end_ts >= ? '
+    'AND source = ? AND device_id = ? LIMIT 1',
+    [startTs, endTs, source, LocalDb.kPrimaryDeviceId],
   );
   return r.isNotEmpty;
 }

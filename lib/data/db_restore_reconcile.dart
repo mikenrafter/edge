@@ -58,13 +58,15 @@ _ldbRestoreRaces(
       // Finalization is one-way: a finalized local race is a record and is
       // never replaced by an import, not even a newer backup's unfinalized
       // copy. Discarded is an explicit local decision and always wins too.
-      if (r['status'] == 'discarded' || r['finalized_at'] != null) {
+      // The exception is a finalized race an interrupted import left without
+      // all its segments: the next import has to be able to finish it.
+      final planned = plannedHyroxSegments(r['plan_json']);
+      final cutOff = planned != null && (haveHyroxSegments[id] ?? 0) < planned;
+      if (r['status'] == 'discarded' ||
+          (r['finalized_at'] != null && !cutOff)) {
         protectedHyrox.add(id);
       }
-      final planned = plannedHyroxSegments(r['plan_json']);
-      if (planned == null || (haveHyroxSegments[id] ?? 0) < planned) {
-        continue; // an interrupted import: let the next one finish it
-      }
+      if (planned == null || cutOff) continue;
       hyroxLastEdit[id] = (r['updated_at'] as num?)?.toInt() ?? 0;
     }
   } on DatabaseException {
@@ -136,13 +138,15 @@ _ldbRestoreRaces(
       final id = '${r['id']}';
       // Same rule as hyrox: finalization is one-way, so a finalized local
       // race is never replaced by an import, however new.
-      if (r['status'] == 'discarded' || r['finalized_at'] != null) {
+      // The exception is a finalized race an interrupted import left without
+      // all its segments: the next import has to be able to finish it.
+      final planned = plannedSegments(r['plan_json']);
+      final cutOff = planned != null && (haveSegments[id] ?? 0) < planned;
+      if (r['status'] == 'discarded' ||
+          (r['finalized_at'] != null && !cutOff)) {
         protectedTriathlons.add(id);
       }
-      final planned = plannedSegments(r['plan_json']);
-      if (planned == null || (haveSegments[id] ?? 0) < planned) {
-        continue; // an interrupted import: let the next one finish it
-      }
+      if (planned == null || cutOff) continue;
       triLastEdit[id] = (r['updated_at'] as num?)?.toInt() ?? 0;
     }
   } on DatabaseException {

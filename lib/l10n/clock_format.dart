@@ -125,6 +125,13 @@ String formatClock(int hour, int minute) {
       : '$h:$mm $period';
 }
 
+/// Start, middle and end of a midnight-to-midnight chart axis.
+List<String> dayAxisLabels() => [
+  formatClock(0, 0),
+  formatClock(12, 0),
+  use24HourClock ? '24:00' : formatClock(0, 0),
+];
+
 /// The time of day of [d], as [formatClock].
 String formatClockOf(DateTime d) => formatClock(d.hour, d.minute);
 
@@ -135,7 +142,7 @@ String formatClockMinute(int minuteOfDay) {
 }
 
 /// The time picker only takes `alwaysUse24HourFormat` as a way to force
-/// 24-hour; `false` leaves a 24-hour-native locale (de, es, fr, pt) on its 24-hour
+/// 24-hour; `false` leaves a 24-hour-native locale (de, es, fr, it, pt, ru) on its 24-hour
 /// dial. When the clock resolves to 12-hour this hands those locales the same
 /// translations with a 12-hour order, so pickers match [formatClock].
 class ClockMaterialLocalizationsDelegate
@@ -145,7 +152,7 @@ class ClockMaterialLocalizationsDelegate
 
   // ponytail: only the 24-hour-native languages the app ships; a new one
   // falls through to the stock delegate (24-hour dial) until listed here.
-  static const _langs = {'de', 'es', 'fr', 'pt'};
+  static const _langs = {'de', 'es', 'fr', 'it', 'pt', 'ru'};
 
   @override
   bool isSupported(Locale locale) =>
@@ -159,7 +166,9 @@ class ClockMaterialLocalizationsDelegate
     final make = switch (n) {
       'de' => _De12.new,
       'es' => _Es12.new,
+      'it' => _It12.new,
       'pt' => _Pt12.new,
+      'ru' => _Ru12.new,
       _ => _Fr12.new,
     };
     return SynchronousFuture(make(
@@ -188,4 +197,6 @@ mixin _TwelveHour on GlobalMaterialLocalizations {
 class _De12 = MaterialLocalizationDe with _TwelveHour;
 class _Es12 = MaterialLocalizationEs with _TwelveHour;
 class _Fr12 = MaterialLocalizationFr with _TwelveHour;
+class _It12 = MaterialLocalizationIt with _TwelveHour;
 class _Pt12 = MaterialLocalizationPt with _TwelveHour;
+class _Ru12 = MaterialLocalizationRu with _TwelveHour;

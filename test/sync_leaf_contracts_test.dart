@@ -740,7 +740,7 @@ void main() {
       expect(_old(under).existsSync(), isFalse);
     });
 
-    test('clear empties both files without waiting for queued lines', () async {
+    test('clear drains queued lines before emptying both files', () async {
       final dir = await _tempDir();
       _old(dir).writeAsStringSync('older');
       final log = _logIn(dir);
@@ -750,10 +750,12 @@ void main() {
         for (var i = 0; i < 900; i++) log.write('$i'),
       ]).then((_) => drained = true);
       await log.clear();
-      expect(drained, isFalse);
+      expect(drained, isTrue);
       expect(_old(dir).existsSync(), isFalse);
       await queued;
-      expect(_live(dir).readAsLinesSync().last, '899');
+      expect(_live(dir).readAsLinesSync(), isEmpty);
+      await log.write('after');
+      expect(_live(dir).readAsLinesSync(), ['after']);
     });
 
     test('a stalled disk drops lines past 1,000, then recovers', () async {

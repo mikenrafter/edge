@@ -80,7 +80,7 @@ void main() {
       }
       if (auxiliary != null) {
         await db.execute('CREATE TABLE $auxiliary(algo_version INTEGER)');
-        await db.execute('INSERT INTO $auxiliary VALUES(159)');
+        await db.execute('INSERT INTO $auxiliary VALUES(163)');
       }
       if (reading) {
         final second = SyntheticDay.sec(DateTime(2026, 7, 15, 8));
@@ -207,10 +207,10 @@ void main() {
   test('refusal_precedes_every_live_write', () async {
     for (final (input, state) in [
       (await source(schema: 67), isA<StoreUnknown>()),
-      (await source(version: 161), isA<StoreUnknown>()),
+      (await source(version: 163), isA<StoreUnknown>()),
       for (final t in kMainAlgorithmTables) (await source(auxiliary: t), isA<StoreUnknown>()),
       (await source(schema: 98, marked: true), isA<StoreNewerThanApp>()),
-      (await source(schema: 97, marked: true, ours: 160), isA<StoreNewerThanApp>()),
+      (await source(schema: 97, marked: true, ours: 165), isA<StoreNewerThanApp>()),
       (await source(schema: 98, marked: true, pilot: true, settings: true), isA<StoreFromPilot>()),
     ]) {
       await checkRefusalOnFreshAndEstablishedStores(input, state);
@@ -228,7 +228,7 @@ void main() {
   for (final (kind, fixture, message) in [
     ('unknown schema', () => source(schema: 67, version: 158), unknown),
     ('malformed version zero', () => source(schema: 0, version: 100), unknown),
-    ('newer main calculation', () => source(version: 161), newer),
+    ('newer main calculation', () => source(version: 163), newer),
     ('newer app', () => source(schema: 98, marked: true, version: 159), newer),
     ('pilot', () => source(pilot: true, version: 158), 'Your data has not been moved yet.'),
   ]) {
@@ -348,7 +348,7 @@ void main() {
       }
       await env.wipe();
       final ceiling = await LocalDb.instance;
-      for (final v in [157, 160, 158]) {
+      for (final v in [157, 165, 158]) {
         await ceiling.insert('day_result', _row(v, 40, 'version $v'));
       }
       for (final served in [158, 157]) {

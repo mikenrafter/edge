@@ -10,11 +10,14 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/recent_slice.dart';
 import 'package:openstrap_edge/data/storage_operation.dart';
 import 'package:openstrap_edge/support/issue_report.dart';
 import 'package:openstrap_edge/support/report_crypto.dart';
+import 'package:openstrap_edge/ui2/profile/profile.dart';
 import 'package:openstrap_edge/ui2/profile/report_issue.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:path/path.dart' as p;
@@ -143,6 +146,27 @@ void main() {
         plain);
   });
 
+  test('a zip that fails off thread keeps its error and leaves no file',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('zipfail');
+    addTearDown(() => dir.delete(recursive: true));
+    await expectLater(
+        writeReportZip('${dir.path}/r.zip',
+            draft: const ReportDraft(
+                category: ReportCategory.sync,
+                title: 't',
+                description: 'd',
+                includeDatabase: true),
+            meta: const {},
+            device: const {},
+            state: const {},
+            syncLog: '',
+            telemetry: const [],
+            databaseGz: File('${dir.path}/gone.db.gz')),
+        throwsA(isA<FileSystemException>()));
+    expect(dir.listSync(), isEmpty);
+  });
+
   test('report file creation holds the storage operation gate', () async {
     final dir = await Directory.systemTemp.createTemp('report_storage');
     addTearDown(() => dir.delete(recursive: true));
@@ -251,11 +275,12 @@ void main() {
     await tester.pumpAndSettle();
     const slice = 'Include the last 2 weeks of health data';
     const full = 'Full health database (share locally only)';
-    Switch sw(int i) => tester.widget<Switch>(find.byType(Switch).at(i));
+    OnOffSwitch sw(int i) =>
+        tester.widget<OnOffSwitch>(find.byType(OnOffSwitch).at(i));
     expect(find.text(slice), findsOneWidget);
     expect(find.text(full), findsOneWidget);
-    expect(sw(0).value, isFalse);
-    expect(sw(1).value, isFalse);
+    expect(sw(0).on, isFalse);
+    expect(sw(1).on, isFalse);
     expect(find.text('Create ticket'), findsOneWidget);
     expect(find.text('Share locally'), findsOneWidget);
     for (final path in reportPaths()) {
@@ -270,7 +295,7 @@ void main() {
 
     await tester.tap(find.text(slice));
     await tester.pumpAndSettle();
-    expect(sw(0).value, isTrue);
+    expect(sw(0).on, isTrue);
     expect(find.text('database_14d.db.gz'), findsOneWidget);
     expect(find.text('database.db.gz'), findsNothing);
     expect(ticket().onTap, isNotNull);
@@ -279,11 +304,16 @@ void main() {
     // list shows the full file instead of the slice.
     await tester.tap(find.text(full));
     await tester.pumpAndSettle();
-    expect(sw(1).value, isTrue);
+    expect(sw(1).on, isTrue);
     expect(ticket().onTap, isNull);
     expect(find.text(noUpload), findsOneWidget);
-    expect(sw(0).value, isTrue);
-    expect(sw(0).onChanged, isNull);
+    expect(sw(0).on, isTrue);
+    expect(
+        tester
+            .widget<SetRow>(find.ancestor(
+                of: find.text(slice), matching: find.byType(SetRow)))
+            .onTap,
+        isNull);
     expect(find.text('database.db.gz'), findsOneWidget);
     expect(find.text('database_14d.db.gz'), findsNothing);
 
@@ -291,6 +321,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(ticket().onTap, isNotNull);
     expect(find.text(noUpload), findsNothing);
+  });
+
+  testWidgets('Create ticket without a title says so beside the button',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390 * 3, 3000 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: const ReportIssueScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create ticket'));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.text('Add a title first.')),
+        findsOneWidget);
+  });
+
+  testWidgets('Back asks before dropping a typed report', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: const ReportIssueScreen()));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'sleep is wrong');
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard this report?'), findsOneWidget);
+  });
+
+  test('a sent report stays listed for as long as the server keeps its text',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final dir = await Directory.systemTemp.createTemp('sent');
+    addTearDown(() => dir.delete(recursive: true));
+    final blob = await File('${dir.path}/b').writeAsBytes([1]);
+    final now = DateTime.now();
+    await sendReport(
+        const {},
+        blob,
+        client: MockClient((_) async => http.Response(
+            jsonEncode({
+              'id': 'r-abc123',
+              'deleteToken': 't',
+              // With a database the encrypted file goes after 14 days.
+              'expiresAt':
+                  now.add(const Duration(days: 14)).toUtc().toIso8601String(),
+            }),
+            201)));
+    final kept = (await loadSentReports()).single;
+    expect(kept.deleteToken, 't');
+    expect(kept.expiresAt.isAfter(now.add(const Duration(days: 89))), isTrue);
+  });
+
+  test('a report saved with only the file date stays listed until the server '
+      'drops it', () async {
+    Map<String, Object?> entry(String id, int expiredDaysAgo) => {
+          'id': id,
+          'deleteToken': 't',
+          'expiresAt': DateTime.now()
+              .subtract(Duration(days: expiredDaysAgo))
+              .toUtc()
+              .toIso8601String(),
+        };
+    SharedPreferences.setMockInitialValues({
+      'issue_reports_sent': jsonEncode(
+          [entry('r-gone', 80), entry('r-old', 1), entry('r-other', 1)]),
+    });
+    final listed = await loadSentReports();
+    expect(listed.map((r) => r.id), ['r-old', 'r-other']);
+    // Deleting one rewrites the list; the other must not be extended again.
+    await deleteReport(listed.last,
+        client: MockClient((_) async => http.Response('', 204)));
+    final after = (await loadSentReports()).single;
+    expect(after.deleteToken, 't');
+    expect(after.expiresAt, listed.first.expiresAt);
   });
 
   testWidgets('tapping a sent report asks before deleting it', (tester) async {
@@ -307,7 +417,8 @@ void main() {
         theme: buildTheme(Brightness.light),
         home: const ReportIssueScreen()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('r-abc123'));
+    // The row copies the ID; only the Delete pill deletes.
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(find.text('Delete report r-abc123?'), findsOneWidget);
     await tester.tap(find.text('Keep it'));
@@ -438,6 +549,25 @@ void main() {
         'chunk_id': 'new', 'kind': 'k', 'status': 's',
         'created_at': recent * 1000, 'updated_at': recent * 1000,
       });
+      // A ms column: the old row is above any seconds cutoff and must still go.
+      for (final ts in [old, recent]) {
+        await db.insert('raw_archive_frames', {
+          'hash': Uint8List.fromList([ts % 256]), 'packet_type': 1,
+          'captured_at': ts * 1000, 'reason': 'test',
+        });
+      }
+      // A walk imported before the cutoff, its last GPS point after it, beside
+      // a walk of its own inside the window.
+      for (final (id, start) in [('old', old), ('new', recent)]) {
+        await db.insert('imported_workout', {
+          'uuid': id, 'start_ts': start, 'end_ts': recent, 'kind': 'walk',
+          'source': 'test',
+        });
+        await db.insert('workout_route', {
+          'session_id': id, 'seq': 0, 'ts_ms': recent * 1000,
+          'lat': 1.0, 'lng': 1.0,
+        });
+      }
       for (final day in ['2029-12-01', '2030-01-19']) {
         await db.insert('day_result', {
           'day_id': day, 'algo_version': 1, 'payload_json': '{}',
@@ -463,6 +593,13 @@ void main() {
           r['rec_ts']
       ], [recent, recent + 1]);
       expect(await counts(db), before, reason: 'live database untouched');
+      expect([
+        for (final r in await copy.query('raw_archive_frames'))
+          r['captured_at']
+      ], [recent * 1000]);
+      expect([
+        for (final r in await copy.query('workout_route')) r['session_id']
+      ], ['new'], reason: 'points go with their workout');
 
       // Fewer days of second-by-second data: only those tables shrink.
       final mid = nowSec - 5 * 86400;
@@ -504,5 +641,106 @@ void main() {
       expect((await copy.rawQuery('PRAGMA user_version')).first.values.first,
           LocalDb.schemaVersion);
     });
+
+    test('logs and workouts older than the window stay on the phone', () async {
+      final db = await LocalDb.instance;
+      final now = DateTime(2030, 1, 20, 12);
+      final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+      for (final (id, ts, day) in [
+        ('old', nowSec - 30 * 86400, '2029-12-21'),
+        ('new', nowSec - 86400, '2030-01-19'),
+      ]) {
+        await db.insert('journal', {'date': day, 'updated_at': ts});
+        await db.insert('cycle_log', {'date': day, 'kind': 'k'});
+        await db.insert('sessions', {
+          'id': id,
+          'start_ts': ts,
+          'type': 'run',
+          'status': 'done',
+          'created_at': ts,
+        });
+        await db.insert('workout_split',
+            {'session_id': id, 'km': 1, 'meters': 1000, 'duration_sec': 300});
+      }
+      addTearDown(() async {
+        for (final t in ['journal', 'cycle_log', 'sessions', 'workout_split']) {
+          await db.delete(t);
+        }
+      });
+      final path = await exportRecentSlice(now: now);
+      addTearDown(() => deleteDatabase(path));
+      final copy = await databaseFactory.openDatabase(path);
+      addTearDown(copy.close);
+      expect([for (final r in await copy.query('journal')) r['date']],
+          ['2030-01-19']);
+      expect([for (final r in await copy.query('cycle_log')) r['date']],
+          ['2030-01-19']);
+      expect([for (final r in await copy.query('sessions')) r['id']], ['new']);
+      expect([
+        for (final r in await copy.query('workout_split')) r['session_id']
+      ], ['new']);
+    });
+
+    test('a race armed long ago but run this week is in the report', () async {
+      final db = await LocalDb.instance;
+      final now = DateTime(2030, 1, 20, 12);
+      final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+      await db.insert('hyrox_session', {
+        'id': 'race',
+        'kind': 'k',
+        'preset': 'p',
+        'status': 'done',
+        'plan_json': '{}',
+        'start_ts': nowSec - 86400,
+        'created_at': nowSec - 40 * 86400,
+        'updated_at': nowSec - 86400,
+      });
+      addTearDown(() => db.delete('hyrox_session'));
+      final path = await exportRecentSlice(now: now);
+      addTearDown(() => deleteDatabase(path));
+      final copy = await databaseFactory.openDatabase(path);
+      addTearDown(copy.close);
+      expect([for (final r in await copy.query('hyrox_session')) r['id']],
+          ['race']);
+    });
+  });
+
+  test('the sync log leaves without serials or device addresses', () {
+    const log = '[HELLO gen5] serial=EXAMPLE0123 fw=1.2.3 battery=80%\n'
+        'OS autoConnect armed for 01234567-89AB-CDEF-0123-456789ABCDEF — waiting\n'
+        'connect: already connected to 01234567-89AB-CDEF-0123-456789ABCDEF — reusing.\n'
+        'OS autoConnect armed for 00:00:5E:00:53:01 — waiting\n'
+        '[PACK] battery pack identified: address=00:00:5e:00:53:02 name="EXAMPLE0123" attached=true\n'
+        '[BOOT gen5] Android native name present ("WHOOP EXAMPLE0123").\n'
+        'SET_ADVERTISING_NAME → "Example "band" name"\n'
+        '[hrs] pair: hrs: connecting to "Example 0123"\n'
+        'gate FAILED (serial=ok hw=BAD) at 12:34:56\n'
+        'service 0000180d-0000-1000-8000-00805f9b34fb';
+    expect(
+        redactHardwareIds(log),
+        '[HELLO gen5] serial=*** fw=1.2.3 battery=80%\n'
+        'OS autoConnect armed for *** — waiting\n'
+        'connect: already connected to *** — reusing.\n'
+        'OS autoConnect armed for *** — waiting\n'
+        '[PACK] battery pack identified: address=*** name="***" attached=true\n'
+        '[BOOT gen5] Android native name present ("***").\n'
+        'SET_ADVERTISING_NAME → "***"\n'
+        '[hrs] pair: hrs: connecting to "***"\n'
+        'gate FAILED (serial=ok hw=BAD) at 12:34:56\n'
+        'service 0000180d-0000-1000-8000-00805f9b34fb');
+  });
+
+  test('raw replies that hold a serial or a name are masked, others stay', () {
+    const hex = '24019145584d504c4530313233';
+    for (final op in ['91', '23', '97', '4c', '8d']) {
+      expect(redactHardwareIds('[RESP] op=0x$op inner=$hex'),
+          '[RESP] op=0x$op inner=***');
+    }
+    expect(redactHardwareIds('[RESP] op=0x22 inner=$hex'),
+        '[RESP] op=0x22 inner=$hex');
+    expect(redactHardwareIds('[HELLO gen5] rev3 fw=1.2.3 body=$hex'),
+        '[HELLO gen5] rev3 fw=1.2.3 body=***');
+    expect(redactHardwareIds('[HELLO gen5] body=unparsed'),
+        '[HELLO gen5] body=unparsed');
   });
 }

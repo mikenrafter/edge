@@ -33,8 +33,8 @@ class _FakePathProvider extends PathProviderPlatform {
 
 /// Hands back one CSV, in memory, the way the row asks for it (withData).
 class _Picker extends FilePicker {
-  _Picker(this.name, this.text);
-  final String name, text;
+  _Picker(this.name, this.text, this.path);
+  final String name, text, path;
   @override
   Future<FilePickerResult?> pickFiles({
     String? dialogTitle,
@@ -52,18 +52,19 @@ class _Picker extends FilePicker {
   }) async {
     final bytes = utf8.encode(text);
     return FilePickerResult(
-        [PlatformFile(name: name, size: bytes.length, bytes: bytes)]);
+        [PlatformFile(name: name, size: bytes.length, bytes: bytes, path: path)]);
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await Prefs.ensureLoaded();
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
-    final root = await Directory.systemTemp.createTemp('food_csv_ui_');
+    root = await Directory.systemTemp.createTemp('food_csv_ui_');
     PathProviderPlatform.instance = _FakePathProvider(root.path);
     LocalDb.dbName = 'openstrap_food_csv_ui_test.db';
     await databaseFactory.deleteDatabase(
@@ -77,11 +78,15 @@ void main() {
     t.view.physicalSize = const Size(1170, 8000);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
+    // The copy the android picker leaves in the cache.
+    final copy = File(p.join(root.path, 'file_picker', '1', 'mynetdiary.csv'))
+      ..createSync(recursive: true);
     FilePicker.platform = _Picker(
         'mynetdiary.csv',
         'Date,Meal,Name,Calories\n'
             '2026-03-05,Lunch,Apple,95\n'
-            '2026-03-05,Lunch,,100\n');
+            '2026-03-05,Lunch,,100\n',
+        copy.path);
     final app = AppState.forTesting();
     addTearDown(app.dispose);
     await t.pumpWidget(MultiProvider(
@@ -117,6 +122,7 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('mynetdiary.csv'), findsOneWidget);
+    expect(copy.existsSync(), isFalse);
     expect(find.textContaining('1 entry added'), findsWidgets);
     expect(find.textContaining('row 3: no food name'), findsOneWidget);
     final rows = await t.runAsync(

@@ -103,12 +103,19 @@ Future<int> _ldbDeleteImportedMeasurementsMissing(
 Future<void> _ldbPutImportedWorkouts(
   Transaction txn,
   List<Map<String, Object?>> rows,
+  Map<String, Set<String>> unread,
 ) async {
   final batch = txn.batch();
   for (final r in rows) {
+    final keep = unread['${r['uuid']}'] ?? const {};
+    final old = keep.isEmpty
+        ? null
+        : (await txn.query('imported_workout',
+                where: 'uuid = ?', whereArgs: [r['uuid']]))
+            .firstOrNull;
     batch.insert(
       'imported_workout',
-      r,
+      {...r, for (final c in keep) c: old?[c]},
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
@@ -127,6 +134,14 @@ Future<void> _ldbSupersedeImportedWorkout(
   String uuid,
   String sessionId,
 ) async {
+  await txn.rawUpdate(
+      'UPDATE sessions SET '
+      'entered_distance_m = COALESCE(entered_distance_m, '
+      '(SELECT distance_m FROM imported_workout WHERE uuid = ?)), '
+      'steps = COALESCE(steps, '
+      '(SELECT steps FROM imported_workout WHERE uuid = ?)) '
+      'WHERE id = ?',
+      [uuid, uuid, sessionId]);
   // A session that already has its own route keeps it whole: moving only
   // the non-colliding points would splice two routes into one.
   await txn.rawUpdate(

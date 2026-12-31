@@ -265,6 +265,10 @@ enum StepRunRejection {
   /// long its routine was asked to be. [CalibrationSession.finish] raises it.
   routineTooShort,
 
+  /// The band disconnected during the routine, so its count misses steps.
+  /// Raised by [CalibrationSession.finish], like [routineTooShort].
+  linkDropped,
+
   /// A gait routine whose band cadence is outside the walking range
   /// ([kGaitCadenceMinSpm]..[kGaitCadenceMaxSpm]). [categoryBand] ignores such
   /// a run, so saving it would count toward the fit without ever giving the

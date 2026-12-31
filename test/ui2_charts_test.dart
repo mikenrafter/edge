@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ui2/charts.dart';
 import 'package:openstrap_edge/ui2/grammar.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show metricValue;
+import 'package:openstrap_edge/ui2/screens/metric_detail.dart' show specOf;
 import 'package:openstrap_edge/ui2/theme.dart';
 
 /// Captures what a painter actually drew, so an axis claim can be checked
@@ -116,21 +117,6 @@ void main() {
       expect(minMaxColumns(const [], 300, identityY), isEmpty);
       expect(minMaxColumns(const [4.0], 300, identityY), hasLength(1));
       expect(minMaxColumns(const [1.0, 2.0], 0, identityY), isEmpty);
-    });
-  });
-
-  group('maxColumns', () {
-    test('bars aggregate to the column peak, never the mean', () {
-      final d = List<double>.filled(1000, 1.0);
-      d[500] = 50.0;
-      final out = maxColumns(d, 10);
-      expect(out, hasLength(10));
-      expect(out.reduce((a, b) => a > b ? a : b), 50.0);
-    });
-
-    test('a series that already fits is untouched', () {
-      final d = [1.0, 2.0, 3.0];
-      expect(identical(maxColumns(d, 10), d), isTrue);
     });
   });
 
@@ -258,6 +244,20 @@ void main() {
             closeTo(0.2, .2));
       });
 
+      test('a 0-1 ratio axis only draws gridlines two decimals can say', () {
+        for (final d in [
+          [0.03, 0.08],
+          [0.050, 0.058],
+        ]) {
+          final v = AxisSpec.of(d, format: axisFixed2)!.tickValues;
+          final labels = [for (final t in v) axisFixed2(t)];
+          for (var i = 0; i < v.length; i++) {
+            expect(double.parse(labels[i]), closeTo(v[i], 1e-9));
+          }
+          expect(labels.toSet().length, labels.length, reason: '$labels');
+        }
+      });
+
       test('an all-zero series never puts a negative number on a gridline', () {
         final s = AxisSpec.of(List.filled(7, 0.0))!;
         expect(s.min, 0);
@@ -381,6 +381,16 @@ void main() {
       final auto = _Rec();
       Bars([50.0], Colors.red).paint(auto, size);
       expect(auto.rrects.first.outerRect.height, closeTo(100, 1));
+    });
+
+    test('bars grow from zero on an axis that goes below it', () {
+      const signed = AxisSpec(min: -10, max: 10, format: axisInt);
+      final rec = _Rec();
+      Bars(const [-10.0, 0.0, 5.0], Colors.red, axis: signed).paint(rec, size);
+      final [low, zero, high] = [for (final r in rec.rrects) r.outerRect];
+      expect((low.top, low.bottom), (50, 100));
+      expect((zero.top, zero.bottom), (48, 50));
+      expect((high.top, high.bottom), (25, 50));
     });
   });
 
@@ -643,8 +653,9 @@ void main() {
       expect(find.textContaining('115–133 bpm'), findsOneWidget);
       expect(find.textContaining('171+ bpm'), findsOneWidget);
       expect(find.text('22 min'), findsOneWidget);
-      // A non-finite minute count is drawn as nothing, not as a crash.
-      expect(find.text('0 min'), findsOneWidget);
+      // A non-finite minute count is a dash, not a crash and not "0 min".
+      expect(find.text('—'), findsOneWidget);
+      expect(find.text('0 min'), findsNothing);
       // One spoken row per zone: name, range and minutes together.
       expect(
           find.bySemanticsLabel(
@@ -907,6 +918,13 @@ void main() {
       expect(metricValue('', 1.83), '1.8'); // LF/HF
       expect(metricValue('', 78.0), '78'); // readiness
       expect(metricValue('', 104.6), '105');
+    });
+
+    test('breathing variability, a 0-1 ratio, keeps two decimals', () {
+      String brv(double v) =>
+          metricValue('', v, decimals: specOf('brv').decimals);
+      expect(brv(0.04), '0.04');
+      expect(brv(0.06), isNot(brv(0.14)));
     });
 
     test('null is absent, never zero', () => expect(metricValue('bpm', null), ''));

@@ -107,11 +107,9 @@ void main() {
         'backfillReadinessCalibration -> putDayResult: DayResultWrite.readinessBackfill',
       ],
       'lib/import/whoop_import.dart': ['_buildAndWriteDay -> putDayResult: $snapshot'],
-      'lib/cloud/cloud_import.dart': ['_writeDay -> putDayResult: $snapshot'],
     });
     expect(outcomes, unorderedEquals([
       '_buildAndWriteDay: return write is Refused ? _DayWrite.keptExisting : _DayWrite.written;',
-      '_writeDay: return write is DayResultStored;',
       'backfillReadinessCalibration: if (write is Refused) continue;',
       'backfillStrainScale: if (write is Refused) {skipped++; continue;}',
     ]));

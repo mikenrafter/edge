@@ -52,6 +52,56 @@ void main() {
     expect(after['sessions'], hasLength(1));
   });
 
+  test('the timeline carries the onset of a night that starts before midnight',
+      () async {
+    int ms(int d, int h) => DateTime(2026, 12, d, h).millisecondsSinceEpoch;
+    Future<void> put(String day, int from, int to) => LocalDb.putDayResult(
+          dayId: day,
+          algoVersion: 15,
+          payloadJson: jsonEncode({
+            'scalars': {'rhr': 52.0},
+          }),
+          windowJson: jsonEncode({'onset_ms': from, 'offset_ms': to}),
+        );
+    await put('2026-12-10', ms(9, 23), ms(10, 7));
+    await put('2026-12-11', ms(10, 22), ms(11, 6));
+    await put('2026-12-12', ms(12, 1), ms(12, 8));
+    final repo = createLocalRepository(getProfileMap: () => const {});
+    expect((await repo.getDayTimeline('2026-12-10'))['tonight_onset_ts'],
+        ms(10, 22) ~/ 1000);
+    expect((await repo.getDayTimeline('2026-12-11'))['tonight_onset_ts'],
+        isNull, reason: 'that night began after midnight');
+  });
+
+  test('gen5 skin temperature is served in degrees, gen4 as stored', () async {
+    for (final (day, family) in [
+      ('2026-12-14', 'gen5'),
+      ('2026-12-15', 'gen4'),
+    ]) {
+      await LocalDb.putDayResult(
+        dayId: day,
+        algoVersion: 15,
+        payloadJson: jsonEncode({
+          'device_family': family,
+          'scalars': {'rhr': 52.0},
+          'series': {
+            'skin_temp_day': [
+              {'t': 1000, 'v': 180.0},
+            ],
+          },
+        }),
+        windowJson: '{}',
+      );
+    }
+    final repo = createLocalRepository(getProfileMap: () => const {});
+    expect((await repo.getDayTimeline('2026-12-14'))['skin_temp'], [
+      {'t': 1000, 'v': 1.8},
+    ]);
+    expect((await repo.getDayTimeline('2026-12-15'))['skin_temp'], [
+      {'t': 1000, 'v': 180.0},
+    ]);
+  });
+
   test(
     'step span at the end of the day before is not named after a midnight workout',
     () async {

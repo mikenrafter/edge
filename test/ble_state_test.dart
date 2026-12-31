@@ -321,16 +321,6 @@ void main() {
       expect(d.feed(0), isFalse);
       expect(d.regressions, 0);
     });
-
-    test('reseed replaces the last-seen counter without resetting the '
-        'lifetime regression count', () {
-      final d = CounterRegressionDetector(seedCounter: 100);
-      d.feed(10); // regression #1
-      expect(d.regressions, 1);
-      d.reseed(500);
-      expect(d.feed(600), isFalse); // ascending from the new seed
-      expect(d.regressions, 1); // lifetime count untouched by reseed
-    });
   });
 
   group('AckRetryPolicy (verified batch-ACK writes)', () {
@@ -736,6 +726,11 @@ void main() {
             .condition,
         BandCondition.syncStuck,
       );
+    });
+
+    test('50.44 is the same lock', () {
+      expect(isDataLockedFirmware('50.44.1.0'), isTrue);
+      expect(isDataLockedFirmware('50.41.1.0'), isFalse);
     });
 
     test('a 50.43 band that sends nothing is named by its firmware (#673)', () {
@@ -1160,6 +1155,13 @@ void main() {
     }
     for (final c in [null, 0, 6, 14, 133]) {
       expect(isLinkAuthRefusal(c), isFalse, reason: '$c');
+    }
+  });
+  test('isPeerPairingRemoved: code 14, and only from CoreBluetooth', () {
+    expect(isPeerPairingRemoved(apple: true, code: 14), isTrue);
+    expect(isPeerPairingRemoved(apple: false, code: 14), isFalse);
+    for (final c in [null, 6, 7, 15]) {
+      expect(isPeerPairingRemoved(apple: true, code: c), isFalse, reason: '$c');
     }
   });
   test('registrationAuthRetryDelay: retries a refused key twice, then stops', () {

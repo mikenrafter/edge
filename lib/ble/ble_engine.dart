@@ -589,17 +589,11 @@ enum _HpsTerminalKind {
 class _HpsTerminal {
   final _HpsTerminalKind kind;
   final String? reason;
-  final int successfulBursts;
-  final int records;
-  final int batches;
   final String? gapSummary;
 
   const _HpsTerminal({
     required this.kind,
     this.reason,
-    required this.successfulBursts,
-    required this.records,
-    required this.batches,
     this.gapSummary,
   });
 }
@@ -1166,19 +1160,6 @@ class BleEngine {
   /// — and every call site here just passes `'rec_ts_hw'` / `'counter_hw'`.
   final Future<int?> Function(String name)? cursorReader;
 
-  /// Which device's cursor namespace this engine reads and writes. Always
-  /// [LocalDb.kPrimaryDeviceId] until M2 gives every session its own id, and
-  /// it is a field rather than a literal so that change is a constructor
-  /// argument and not a hunt through the file. (`LocalDb.kPrimaryDeviceId` is
-  /// `''`, spelled out here rather than imported — see [cursorReader].)
-  ///
-  /// Unused in M0 on purpose: this engine drives one device and
-  /// `cursorReader`'s two call sites still pass the bare base name (the
-  /// caller composes the key — see [cursorReader]'s doc). M2's `DeviceSession`
-  /// seam is what reads this.
-  // ignore: unused_field
-  final String _cursorDeviceId = '';
-
   final DeviceState state = DeviceState();
 
   /// The device family every row this link produces is stamped with — `'gen4'`
@@ -1330,8 +1311,14 @@ class BleEngine {
   /// CLEANUP: 124 STOP, 139 OFF, 125 OFF — every member attempted, in order,
   /// whatever an earlier one answered. The caller clears its durable guard
   /// only when all three succeeded.
-  Future<List<EcgCommandOutcome>> ecgCleanup(EcgLease lease) =>
-      _runEcgList(lease, _ecgCleanupMembers);
+  Future<List<EcgCommandOutcome>> ecgCleanup(EcgLease lease) {
+    _ecgCleanups++;
+    return _runEcgList(lease, _ecgCleanupMembers);
+  }
+
+  // A PREPARE/START/RESTART list still running when a cleanup begins must
+  // write nothing more, or generation START lands after the STOP.
+  int _ecgCleanups = 0;
 
   /// The cleanup triplet under the READY recovery lease — callable only from
   /// inside [onReadyEcgRecovery]. Empty (nothing written) otherwise.
@@ -1350,8 +1337,11 @@ class BleEngine {
     List<_EcgMember> members,
   ) async {
     final out = <EcgCommandOutcome>[];
+    final cleanups = _ecgCleanups;
     for (final (label, opcode, build) in members) {
-      if (!ecgLeaseValid(lease)) {
+      final superseded = !identical(members, _ecgCleanupMembers) &&
+          cleanups != _ecgCleanups;
+      if (superseded || !ecgLeaseValid(lease)) {
         out.add(EcgCommandOutcome(label, opcode,
             written: false, succeeded: false));
         continue;
@@ -1569,6 +1559,10 @@ class BleEngine {
   /// cancel it.
   int _osArmSeq = 0;
 
+  /// The wait on the current arm and the band it is for, so a direct connect
+  /// that fails (and cancels the pending connect on its way out) can end it.
+  ({String remoteId, Completer<bool> done})? _osWait;
+
   /// Upper bounds on the two platform calls made under the op lock. They are
   /// chained on one queue, so a call that never returns would hold every later
   /// transport operation behind it, reconnects included.
@@ -1613,7 +1607,9 @@ class BleEngine {
     try {
       final adapter = await FlutterBluePlus.adapterState.first
           .timeout(const Duration(seconds: 5));
-      if (adapter != BluetoothAdapterState.on) {
+      // `unknown` falls through and arms, as in connect (edge#1367).
+      if (adapter != BluetoothAdapterState.on &&
+          adapter != BluetoothAdapterState.unknown) {
         _log('OS autoConnect: adapter is ${adapter.name} — waiting for it to '
             'come back (event-driven, max ${wait.inMinutes} min) instead of '
             'arming a connect that cannot succeed.');
@@ -1659,6 +1655,7 @@ class BleEngine {
     _log('OS autoConnect armed for $remoteId — waiting (max '
         '${wait.inMinutes} min) for the band to reappear.');
     final done = Completer<bool>();
+    _osWait = (remoteId: remoteId, done: done);
     final sub = device.connectionState.listen((s) {
       if (s == BluetoothConnectionState.connected && !done.isCompleted) {
         done.complete(true);
@@ -1673,6 +1670,7 @@ class BleEngine {
       if (!done.isCompleted) done.complete(false);
     });
     final ok = await done.future;
+    if (identical(_osWait?.done, done)) _osWait = null;
     await sub.cancel();
     poll.cancel();
     deadline.cancel();
@@ -1693,8 +1691,8 @@ class BleEngine {
       _log(cancelled
           ? 'OS autoConnect window ended without a link after ${waited}s '
               '— cancelled.'
-          : 'OS autoConnect window of a superseded loop ended after '
-              '${waited}s — a newer arm is live, not cancelling it.');
+          : 'OS autoConnect window ended after ${waited}s — its arm was '
+              'already cancelled or replaced, nothing to cancel.');
     } else {
       _log('OS autoConnect completed — running the normal setup path.');
     }
@@ -1792,10 +1790,6 @@ class BleEngine {
   /// What this link has been told and acknowledged. Tests only.
   @visibleForTesting
   LiveStreamIntent get debugLiveApplied => _liveApplied;
-
-  /// What the current owners call for on this link. Tests only.
-  @visibleForTesting
-  LiveStreamIntent get debugLiveDesired => _desiredLive();
 
   /// Whether any owner still wants the IMU stream. False once the last one has
   /// let go, i.e. the stream is about to stop.
@@ -2192,9 +2186,10 @@ class BleEngine {
   // handler can hold the queue while the next request goes out. A record
   // that arrived while no task of ours was open belongs to another client's
   // transfer whatever claim happens before the drainer reaches it.
-  final List<({Frame frame, int taskGen, bool owned})> _offloadFrames = [];
+  final List<({Frame frame, int taskGen, bool owned, int crc})> _offloadFrames =
+      [];
   // The drainer's current batch and how far it got (see _drainOffloadFrames).
-  List<({Frame frame, int taskGen, bool owned})>? _drainBatch;
+  List<({Frame frame, int taskGen, bool owned, int crc})>? _drainBatch;
   int _drainBatchNext = 0;
   bool _drainingOffloadFrames = false;
 
@@ -2812,6 +2807,19 @@ class BleEngine {
 
   bool get offloadActive => _offloadActive;
 
+  /// The last history task on this link ran to HISTORY_COMPLETE so recently
+  /// that [requestForegroundSync] is floored: refused because there is nothing
+  /// to do, not because the band could not be asked.
+  bool get foregroundSyncJustCompleted {
+    final d = _drain;
+    return d != null &&
+        !_offloadActive &&
+        d._complete &&
+        !d._taskTerminal &&
+        !BackfillPolicy.shouldRun(BackfillTrigger.foreground, _wallSecs(),
+            _lastBackfillAt, _emptyStreak);
+  }
+
   /// True once this connection's history hit the terminal `Stuck` boundary
   ///: a burst failed validation
   /// [kBurstValidationAttemptLimit] times and the abort went out. Nothing may
@@ -3059,7 +3067,9 @@ class BleEngine {
     // Any prior session is dead to us now — tear it down before a new one.
     await _teardownSession(intentional: true);
     try {
-      return await _doConnect(device, generationHint: generationHint);
+      final ok = await _doConnect(device, generationHint: generationHint);
+      if (!ok) _endOsWait(device.remoteId.str);
+      return ok;
     } catch (e) {
       // _doConnect guards its own known failure modes, but anything thrown
       // OUTSIDE those guards (e.g. the connectionState subscription setup, which
@@ -3070,9 +3080,23 @@ class BleEngine {
       // one failure exit.
       _log('connect failed (unhandled): $e');
       await _failConnect();
+      _endOsWait(device.remoteId.str);
       return false;
     }
   });
+
+  /// A failed direct connect disconnects the device, which also drops an armed
+  /// OS pending connect for it. End the wait on that arm so the reconnect loop
+  /// arms again now, not when the window runs out. The arm is spent, so the
+  /// wait must not send a disconnect of its own: it could hit a newer link.
+  void _endOsWait(String remoteId) {
+    final wait = _osWait;
+    if (wait == null || wait.remoteId != remoteId || wait.done.isCompleted) {
+      return;
+    }
+    _osArmSeq++;
+    wait.done.complete(false);
+  }
 
   /// Common exit for every failed-connect path: tear the half-built session
   /// down, drop to `idle`, AND RELEASE THE BAND CLAIM.
@@ -3120,7 +3144,10 @@ class BleEngine {
       // connect immediately makes Darwin reject it with generic "Bluetooth
       // must be turned on" text, forcing an unnecessary user retry.
       final adapter = await _readAdapterState();
-      if (adapter != 'on') {
+      // Still `unknown` after the wait is not proof the radio is off: connect
+      // anyway and let CoreBluetooth answer, or every retry stops here for as
+      // long as the cached state stays unknown (edge#1367).
+      if (adapter != 'on' && adapter != 'unknown') {
         final blocker = classifyBleBlocker(adapterState: adapter);
         if (blocker != null) {
           _noteBlocker(blocker);
@@ -3142,6 +3169,11 @@ class BleEngine {
       // silently forever against a stack that will never answer.
       final blocker = classifyBleBlocker(error: e);
       if (blocker != null) _noteBlocker(blocker);
+      if (e is FlutterBluePlusException &&
+          isPeerPairingRemoved(
+              apple: e.platform == ErrorPlatform.apple, code: e.code)) {
+        _recordBondRefusal();
+      }
       _log('connect failed: $e');
       await _failConnect();
       return false;
@@ -3984,7 +4016,7 @@ class BleEngine {
         await _failConnect();
         return false;
       }
-      _log('[BOOT gen5] Android native name present ("$name").');
+      _log('[BOOT gen5] Android native name present.');
     }
     // Family refinement: a recognized discriminator refines the stored type;
     // an unrecognized/null mapping is NOT by itself a rejection.
@@ -5001,6 +5033,11 @@ class BleEngine {
       _feedReconnectDetectors(
         timedOut: isTimeoutDisconnect(reason?.description),
       );
+      if (isPeerPairingRemoved(
+          apple: reason?.platform == ErrorPlatform.apple,
+          code: reason?.code)) {
+        _recordBondRefusal();
+      }
       _log('Link down (reason=${reason?.description ?? "unknown"}).');
     }
     // The caller (AppState) listens for the 'disconnected' phase to drive its
@@ -5699,6 +5736,23 @@ class BleEngine {
     }
   }
 
+  /// `decodeRecord(hex)?.ts` for a live frame, read off [inner] where the
+  /// layout is fixed: decodeRecord re-parses the hex and, for an R10, runs the
+  /// motion and step search over its IMU window only for it to be thrown away.
+  static int? _liveFrameTs(Uint8List inner, String hex) {
+    switch (inner[0]) {
+      case PacketType.realtimeImuStream:
+        return null; // raw-only, never a sample
+      case PacketType.realtimeData:
+        return inner.length >= 9 ? u32(inner, 2) : null;
+      case PacketType.realtimeRawData:
+        if (inner.length < 18) return null;
+        if (inner[1] == Record.r10) return u32(inner, 7);
+        if (!kKnownRecordVersions.contains(inner[1])) return null;
+    }
+    return decodeRecord(hex)?.ts;
+  }
+
   void _processImmediateFrame(Frame frame) {
     final pt = frame.packetType;
     // NOTE: metadata never reaches here — [FrameRoutePolicy] routes every
@@ -5713,15 +5767,19 @@ class BleEngine {
     if (pt == PacketType.realtimeData ||
         pt == PacketType.realtimeRawData ||
         pt == PacketType.realtimeImuStream) {
-      final liveHex = _innerHex(frame.inner);
-      // recTs = the frame's REAL device time (epoch sec) — cheap decode, for the
-      // ephemeral sink (e.g. spot-check buffering). Null if undecodable.
-      final liveTs = decodeRecord(liveHex)?.ts;
-      onLiveFrame?.call(
-        pt,
-        liveHex,
-        (liveTs != null && liveTs > 0) ? liveTs : null,
-      );
+      // The headless engine wires no live sink, so it skips the hex entirely.
+      final liveSink = onLiveFrame;
+      if (liveSink != null) {
+        final liveHex = _innerHex(frame.inner);
+        // recTs = the frame's REAL device time (epoch sec), for the ephemeral
+        // sink (e.g. spot-check buffering). Null if undecodable.
+        final liveTs = _liveFrameTs(frame.inner, liveHex);
+        liveSink(
+          pt,
+          liveHex,
+          (liveTs != null && liveTs > 0) ? liveTs : null,
+        );
+      }
       // WHOOP MG live filtered ECG (type 43, data revision 17). Parsed here,
       // delivered synchronously, never persisted by the engine — the ECG
       // owner keeps only the accepted window (RAM otherwise). A frame that
@@ -5824,7 +5882,14 @@ class BleEngine {
       return; // stale or closing session
     }
     final owned = _arrivesOwned(session);
-    _offloadFrames.add((frame: frame, taskGen: _historyTaskGen, owned: owned));
+    // `crc` is read NOW: the drainer can reach a HISTORY_START after later
+    // frames of its burst have already failed CRC.
+    _offloadFrames.add((
+      frame: frame,
+      taskGen: _historyTaskGen,
+      owned: owned,
+      crc: _crcFailuresData,
+    ));
     if (owned) {
       if (frame.packetType == PacketType.metadata &&
           parseMetadata(frame.inner)?.sub == SyncMeta.historyComplete) {
@@ -5927,7 +5992,12 @@ class BleEngine {
           if (frame.packetType == PacketType.metadata) {
             // Published while awaited so a task start can wait out a handler
             // parked mid-commit — see _awaitHistoryLifecycleQuiescence.
-            final handling = _handleSyncMarker(frame, session, ours: ours);
+            final handling = _handleSyncMarker(
+              frame,
+              session,
+              ours: ours,
+              crcAtArrival: entry.crc,
+            );
             _historyMarkerInFlight = handling;
             try {
               await handling;
@@ -6324,6 +6394,14 @@ class BleEngine {
         onState(state);
       }
     }
+    // A battery reading or pack update waiting to be announced. It goes out with
+    // the charging/wrist flags of the same frame, or on its own after them.
+    var batteryPending = false;
+    void pushState() {
+      batteryPending = false;
+      onState(state);
+    }
+
     if (f.containsKey('battery_pct')) {
       // Gate on the EVENT's own strap timestamp, for the same reason the
       // `charging` flag below carries one: the band re-serves its buffered
@@ -6337,7 +6415,11 @@ class BleEngine {
       if (BatteryPolicy.acceptsEventReading(batteryTs, wallNow)) {
         state.batteryPct = (f['battery_pct'] as num).toDouble();
         _batterySession = _session;
-        onState(state);
+        // NOT announced yet. The same event can carry the charging flag below,
+        // and a listener that saw the new percentage first read "low and not
+        // charging" (the flag still held the last state) and raised the
+        // low-battery alert on the very frame that put the band on the charger.
+        batteryPending = true;
       }
     }
     // The battery pack's own charge, relayed by the strap in
@@ -6358,7 +6440,7 @@ class BleEngine {
       if (raw <= 1000 && BatteryPolicy.acceptsEventReading(packTs, wallNow)) {
         _batteryPackEventTs = packTs;
         state.batteryPackPct = raw / 10.0;
-        onState(state);
+        batteryPending = true; // pushed with the flags below
       }
     }
     // Removal needs no freshness gate — forgetting a reading never claims
@@ -6367,7 +6449,7 @@ class BleEngine {
       _batteryPackEventTs = packTs;
       if (state.batteryPackPct != null) {
         state.batteryPackPct = null;
-        onState(state);
+        batteryPending = true; // pushed with the flags below
       }
     }
     // Charging and wrist flags get the same freshness gate as battery_pct: a
@@ -6403,7 +6485,7 @@ class BleEngine {
       if (staleOn && state.charging == false) {
         state.charging = null;
         state.chargingTs = null;
-        onState(state);
+        pushState();
       }
       if (take) {
         state.charging = f['charging'] as bool;
@@ -6413,7 +6495,7 @@ class BleEngine {
         // puck went on just now, only its timestamp is. Consumers that treat
         // the transition as live (DeviceAlerts) gate on this; see #179.
         state.chargingTs = flagTs;
-        onState(state);
+        pushState();
       }
     }
     if (f.containsKey('on_wrist')) {
@@ -6425,13 +6507,16 @@ class BleEngine {
       _wristMark = advance(_wristMark);
       if (staleOn && state.wristOn == false) {
         state.wristOn = null;
-        onState(state);
+        pushState();
       }
       if (take) {
         state.wristOn = f['on_wrist'] as bool;
-        onState(state);
+        pushState();
       }
     }
+    // A reading with no flag (or a flag the freshness gate refused) still has
+    // to reach listeners.
+    if (batteryPending) pushState();
     if (f.containsKey('clock_epoch')) {
       _absorbClockEpoch(f['clock_epoch'] as int);
     }
@@ -6551,6 +6636,9 @@ class BleEngine {
           state.batteryPct = h.batteryPct!.toDouble();
           _batterySession = _session;
         }
+        // This reading is live. The time of an earlier event is not its time,
+        // and would make a band off the charger read as a stale report of it.
+        if (!h.charging || state.charging != true) state.chargingTs = null;
         state.charging = h.charging;
         state.wristOn = h.wristOn;
         _chargingMark = _wristMark = _nowSec();
@@ -6558,7 +6646,7 @@ class BleEngine {
         state.firmware = h.firmwareVersion;
         onState(state);
         unawaited(LocalDb.noteBandFirmware(h.firmwareVersion));
-        _log('[HELLO gen5] serial=${h.serial} fw=${h.firmwareVersion} '
+        _log('[HELLO gen5] fw=${h.firmwareVersion} '
             'battery=${h.batteryPct}% charging=${h.charging} '
             'wrist=${h.wristOn} whoop5=${h.isWhoop5}');
       } else {
@@ -7589,6 +7677,7 @@ class BleEngine {
     Frame frame,
     _Session session, {
     required bool ours,
+    required int crcAtArrival,
   }) async {
     if (_sessionIsStale(session)) return;
     // The task this marker belongs to. Re-checked after every await below: a
@@ -7677,7 +7766,7 @@ class BleEngine {
       // live traffic from here.
       _historyAwaitingFirstStart = false;
       _burstDroppedAtStart = _recordGate.dropped;
-      _burstCrcAtStart = _crcFailuresData;
+      _burstCrcAtStart = crcAtArrival;
       _burstDroppedBelowFloorAtStart = _recordGate.droppedBelowFloor;
       _burstSerial++;
       d?.rearm();
@@ -7763,7 +7852,7 @@ class BleEngine {
       // through the same bounded path (15 failures -> stuck, data kept). The
       // baseline moves only at HISTORY_START, so a bare END re-offer stays
       // refused until the band re-sends the burst.
-      final crcLoss = !gateEnforced && _crcFailuresData > _burstCrcAtStart;
+      final crcLoss = !gateEnforced && crcAtArrival > _burstCrcAtStart;
       if (crcLoss) {
         d.consecutiveValidationFailures++;
       } else if (!gateEnforced) {
@@ -8330,7 +8419,8 @@ class BleEngine {
     // same reason.
     if (_emptySync.recordCompletedSync(
       bankedSensorRecords: banked,
-      consoleOnly: !banked,
+      // Off the wrist the band records nothing, so an empty offload is normal.
+      consoleOnly: !banked && state.wristOn != false,
     )) {
       state.syncClockLost = true;
       onState(state);
@@ -9073,7 +9163,7 @@ class BleEngine {
   /// auto-disable 59) while the rich 0x04 form previously armed here latched
   /// (event 56) without executing. Execution of the rich form is
   /// firmware-dependent — at least one other WHOOP 4 executes it (see
-  /// [AlarmPayloads]). The 7-byte short form ([setAlarmSimple]) is rev-1
+  /// [AlarmPayloads]). The 7-byte short form ([AlarmPayloads.simple]) is rev-1
   /// minus the haptic-mode u16 — the same bytes on the wire once padded, not
   /// a distinct form.
   ///
@@ -9200,18 +9290,6 @@ class BleEngine {
     return (armed: when, echoed: echoed);
   }
 
-  /// Time-only alarm (SET_ALARM_TIME = 0x42), SHORT 7-byte form:
-  /// `[0x01][u32 epoch-sec LE][u16 subsec LE]`. Kept for diagnostics/parity —
-  /// it is the rev-1 form minus the trailing haptic-mode u16 and pads to the
-  /// identical frame when that u16 is 0, so it is not a distinct wire form.
-  /// Use [setAlarm], which also converts to the strap's RTC frame; this sends
-  /// the raw epoch.
-  Future<void> setAlarmSimple(DateTime when) async {
-    await _send(Cmd.setAlarmTime, AlarmPayloads.simple(when));
-    _log('SET_ALARM_TIME (simple 7B) → '
-        'sec=${when.millisecondsSinceEpoch ~/ 1000}');
-  }
-
   /// Read the armed alarm back. Body is band-specific (see
   /// [AlarmPayloads.getPayloadForBand]) — gen5 rejects gen4's operand-less
   /// revision-1 body.
@@ -9273,7 +9351,8 @@ class BleEngine {
 
   /// Rename the strap. Payload: [0x01][name length u8][ASCII name bytes][u32 0].
   /// Same body on both generations; only the opcode differs.
-  Future<void> setStrapName(String name) async {
+  /// Returns whether the write reached the band.
+  Future<bool> setStrapName(String name) async {
     // Cap at 20 ASCII chars (matches the reference + the GET decoder's length
     // assumption); the length byte then always stays < 0x20.
     final ascii = name.codeUnits
@@ -9281,11 +9360,12 @@ class BleEngine {
         .take(20)
         .toList();
     final payload = <int>[0x01, ascii.length, ...ascii, 0, 0, 0, 0];
-    await _send(
+    final ok = await _send(
       (_session?.entry ?? kWhoopGen4).commands.setAdvertisingName,
       payload,
     );
-    _log('SET_ADVERTISING_NAME → "$name"');
+    if (ok) _log('SET_ADVERTISING_NAME → "$name"');
+    return ok;
   }
 
   /// True when the active connection is a WHOOP strap (Gen4 or Gen5/MG).
@@ -9303,7 +9383,9 @@ class BleEngine {
   /// `allowDangerous: true`.
   Future<bool> setHrBroadcast(
     bool enabled, {
-    Duration timeout = CommandAwaiter.defaultTimeout,
+    // Longer than the default: mid-offload the reply can land after 5 s, and a
+    // dropped "off" leaves the switch showing on.
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     final session = _session;
     if (session == null || !session.connected || session.closing) return false;
@@ -9311,23 +9393,34 @@ class BleEngine {
       return false;
     }
     final seq = _seq.nextLive();
-    final pending = _awaiter.register(
-      seq,
-      Cmd.setGenericHrProfile,
-      timeout: timeout,
-    );
     final frame = buildCommand(
       seq,
       Cmd.setGenericHrProfile,
       [enabled ? 0x01 : 0x00],
       session.band,
     );
-    if (!await _write(frame, owner: session, allowDangerous: true)) {
-      pending.cancel();
+    // Registered as the write leaves the queue, so time spent queued behind
+    // other writes does not count against the reply.
+    PendingCommand? pending;
+    final wrote = await _write(
+      frame,
+      owner: session,
+      allowDangerous: true,
+      beforeTransport: () {
+        pending = _awaiter.register(
+          seq,
+          Cmd.setGenericHrProfile,
+          timeout: timeout,
+        );
+        return true;
+      },
+    );
+    if (!wrote) {
+      pending?.cancel();
       _log('SET_GENERIC_HR_PROFILE($enabled) write failed.');
       return false;
     }
-    final resp = await pending.response;
+    final resp = await pending!.response;
     if (resp == null || resp.status != CommandAwaiter.statusSuccess) {
       _log('SET_GENERIC_HR_PROFILE($enabled) not confirmed '
           '(status=${resp?.status ?? 'timeout'}).');
@@ -9949,9 +10042,6 @@ class BleEngine {
     _lastHpsTerminal = _HpsTerminal(
       kind: kind,
       reason: reason,
-      successfulBursts: _successfulBursts,
-      records: d?.records ?? 0,
-      batches: d?.batches ?? 0,
       gapSummary: d?.currentBurstBreakdown,
     );
   }
@@ -10448,11 +10538,6 @@ class DrainController {
   /// tick, which would otherwise reset the completion/terminal state under
   /// the old waiter and leave it parked against the replacement task.
   int _taskGeneration = 0;
-
-  /// The current task's generation — so a caller holding a waiter's own
-  /// generation (captured before [awaitComplete]) can tell whether the task
-  /// it waited on is still the live one before acting on the outcome.
-  int get taskGeneration => _taskGeneration;
 
   /// Outcome of each superseded task, by its generation: its own record and
   /// batch counts, and complete=true when it had reached HISTORY_COMPLETE when
@@ -10989,8 +11074,6 @@ class BurstStats {
   void onEvent() => _eventCount++;
 
   void onConsole() => _consoleCount++;
-
-  void onUnknown() => _unknownCount++;
 
   BurstStats snapshot() {
     final c = BurstStats()

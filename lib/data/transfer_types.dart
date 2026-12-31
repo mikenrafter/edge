@@ -21,11 +21,42 @@ enum ImportContainer {
   binary,
 }
 
+/// The [ImportFormatException] reasons that have a translated sentence.
+enum ImportFault {
+  /// Not a file any importer here reads.
+  notAnExport,
+
+  /// Incomplete or damaged.
+  damaged,
+
+  /// UTF-16 text; the detail is the file name.
+  notUtf8,
+
+  /// The right kind of file, holding nothing readable.
+  noSamples,
+
+  /// SQLite cannot read any table; the detail is the table names.
+  corruptBackup,
+
+  /// CSVs without WHOOP's columns; the detail is the columns found, or null.
+  notWhoop,
+
+  /// Rows skipped over unreadable dates; the detail is how many.
+  badDates,
+}
+
 /// An import that failed for a reason the user can act on. Distinct from a
 /// `FormatException` so the UI can show guidance rather than a byte offset.
 class ImportFormatException implements Exception {
-  const ImportFormatException(this.message);
+  const ImportFormatException(this.message, [this.fault, this.detail]);
   final String message;
+
+  /// What went wrong, for a screen that says it in the app's language. Null
+  /// has only the English [message].
+  final ImportFault? fault;
+
+  /// The value [fault]'s sentence needs, when it needs one.
+  final Object? detail;
   @override
   String toString() => message;
 }

@@ -15,7 +15,7 @@ import '../profile/devices.dart' show kPairableSensors;
 typedef PlainPair = Future<PairOutcome> Function(
   BandEntry entry,
   BluetoothDevice device, {
-  required Future<Set<String>> Function(Future<void> Function()) aroundChange,
+  required Future<Set<String>> Function(Future<void> Function(), {bool replacement}) aroundChange,
   String? label,
   BandIdentity? earlierBand,
   PairConfirmation? confirmation,
@@ -28,7 +28,7 @@ Future<String?> Function(BluetoothDevice)? registeredPickFor(BandEntry entry) =>
 Future<PairOutcome> _plainPair(
   BandEntry entry,
   BluetoothDevice device, {
-  required Future<Set<String>> Function(Future<void> Function()) aroundChange,
+  required Future<Set<String>> Function(Future<void> Function(), {bool replacement}) aroundChange,
   String? label,
   BandIdentity? earlierBand,
   PairConfirmation? confirmation,
@@ -42,7 +42,7 @@ Future<PairOutcome> _plainPair(
 Future<PairOutcome> pairRegisteredEntry(
   BandEntry entry,
   BluetoothDevice device, {
-  required Future<Set<String>> Function(Future<void> Function()) aroundChange,
+  required Future<Set<String>> Function(Future<void> Function(), {bool replacement}) aroundChange,
   String? label,
   BandIdentity? earlierBand,
   PairConfirmation? confirmation,

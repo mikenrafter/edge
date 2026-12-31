@@ -18,7 +18,6 @@
 //     scheduled-reminder ids live in disjoint low bands (< 3000).
 //   • One init, one permission prompt.
 //   • Local + scheduled only — NO FCM/APNs (this app is cloud-free by design).
-//     `kServerIdBase` stays reserved-but-unused for any future push layer.
 //
 // Tap routing: a tapped notification's payload (a deep-link route) is pushed onto
 // [taps]; AppState listens and navigates.
@@ -170,9 +169,12 @@ class NotificationService {
   /// is not pending right now (the focus timer, the check-in and the rest are
   /// armed on their own schedule, later than this pass). Without that held
   /// back, a full water and medication band would leave the habit band the
-  /// last 12 and the next one-shot would have nowhere to go.
-  static int habitBudgetFromPending(Set<int> ids) {
-    final others = ids.where((id) => !isHabitSlot(id)).length;
+  /// last 12 and the next one-shot would have nowhere to go. Habit ids in
+  /// [keep] stay where they are, so they count as taken.
+  static int habitBudgetFromPending(Set<int> ids,
+      {Set<int> keep = const {}}) {
+    final others =
+        ids.where((id) => !isHabitSlot(id) || keep.contains(id)).length;
     final notYetArmed = schedulableIds.where((id) => !ids.contains(id)).length;
     return habitBudgetFor(others + notYetArmed);
   }
@@ -180,10 +182,10 @@ class NotificationService {
   /// [habitBudgetFromPending] from the live pending list. When the list cannot
   /// be read the answer is the conservative 4 (what is left with every other
   /// band full), never the full band.
-  Future<int> habitSlotBudget() async {
+  Future<int> habitSlotBudget({Set<int> keep = const {}}) async {
     final ids = await pendingIds();
-    if (ids == null) return 4;
-    return habitBudgetFromPending(ids);
+    if (ids == null) return (4 - keep.length).clamp(0, 4);
+    return habitBudgetFromPending(ids, keep: keep);
   }
 
   /// Slot band [idWaterBase .. idWaterBase + maxWaterSlots) — one daily-repeating
@@ -201,9 +203,6 @@ class NotificationService {
   // under 64. 40 slots is 20h at the 30m minimum; a waking window longer than 20h is
   // deliberately cut at the cap to stay under the iOS limit.
   static const int maxWaterSlots = 40;
-
-  /// Reserved for a future server/push layer (unused — app is cloud-free).
-  static const int kServerIdBase = 2000;
 
   /// The OS scheduler's allow-list.
   ///
@@ -376,7 +375,7 @@ class NotificationService {
   /// whole process with nothing to reset it, so a user who denied the prompt
   /// (fired at pairing time), went to OS Settings, enabled notifications and
   /// came back got ZERO notifications and ZERO scheduled reminders until a full
-  /// app restart — every presentEvent/scheduleDaily/scheduleWeekly/scheduleOnce
+  /// app restart — every presentEvent/scheduleDaily/scheduleOnce
   /// early-returned on the stale `false`. Only a GRANT is cached now; a denial
   /// is re-read from the live OS state (non-prompting, cheap) on the next call.
   /// [invalidatePermissionCache] additionally drops a cached grant so a
@@ -661,37 +660,7 @@ class NotificationService {
     } catch (_) {}
   }
 
-  Future<void> scheduleWeekly({
-    required int id,
-    required NotifCategory category,
-    required String title,
-    required String body,
-    required int weekday, // DateTime.monday..sunday
-    required int hour,
-    required int minute,
-    String? route,
-  }) async {
-    try {
-      if (!_maySchedule(id)) return;
-      if (!await ensurePermission(allowPrompt: false)) return;
-      await ensureTimezone();
-      final loc = await _osLocalizations();
-      await _plugin.zonedSchedule(
-        id,
-        osTextIn(loc, title),
-        osTextIn(loc, body),
-        _nextInstanceOf(hour, minute, weekday: weekday),
-        _details(category),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-        payload: route,
-      );
-    } catch (_) {}
-  }
-
-  /// One-shot absolute-time schedule (unlike [scheduleDaily]/[scheduleWeekly],
+  /// One-shot absolute-time schedule (unlike [scheduleDaily],
   /// no `matchDateTimeComponents` — this fires exactly once at [at] and is not
   /// re-armed by the plugin). Calling again with the same [id] before it fires
   /// replaces the pending instance (same "cancel, then reschedule" convention
@@ -712,6 +681,8 @@ class NotificationService {
     required String body,
     required DateTime at,
     String? route,
+    // The body is the user's own words: never translated.
+    bool userBody = false,
   }) async {
     try {
       if (!_maySchedule(id)) return false;
@@ -721,7 +692,7 @@ class NotificationService {
       await _plugin.zonedSchedule(
         id,
         osTextIn(loc, title),
-        osTextIn(loc, body),
+        userBody ? body : osTextIn(loc, body),
         when,
         _details(category),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -745,6 +716,34 @@ class NotificationService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Every id pending or shown, or null when the OS would not say.
+  Future<Set<int>?> heldIds() async {
+    try {
+      // Pending first: one that fires in between then shows up as active.
+      final pending = await _plugin.pendingNotificationRequests();
+      final active = await _plugin.getActiveNotifications();
+      return {
+        ...pending.map((r) => r.id),
+        ...active.map((n) => n.id).whereType<int>(),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [cancel] for a slot band, limited to the ids that hold something (pending
+  /// or shown). On Android every cancel rewrites the plugin's whole schedule
+  /// cache, even for an empty slot. A failed query cancels the whole band.
+  /// Ids in [keep] are never touched.
+  Future<void> cancelBand(int base, int count,
+      {Set<int> keep = const {}}) async {
+    final held = await heldIds();
+    await Future.wait([
+      for (var i = base; i < base + count; i++)
+        if (!keep.contains(i) && (held == null || held.contains(i))) cancel(i),
+    ]);
   }
 
   /// Ids of the currently PENDING (armed, not yet fired) OS notifications.

@@ -24,6 +24,7 @@ Future<JournalFieldSpec?> showCustomJournalFieldSheet(
 }) {
   return showModalBottomSheet<JournalFieldSpec>(
     context: context,
+    sheetAnimationStyle: sheetMotion(context),
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (ctx) => Padding(
@@ -33,6 +34,9 @@ Future<JournalFieldSpec?> showCustomJournalFieldSheet(
     ),
   );
 }
+
+/// The daily ceilings offered, in steps.
+const _ceilingSteps = [10, 20, 50, 100];
 
 class _CustomFieldSheet extends StatefulWidget {
   const _CustomFieldSheet({required this.existingKeys});
@@ -178,12 +182,15 @@ class _CustomFieldSheetState extends State<_CustomFieldSheet> {
                             (JournalFieldKind.duration,
                                 l?.journalFieldKindMinutes ?? 'Minutes'),
                           ])
-                            Pressable(
-                              onTap: () => _selectKind(kind),
-                              child: Pill(
-                                chipLabel,
-                                _kind == kind ? C.domMind : C.n400,
-                                icon: _kind == kind ? LucideIcons.check : null,
+                            Semantics(
+                              selected: _kind == kind,
+                              child: Pressable(
+                                onTap: () => _selectKind(kind),
+                                child: Pill(
+                                  chipLabel,
+                                  _kind == kind ? C.domMind : C.n400,
+                                  icon: _kind == kind ? LucideIcons.check : null,
+                                ),
                               ),
                             ),
                         ],
@@ -204,23 +211,25 @@ class _CustomFieldSheetState extends State<_CustomFieldSheet> {
                           runSpacing: S.x2,
                           children: [
                             for (final st in const [1.0, 5.0, 15.0, 50.0, 100.0])
-                              Pressable(
-                                onTap: () => setState(() {
-                                  _step = st;
-                                  // The ceiling must stay above the step or
-                                  // the field can only ever hold 0 — and it
-                                  // must be one of the chips below, or the
-                                  // selected state lies. Anything not an exact
-                                  // multiple of the new step snaps back to the
-                                  // step-derived default.
-                                  if (_max < st || _max % st != 0) {
-                                    _max = st * 20;
-                                  }
-                                }),
-                                child: Pill(
-                                  st.round().toString(),
-                                  _step == st ? C.domMind : C.n400,
-                                  icon: _step == st ? LucideIcons.check : null,
+                              Semantics(
+                                selected: _step == st,
+                                child: Pressable(
+                                  onTap: () => setState(() {
+                                    _step = st;
+                                    // The ceiling must stay above the step or
+                                    // the field can only ever hold 0 — and it
+                                    // must be one of the chips below, or the
+                                    // selected state lies. Anything else snaps
+                                    // back to the step-derived default.
+                                    if (!_ceilingSteps.contains(_max / st)) {
+                                      _max = st * 20;
+                                    }
+                                  }),
+                                  child: Pill(
+                                    st.round().toString(),
+                                    _step == st ? C.domMind : C.n400,
+                                    icon: _step == st ? LucideIcons.check : null,
+                                  ),
                                 ),
                               ),
                           ],
@@ -234,29 +243,32 @@ class _CustomFieldSheetState extends State<_CustomFieldSheet> {
                           runSpacing: S.x2,
                           children: [
                             for (final m in [
-                              _step * 10,
-                              _step * 20,
-                              _step * 50,
-                              _step * 100,
+                              for (final n in _ceilingSteps) _step * n,
                             ])
-                              Pressable(
-                                onTap: () => setState(() => _max = m),
-                                child: Pill(
-                                  m.round().toString(),
-                                  _max == m ? C.domMind : C.n400,
-                                  icon: _max == m ? LucideIcons.check : null,
+                              Semantics(
+                                selected: _max == m,
+                                child: Pressable(
+                                  onTap: () => setState(() => _max = m),
+                                  child: Pill(
+                                    m.round().toString(),
+                                    _max == m ? C.domMind : C.n400,
+                                    icon: _max == m ? LucideIcons.check : null,
+                                  ),
                                 ),
                               ),
                           ],
                         ),
                         const SizedBox(height: S.x4),
-                        Pressable(
-                          onTap: () =>
-                              setState(() => _hasTime = !_hasTime),
-                          child: Pill(
-                            l?.journalFieldAskLastTime ?? 'Ask when the last one was',
-                            _hasTime ? C.domMind : C.n400,
-                            icon: _hasTime ? LucideIcons.check : null,
+                        Semantics(
+                          toggled: _hasTime,
+                          child: Pressable(
+                            onTap: () =>
+                                setState(() => _hasTime = !_hasTime),
+                            child: Pill(
+                              l?.journalFieldAskLastTime ?? 'Ask when the last one was',
+                              _hasTime ? C.domMind : C.n400,
+                              icon: _hasTime ? LucideIcons.check : null,
+                            ),
                           ),
                         ),
                       ],

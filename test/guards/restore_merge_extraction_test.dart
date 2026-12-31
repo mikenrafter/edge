@@ -30,11 +30,12 @@ bool _handles(String body) => _ordered(body, [
   'awaitbulk.detach();',
   'awaitbulk.merge(t)',
   'awaitbulk.detach();',
-  'await_ldbRestorePages(src,t)',
+  'await_ldbRestorePages(src,t,tolerant:tolerant)',
   'await_ldbPrimaryKeyColumns(db,t)',
   'await_ldbCommitRestorePage(db,t,',
   'prepare:(txn,',
   'awaitSubstrateArchive.restoreRows(txn,src,',
+  'await_ldbTakeOverSnapshots(db,src,',
   'awaitbulk.cleanup(',
 ]);
 
@@ -77,7 +78,8 @@ void main() {
     for (final pair in [
       ('_ldbRestoreAttachment(db,src,', '_ldbRestoreAttachment(src,db,'),
       ('_ldbMergeRawArchive(src,db,', '_ldbMergeRawArchive(db,src,'),
-      ('_ldbRestorePages(src,t)', '_ldbRestorePages(db,t)'),
+      ('_ldbRestorePages(src,t,tolerant:tolerant)', '_ldbRestorePages(db,t,tolerant:tolerant)'),
+      ('_ldbTakeOverSnapshots(db,src,', '_ldbTakeOverSnapshots(src,db,'),
       ('_ldbCommitRestorePage(db,t,', '_ldbCommitRestorePage(src,t,'),
       ('txn.execute(insertSql,', 'db.execute(insertSql,'),
       ('restoreRows(txn,src,', 'restoreRows(db,src,'),
@@ -100,6 +102,7 @@ void main() {
       '_ldbMergeRawArchive',
       '_ldbRestoreAttachment',
       '_ldbCommitRestorePage',
+      '_ldbTakeOverSnapshots',
     ]) {
       expect(
         _ordered(helpers[name]!, [

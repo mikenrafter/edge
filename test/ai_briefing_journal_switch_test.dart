@@ -14,6 +14,7 @@ import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/local_repository.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
+import 'package:openstrap_edge/platform/vitals_only.dart';
 import 'package:openstrap_edge/ui2/screens/ai_briefing.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:provider/provider.dart';
@@ -70,7 +71,11 @@ class _ReadyCoach extends CoachConfig {
   bool get configured => true;
 }
 
-Future<_Repo> _pump(WidgetTester t, {CoachConfig? coach}) async {
+Future<_Repo> _pump(
+  WidgetTester t, {
+  CoachConfig? coach,
+  BriefingPeriod period = BriefingPeriod.morning,
+}) async {
   t.view.physicalSize = const Size(390 * 3, 2400 * 3);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
@@ -89,7 +94,7 @@ Future<_Repo> _pump(WidgetTester t, {CoachConfig? coach}) async {
       ],
       child: MaterialApp(
         theme: buildTheme(Brightness.light),
-        home: const AiBriefingScreen(period: BriefingPeriod.morning),
+        home: AiBriefingScreen(period: period),
       ),
     ),
   );
@@ -133,6 +138,32 @@ void main() {
       expect(find.text('Add your AI key to enable briefings.'), findsNothing);
     },
   );
+
+  testWidgets('in Vitals only the journal switch names no recovery', (t) async {
+    VitalsOnlyMode.instance.set(true);
+    addTearDown(() => VitalsOnlyMode.instance.set(false));
+    await _pump(t);
+    expect(find.textContaining('what you logged yesterday'), findsOneWidget);
+    expect(find.textContaining('recovery'), findsNothing);
+  });
+
+  testWidgets('a quiet night shows no "what was sent" section', (t) async {
+    BriefingStore.write(
+      Briefing(
+        day: todayLabel(),
+        period: BriefingPeriod.evening,
+        oneLiner: 'quiet note',
+        breakdownMd: '',
+        generatedAtMs: 0,
+        inputs: const {},
+        lang: appLanguageCode(),
+        journalReasons: false,
+      ),
+    );
+    await _pump(t, period: BriefingPeriod.evening, coach: _ReadyCoach());
+    expect(find.text('quiet note'), findsOneWidget);
+    expect(find.byType(SentPayload), findsNothing);
+  });
 
   testWidgets('a refused write tells the user it was not saved', (t) async {
     await _pump(t);

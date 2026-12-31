@@ -5,6 +5,11 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+// Only methods changed in this fold use the incoming implementation.
+final _upstream = _methods(Process.runSync('git', [
+  'show', '73f3bd67658704424880f4d3fbe0644563ce4547:lib/data/db.dart',
+]).stdout as String);
+
 const _parent = '2ef939623a1f4de0d8d831eea92ee6ff95435c21';
 const _reads = [
   'stepCalibrationDays', 'stepCalibrationProfile', 'liveStepCalibrationRuns',
@@ -164,7 +169,9 @@ void main() {
           f.name.lexeme: f.functionExpression,
       };
       for (final name in names) {
-        final original = before[name]!;
+        final original = (const {'importedWorkouts', 'putImportedWorkouts',
+            'supersedeImportedWorkout', 'deviceDaySteps'}.contains(name)
+            ? _upstream : before)[name]!;
         final wrapper = after[name]!;
         expect(wrapper.parameters!.toSource(), original.parameters!.toSource(), reason: name);
         expect(wrapper.returnType!.toSource(), original.returnType!.toSource(), reason: name);
@@ -203,6 +210,7 @@ void main() {
         final sql = body.statements.map((s) => s.toSource()).join(' ');
         final rebuilt = wrapper.body.toSource().replaceFirst(statement.toSource(), sql);
         var prior = original.body.toSource()
+            .replaceAll('db.transaction(', 'db.scopedTransaction(')
             .replaceAll('_kVendorNightChainSec', 'LocalDb._kVendorNightChainSec')
             .replaceAll('await setCursor(', 'await LocalDb.setCursor(');
         if (name == 'deviceDaySteps') {
@@ -243,7 +251,7 @@ void main() {
     }
 
     const reads = {
-      'hasLiveCoverageWindow': ['db', 'startTs', 'endTs'],
+      'hasLiveCoverageWindow': ['db', 'startTs', 'endTs', 'source'],
       'phoneStepsForDay': ['db', 'day'],
       'phoneCoverageForDay': ['db', 'day'],
       'resolvedStepsForDay': ['db', 'day'],
@@ -277,7 +285,7 @@ void main() {
       };
       for (final entry in methods.entries) {
         final name = entry.key;
-        final original = before[name]!;
+        final original = (name == 'hasLiveCoverageWindow' ? _upstream : before)[name]!;
         final wrapper = after[name]!;
         expect(wrapper.parameters!.toSource(), original.parameters!.toSource(), reason: name);
         expect(wrapper.returnType!.toSource(), original.returnType!.toSource(), reason: name);

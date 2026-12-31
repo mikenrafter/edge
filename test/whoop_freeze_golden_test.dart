@@ -389,12 +389,12 @@ void main() {
         expect(file.existsSync(), isTrue,
             reason: '${file.path} is missing; see the header.');
         final golden = jsonDecode(file.readAsStringSync());
-        // D1 (restructure/design/data.md §6): 159 is an identity/changelog bump with frozen outputs.
+        // Compare the combined build against main’s 162 fixtures, normalizing only the calculation number.
         final folded = Map<String, dynamic>.of(snap);
         for (final table in ['day_result', 'metric_series_version', 'wake_day_features']) {
           final rows = (snap[table] as List).cast<Map<String, dynamic>>();
-          for (final row in rows) {expect(row['algo_version'], 159);}
-          folded[table] = [for (final row in rows) {...row, 'algo_version': 158}];
+          for (final row in rows) {expect(row['algo_version'], 164);}
+          folded[table] = [for (final row in rows) {...row, 'algo_version': 162}];
         }
         expect(_firstDiff(_comparable(folded), _comparable(golden), r'$'),
             isNull,

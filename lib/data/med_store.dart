@@ -65,6 +65,7 @@ class MedSchedule {
     this.days, {
     this.remind = true,
     this.since,
+    this.movedAt,
   });
   final int minuteOfDay;
 
@@ -73,6 +74,11 @@ class MedSchedule {
   /// stamp it keeps a time that did not exist yet from resolving as missed on
   /// the days before it (see [slotsForDay]).
   final int? since;
+
+  /// Epoch MILLISECONDS a dose still ahead was moved to this time, which had
+  /// already passed that day. On that day only it is not a miss.
+  // ponytail: the latest move only; an earlier one's day reads missed again.
+  final int? movedAt;
   final List<int> days;
 
   /// Whether this time notifies and buzzes the strap when it comes due. On by
@@ -89,6 +95,7 @@ class MedSchedule {
     // what older builds wrote.
     if (!remind) 'remind': false,
     if (since != null) 'since': since,
+    if (movedAt != null) 'moved_at': movedAt,
   };
 
   static MedSchedule fromJson(Map<String, Object?> j) => MedSchedule(
@@ -96,6 +103,7 @@ class MedSchedule {
     [for (final d in (j['days'] as List?) ?? const []) (d as num).toInt()],
     remind: j['remind'] != false,
     since: (j['since'] as num?)?.toInt(),
+    movedAt: (j['moved_at'] as num?)?.toInt(),
   );
 }
 
@@ -206,9 +214,6 @@ class MedSlot {
     return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
   }
 
-  /// A slot that has passed and was neither taken nor deliberately skipped.
-  bool get isMiss => state == DoseState.missed;
-
   /// Whether this slot may be counted at all. An upcoming slot is not yet an
   /// opportunity, so it belongs in no adherence denominator.
   bool get isDecided => state != DoseState.upcoming;
@@ -222,7 +227,8 @@ class MedSlot {
 /// fabricated denominator this file's header refuses. Adding a medication at
 /// 15:00 with an 08:00 daily dose used to show "0 of 7" the moment it was
 /// saved. A slot that already carries a dose row is kept regardless — a
-/// recorded dose is real, whatever the stamp says.
+/// recorded dose is real, whatever the stamp says, and whatever weekdays the
+/// time is due on now.
 List<MedSlot> slotsForDay(
   List<MedDef> defs,
   String date,
@@ -249,21 +255,29 @@ List<MedSlot> slotsForDay(
     }
 
     for (final s in d.schedule) {
-      if (!s.onDay(day)) continue;
       final row = doses[d.key]?[s.minuteOfDay];
+      final taken = (row?['taken_ts'] as num?) != null;
+      final skipped = ((row?['skipped'] as num?)?.toInt() ?? 0) == 1;
+      // Not due: only a dose actually recorded counts. An undone row on such
+      // a day is not a miss.
+      if (!s.onDay(day) && !taken && !skipped) continue;
       final existedFromMin = existedFrom(s.since ?? d.createdAt);
       // Before the stamp on the stamp's own day: dropped, since the def did
       // not exist yet. A time added later (its own [since]) is instead listed
       // as upcoming, so a dose taken earlier today can be logged. Days before
       // the stamp get the past-midnight bound and fall away either way.
-      final beforeStamp = row == null &&
+      // An undone mark leaves an empty row, which records nothing.
+      final beforeStamp = !taken &&
+          !skipped &&
           existedFromMin != null &&
           s.minuteOfDay < existedFromMin;
       if (beforeStamp && (s.since == null || existedFromMin > 24 * 60)) {
         continue;
       }
-      final taken = (row?['taken_ts'] as num?) != null;
-      final skipped = ((row?['skipped'] as num?)?.toInt() ?? 0) == 1;
+      final movedFromMin = existedFrom(s.movedAt);
+      final movedPast = movedFromMin != null &&
+          movedFromMin <= 24 * 60 &&
+          s.minuteOfDay < movedFromMin;
       out.add(
         MedSlot(
           def: d,
@@ -274,7 +288,7 @@ List<MedSlot> slotsForDay(
               ? DoseState.taken
               : skipped
               ? DoseState.skipped
-              : (!beforeStamp && s.minuteOfDay < nowMin
+              : (!beforeStamp && !movedPast && s.minuteOfDay < nowMin
                     ? DoseState.missed
                     : DoseState.upcoming),
         ),
@@ -283,6 +297,18 @@ List<MedSlot> slotsForDay(
   }
   out.sort((a, b) => a.slotMin.compareTo(b.slotMin));
   return out;
+}
+
+/// When the next upcoming slot of today turns into a missed one, or null.
+/// [slotsForDay] calls a slot missed from the minute AFTER its own.
+DateTime? nextMissedAt(List<MedSlot> slots, DateTime now) {
+  DateTime? next;
+  for (final s in slots) {
+    if (s.state != DoseState.upcoming || s.date != dayLabelOf(now)) continue;
+    final at = DateTime(now.year, now.month, now.day, 0, s.slotMin + 1);
+    if (at.isAfter(now) && (next == null || at.isBefore(next))) next = at;
+  }
+  return next;
 }
 
 /// Adherence as a COUNT with its window stated — never a percentage on its
@@ -356,6 +382,24 @@ class MedDb {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// The [MedSchedule.since] for a time now due on [days], given the entries
+  /// it replaces. The earliest start (null means "since creation") only when
+  /// that entry already covered every day; the latest when they cover the days
+  /// between them; otherwise now. A day nothing was due on before must not
+  /// turn into misses. Logged doses show whatever the start is.
+  // ponytail: one start for the whole entry, so unlogged days of the older
+  // time can drop out of adherence; a start per weekday would keep them.
+  static int? _sinceFor(List<MedSchedule> prior, List<int> days) {
+    // Empty means every day. The picker spells that out as 1..7.
+    final want = days.isEmpty ? const [1, 2, 3, 4, 5, 6, 7] : days;
+    bool covered(Iterable<MedSchedule> by) =>
+        want.every((d) => by.any((e) => e.days.isEmpty || e.days.contains(d)));
+    if (!covered(prior)) return DateTime.now().millisecondsSinceEpoch;
+    final byStart = [...prior]
+      ..sort((a, b) => (a.since ?? -1).compareTo(b.since ?? -1));
+    return covered(byStart.take(1)) ? byStart.first.since : byStart.last.since;
+  }
+
   /// Add one scheduled time to the medication called [name], creating it if
   /// there is none.
   ///
@@ -367,19 +411,14 @@ class MedDb {
   /// before [keyFor] kept non-ASCII letters has an older key and would
   /// otherwise get a second row with the same name.
   /// [existing]'s schedule plus [slot]. Same time of day twice is one entry,
-  /// the newer day-set winning and keeping its original [MedSchedule.since].
-  /// A genuinely new time on an existing med is stamped now, so past days do
-  /// not count it as missed.
+  /// the newer day-set winning and keeping its original [MedSchedule.since]
+  /// unless it adds days ([_sinceFor]). A genuinely new time on an existing
+  /// med is stamped now, so past days do not count it as missed.
   static List<MedSchedule> scheduleWith(MedDef? existing, MedSchedule slot) {
     final same = (existing?.schedule ?? const <MedSchedule>[])
         .where((e) => e.minuteOfDay == slot.minuteOfDay)
         .toList();
-    // earliest effective start across matches; null means "since creation"
-    final int? since = same.isEmpty
-        ? (existing == null ? null : DateTime.now().millisecondsSinceEpoch)
-        : same.any((e) => e.since == null)
-        ? null
-        : same.map((e) => e.since!).reduce((a, b) => a < b ? a : b);
+    final since = existing == null ? null : _sinceFor(same, slot.days);
     return [
       ...?existing?.schedule.where((e) => e.minuteOfDay != slot.minuteOfDay),
       MedSchedule(
@@ -387,6 +426,7 @@ class MedDb {
         slot.days,
         remind: slot.remind,
         since: slot.since ?? since,
+        movedAt: same.firstOrNull?.movedAt,
       ),
     ]..sort((x, y) => x.minuteOfDay.compareTo(y.minuteOfDay));
   }
@@ -424,6 +464,50 @@ class MedDb {
     );
   }
 
+  /// [schedule] with the time at [fromMin] replaced by [to]. Landing on
+  /// another of the med's times makes one entry, not two: it is due on either
+  /// one's days, so neither loses its past doses.
+  static List<MedSchedule> retimedSchedule(
+    List<MedSchedule> schedule,
+    int fromMin,
+    MedSchedule to, {
+    DateTime? now,
+  }) {
+    final old = schedule.where((e) => e.minuteOfDay == fromMin).firstOrNull;
+    final clash = schedule
+        .where(
+          (e) => e.minuteOfDay != fromMin && e.minuteOfDay == to.minuteOfDay,
+        )
+        .toList();
+    final all = [to, ...clash];
+    // Empty means every day, so it absorbs any other set.
+    final days = all.any((e) => e.days.isEmpty)
+        ? <int>[]
+        : ({for (final e in all) ...e.days}.toList()..sort());
+    final since = _sinceFor([?old, ...clash], days);
+    // Moved back past the clock while today's dose was still ahead: that is
+    // not a miss today. A dose already missed today stays one.
+    final at = now ?? DateTime.now();
+    final missedToday = slotsForDay(
+      [MedDef(key: '', label: '', schedule: [?old, ...clash])],
+      dayLabelOf(at),
+      const {},
+      now: at,
+    ).any((s) => s.state == DoseState.missed);
+    final movedAt = !missedToday && to.minuteOfDay < at.hour * 60 + at.minute
+        ? at.millisecondsSinceEpoch
+        : (clash.firstOrNull ?? old)?.movedAt;
+    return [
+      ...schedule.where(
+        (e) => e.minuteOfDay != fromMin && e.minuteOfDay != to.minuteOfDay,
+      ),
+      // Either one's reminder keeps the merged time reminding: a missed dose
+      // is worse than one extra nudge.
+      MedSchedule(to.minuteOfDay, days,
+          remind: all.any((e) => e.remind), since: since, movedAt: movedAt),
+    ]..sort((x, y) => x.minuteOfDay.compareTo(y.minuteOfDay));
+  }
+
   /// Moves a slot's recorded doses with the slot when its time changes.
   ///
   /// [slotsForDay] resolves every day, past ones included, against the def's
@@ -433,6 +517,10 @@ class MedDb {
   /// turned 7/7 adherence into 0/7. A day that already has a row at [toMin]
   /// keeps it (OR IGNORE) — that one was recorded against the new time.
   ///
+  /// [schedule] is the one before the change. On a weekday the time at [toMin]
+  /// was already due, that dose is its own: the moved one stays where it was
+  /// logged, or the later dose would read as taken and not remind.
+  ///
   /// Run it in the SAME transaction as the [putDef] that moves the schedule.
   /// Committed apart, a kill between the two leaves the new minute stored and
   /// every dose still at the old one, and nothing ever retries the move.
@@ -441,11 +529,18 @@ class MedDb {
     required String medKey,
     required int fromMin,
     required int toMin,
+    List<MedSchedule> schedule = const [],
   }) async {
     if (fromMin == toMin) return;
+    final there = schedule.where((e) => e.minuteOfDay == toMin);
+    if (there.any((e) => e.days.isEmpty)) return; // due every day
+    final due = {for (final e in there) ...e.days};
     await db.rawUpdate(
       'UPDATE OR IGNORE med_dose SET slot_min = ? '
-      'WHERE med_key = ? AND slot_min = ?',
+      'WHERE med_key = ? AND slot_min = ? '
+      // %w counts from Sunday = 0, a schedule from Monday = 1.
+      "AND (CAST(strftime('%w', date) AS INTEGER) + 6) % 7 + 1 "
+      'NOT IN (${due.join(', ')})',
       [toMin, medKey, fromMin],
     );
   }

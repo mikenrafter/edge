@@ -93,6 +93,7 @@ Future<AlarmArmResult> _armNextDateTime({
   required BleEngine engine,
   required DateTime? next,
   required int? currentArmedEpoch,
+  bool resend = false,
 }) async {
   if (next == null) {
     // Nothing enabled. Toggling every alarm off (rather than an explicit
@@ -109,7 +110,7 @@ Future<AlarmArmResult> _armNextDateTime({
     return (epoch: null, disabled: true, failed: false, echoed: false);
   }
   final epoch = next.millisecondsSinceEpoch ~/ 1000;
-  if (epoch == currentArmedEpoch) {
+  if (epoch == currentArmedEpoch && !resend) {
     return (epoch: null, disabled: false, failed: false, echoed: false);
   }
   final r = await engine.armAlarm(next);
@@ -172,6 +173,7 @@ Future<AlarmArmResult> armNextAlarm({
   required int? currentArmedEpoch,
   DateTime? now,
   bool allowSkewGrace = true,
+  bool resend = false,
 }) {
   final t = now ?? DateTime.now();
   final preserve = allowSkewGrace
@@ -192,6 +194,7 @@ Future<AlarmArmResult> armNextAlarm({
   return _armNextDateTime(
     engine: engine,
     next: nextAlarmHit(alarms, t)?.at,
+    resend: resend,
     currentArmedEpoch: currentArmedEpoch,
   );
 }

@@ -80,8 +80,9 @@ BeatsData _night({List<double>? nn}) => BeatsData(
       deviceFamily: 'gen4',
     );
 
-Future<void> _pump(WidgetTester t, BeatsData d, {double scale = 1}) async {
-  t.view.physicalSize = Size(390 * 3, 6000 * 3 * scale);
+Future<void> _pump(WidgetTester t, BeatsData d,
+    {double scale = 1, double width = 390}) async {
+  t.view.physicalSize = Size(width * 3, 6000 * 3 * scale);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
   await t.pumpWidget(MediaQuery(
@@ -229,7 +230,7 @@ void main() {
       },
     ));
     final text = _allText(t);
-    expect(text, contains('Last night was not screened: artifact fraction 41%'));
+    expect(text, contains('This day was not screened: artifact fraction 41%'));
   });
 
   testWidgets('never screened is a different MARK from screened and quiet', (
@@ -326,6 +327,19 @@ void main() {
     );
   });
 
+  for (final (width, scale) in const [(360.0, 1.0), (360.0, 2.0)]) {
+    testWidgets('the scatter fills its frame at $width wide, ${scale}x text',
+        (t) async {
+      await _pump(t, _night(), width: width, scale: scale);
+      final size = t.getSize(find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is Poincare));
+      // The square is centred, so any extra height puts the labels off it.
+      expect(size.height, lessThanOrEqualTo(size.width + 1));
+      expect(size.height, greaterThan(size.width - 4));
+      expect(t.takeException(), isNull);
+    });
+  }
+
   // iOS reaches 3.1x effective and this screen is mostly long honest prose, so
   // it is the exact shape that overflows. Nothing here is in the gallery's
   // sweep — it is a route — so the sweep happens here instead.
@@ -351,5 +365,13 @@ void main() {
         .firstWhere((f) => f.title == 'HRV in half-hour blocks');
     expect(frame.series, hasLength(17));
     expect(frame.series[11], isNull);
+  });
+
+  testWidgets('a night with no sign of beats does not claim they were deleted',
+      (t) async {
+    await _pump(t, BeatsData(day: '2026-08-15'));
+    final text = _allText(t);
+    expect(text, contains('No beat intervals for this night'));
+    expect(text, isNot(contains('no longer on this phone')));
   });
 }

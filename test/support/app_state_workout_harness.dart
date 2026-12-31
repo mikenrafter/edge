@@ -132,6 +132,8 @@ class PlatformSpies {
         case 'checkPermission':
         case 'requestPermission':
           return permission;
+        case 'getLocationAccuracy':
+          return accuracy;
       }
       return null;
     });
@@ -165,6 +167,9 @@ class PlatformSpies {
   bool locationServices;
   int permission;
 
+  /// LocationAccuracyStatus index: 0 reduced, 1 precise.
+  int accuracy = 1;
+
   /// When set, every geolocator method call waits for it (a permission dialog
   /// that is still open).
   Completer<void>? geoGate;
@@ -175,6 +180,10 @@ class PlatformSpies {
   int geoCancels = 0;
   MockStreamHandlerEventSink? _geoSink;
   bool get geoListening => _geoSink != null;
+
+  /// The position stream reports a platform error, e.g.
+  /// `LOCATION_SERVICES_DISABLED`.
+  void emitGeoError(String code) => _geoSink?.error(code: code);
 
   /// Deliver one GPS fix to whoever listens to the position stream.
   void emitFix(double lat, double lng,

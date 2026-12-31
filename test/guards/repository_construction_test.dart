@@ -172,7 +172,7 @@ void main() {
     );
     expect(
       _compact(call),
-      'LocalRepositoryImpl(journalDays:journalDays,getProfileMap:getProfileMap,saveProfileFields:saveProfileFields,onActivitiesChanged:onActivitiesChanged,wearableClasses:wearableClassesFor,trainingZones:trainingZones,skinTempBaselineNights:skinTempBaselineNights,commands:_ManualActivityCommands.new)',
+      'LocalRepositoryImpl(journalDays:journalDays,getProfileMap:getProfileMap,saveProfileFields:saveProfileFields,onActivitiesChanged:onActivitiesChanged,wearableClasses:wearableClassesFor,wearableBeats:_wearableBeats,trainingZones:trainingZones,skinTempBaselineNights:skinTempBaselineNights,commands:_ManualActivityCommands.new)',
     );
     final repo = _unit(_repo).declarations
         .whereType<ClassDeclaration>()
@@ -259,8 +259,8 @@ void main() {
             .whereType<FieldDeclaration>();
     expect(fields.map(_compact), contains('finalTrainingZonestrainingZones;'));
     expect(_calls(_repo, 'trainingZones'), [
-      'trainingZones(age:_profileAge(),deviceFamily:deviceFamily,observedCeilingBpm:a.observedCeilingBpm,restingHrHistory:a.restingHrHistory,manualZoneLowerBpm:manualZoneBoundsFromProfile(getProfileMap()))',
-      'trainingZones(age:_profileAge(),deviceFamily:family,observedCeilingBpm:ceiling?.bpm,restingHrHistory:rhrHistory,manualZoneLowerBpm:manualZoneBpm)',
+      'trainingZones(age:_profileAge(),deviceFamily:deviceFamily,observedCeilingBpm:a.observedCeilingBpm,restingHrHistory:a.restingHrHistory,manualZoneLowerBpm:manualZoneBoundsFromProfile(getProfileMap()),enteredMaxHr:enteredMaxHrFromProfile(getProfileMap()))',
+      'trainingZones(age:_profileAge(),deviceFamily:family,observedCeilingBpm:ceiling?.bpm,restingHrHistory:rhrHistory,manualZoneLowerBpm:manualZoneBpm,enteredMaxHr:enteredMaxHrFromProfile(getProfileMap()))',
     ]);
   });
 }

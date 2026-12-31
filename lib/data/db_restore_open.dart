@@ -206,10 +206,12 @@ List<String> _ldbRestoreTables() => const [
   'raw_archive',
   'band_events',
   'band_battery',
-  'day_result',
+  // Store the bundle last. If interrupted, a retry can still fill its series
+  // before the restored final row freezes that day.
   'metric_series',
   'metric_series_version',
   'metric_method',
+  'day_result',
   // Every day's step windows. Append-only with an AUTOINCREMENT id, so the
   // LocalDb._mergeFromDbFileBody drops the id and skips existing windows.
   'live_coverage',
@@ -270,6 +272,8 @@ Map<String, (List<String>, String?)> _ldbRestoreEditedKeys() => const {
   // backup's old schedule would leave every dose logged since at a minute
   // no slot reads, and bring the old reminder back. No edit stamp: local wins.
   'med_def': (['key'], null),
+  // A signal's ranks are replaced as a set. Keep the local order.
+  'signal_priority': (['signal'], null),
   // Edited in place from the food log; `update` restamps `updated_at`.
   'food_entry': (['id'], 'updated_at'),
   // Refit from every admissible finalized day, so an older backup's profile
@@ -281,8 +285,8 @@ Map<String, (List<String>, String?)> _ldbRestoreEditedKeys() => const {
   'strength_set': (['session_id'], null),
 };
 
-// A day has many versioned bundles but only one set of trend values. Once
-// the bundles have merged, keep local trends if the backup lost on version
+// A day has many versioned bundles but only one set of trend values. Before
+// copying any rows, keep local trends if the backup lost on version
 // or calculation time. Only keys and timestamps cross into Dart. SQLite
 // may still follow payload overflow pages to reach computed_at.
 Future<Set<String>> _ldbKeepLocalSeries(Database db, Database src, Map<int, int> mapping) async {

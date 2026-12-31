@@ -70,33 +70,32 @@ void main() {
     expect(find.text('No resting heart rate'), findsOneWidget);
   });
 
-  // Same rule on the Trends tab's empty card. It used to drop the label in
-  // as written, so English read "No Resting heart rate trend yet".
-  Future<void> openTrends(WidgetTester t) async {
-    await t.tap(find.text('Trends'));
-    for (var i = 0; i < 20; i++) {
+  // "No night was scored" is a finding about a settled night only.
+  for (final (state, why) in const [
+    ('building', 'Last night is still being worked out.'),
+    ('missing', 'Nothing from last night has reached the app yet.'),
+    ('ready', 'No sleep period long enough to score was recorded.'),
+  ]) {
+    testWidgets('no sleep while the night is $state', (t) async {
+      t.view.physicalSize = const Size(800 * 3, 4000 * 3);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(
+          body: HealthScreen(
+            data: HealthData(today: {
+              'status': {'today_day': '2026-08-16', 'overnight_state': state},
+              'sleep': const {},
+            }),
+          ),
+        ),
+      ));
       await t.pump();
-    }
+      expect(find.text('No sleep'), findsOneWidget);
+      expect(find.text(why), state == 'ready' ? findsOneWidget : findsWidgets);
+      expect(find.textContaining('no night was scored'),
+          state == 'ready' ? findsWidgets : findsNothing);
+    });
   }
-
-  testWidgets('english lowercases the trend card label', (t) async {
-    t.view.physicalSize = const Size(800 * 3, 4000 * 3);
-    t.view.devicePixelRatio = 3;
-    addTearDown(t.view.reset);
-    await _pump(t, const Locale('en'));
-    await openTrends(t);
-    expect(find.text('No resting heart rate trend yet'), findsOneWidget);
-    expect(find.text('No Resting heart rate trend yet'), findsNothing);
-    // An acronym keeps its case.
-    expect(find.text('No HRV trend yet'), findsOneWidget);
-  });
-
-  testWidgets('german keeps the noun case in the trend card', (t) async {
-    t.view.physicalSize = const Size(800 * 3, 4000 * 3);
-    t.view.devicePixelRatio = 3;
-    addTearDown(t.view.reset);
-    await _pump(t, const Locale('de'));
-    await openTrends(t);
-    expect(find.text('Noch kein Trend für Ruhepuls'), findsOneWidget);
-  });
 }

@@ -5,6 +5,11 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+// Only methods changed in this fold use the incoming implementation.
+final _upstream = _methods(Process.runSync('git', [
+  'show', '73f3bd67658704424880f4d3fbe0644563ce4547:lib/data/db.dart',
+]).stdout as String);
+
 const _base = '8fbad02258d8f7f33a7e45f46be87907e493b9f6';
 const _writes = ['putDayResult', 'rewriteDayPayload'];
 const _reads = [
@@ -75,7 +80,8 @@ void main() {
           f.name.lexeme: f,
       };
       for (final name in names) {
-        final original = before[name]!;
+        final original = (const {'putDayResult', 'sleepWindowJsonFor'}.contains(name)
+            ? _upstream : before)[name]!;
         final helper = _helper(name);
         final moved = functions[helper]!.functionExpression;
         final body = moved.body as BlockFunctionBody;
@@ -116,15 +122,16 @@ void main() {
           // S04c gates admission inside the original transaction. The admitted
           // write still runs every original statement between its two hooks.
           List<Statement> transaction(MethodDeclaration method) {
-            final calls = _Calls('scopedTransaction');
+            final calls = _Calls(method == original ? 'transaction' : 'scopedTransaction');
             method.accept(calls);
             final action = calls.calls.single.argumentList.arguments.single as FunctionExpression;
             return (action.body as BlockFunctionBody).block.statements;
           }
-          final old = transaction(original);
+          final old = transaction(before[name]!);
+          final incoming = transaction(original);
           final current = transaction(wrapper);
           expect(body.block.statements.map((s) => s.toSource()),
-              old.sublist(1, old.length - 1).map((s) => s.toSource()));
+              incoming.map((s) => s.toSource()));
           expect(current.first.toSource(), old.first.toSource());
           expect(current[current.length - 2].toSource(), old.last.toSource());
           expect(call.offset, greaterThan(current.first.end));

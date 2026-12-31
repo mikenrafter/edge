@@ -241,3 +241,18 @@ int medianGapSec(List<int> ts) {
   final m = gaps[gaps.length ~/ 2];
   return m < 1 ? 1 : m;
 }
+
+const String kGarminFamily = 'garmin';
+
+/// The Amazfit Helio Strap (`helio_strap.dart`). No column of its own: it is
+/// served by the declaration-built [sparseColumn].
+const String kHelioFamily = 'helio_strap';
+
+/// The Polar Loop / 360 (`polar_loop.dart`). Like the Helio Strap it has no
+/// column of its own: the declaration-built [sparseColumn] serves it. Its 24/7
+/// heart rate is a run every few minutes, so it is held to the 5-minute
+/// method every ring is.
+const String kPolarLoopFamily = 'polar_loop';
+
+/// Wearables which bank their own raw seconds.
+const Set<String> kRawFamilies = {kPolarLoopFamily, kHelioFamily, kGarminFamily};
