@@ -4,6 +4,8 @@
 // `openstrap/activity` for exactly that case; the Dart side closes the pushed
 // screens and leaves the tab underneath alone, as an iOS cold start would.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart'
@@ -41,10 +43,36 @@ void main() {
 
   tearDown(() => ActivityRelaunch.stop(nav));
 
+  testWidgets('only a notification tap consumes and awaits the launch route',
+      (tester) async {
+    var calls = 0;
+    final route = Completer<void>();
+    ActivityRelaunch.listen(nav, openLaunchRoute: () {
+      calls++;
+      return route.future;
+    });
+    await fromNative(tester, 'relaunched');
+    expect(calls, 0);
+    var answered = false;
+    final message = tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      ActivityRelaunch.channel.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('notificationTap')),
+      (_) => answered = true,
+    );
+    await tester.pump();
+    expect(calls, 1);
+    expect(answered, isFalse);
+    route.complete();
+    await message;
+    expect(answered, isTrue);
+    expect(calls, 1);
+  });
+
   testWidgets('relaunched closes every pushed screen, back to the tab',
       (tester) async {
     await openTwoScreens(tester);
-    ActivityRelaunch.listen(nav);
+    ActivityRelaunch.listen(nav,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute);
 
     await fromNative(tester, 'relaunched');
 
@@ -66,7 +94,8 @@ void main() {
     navKey.currentState!
         .push(MaterialPageRoute<void>(builder: (_) => const Text('help')));
     await tester.pumpAndSettle();
-    ActivityRelaunch.listen(nav);
+    ActivityRelaunch.listen(nav,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute);
 
     await fromNative(tester, 'relaunched');
 
@@ -95,7 +124,8 @@ void main() {
     final sub = NotificationService.instance.taps.listen(taps.add);
     addTearDown(sub.cancel);
     await openTwoScreens(tester);
-    ActivityRelaunch.listen(nav);
+    ActivityRelaunch.listen(nav,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute);
 
     await fromNative(tester, 'notificationTap');
 
@@ -105,7 +135,8 @@ void main() {
 
   testWidgets('any other call leaves the screens alone', (tester) async {
     await openTwoScreens(tester);
-    ActivityRelaunch.listen(nav);
+    ActivityRelaunch.listen(nav,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute);
 
     await fromNative(tester, 'something_else');
 
@@ -116,7 +147,8 @@ void main() {
       (tester) async {
     await openTwoScreens(tester);
     NavigatorState? gone() => null;
-    ActivityRelaunch.listen(gone);
+    ActivityRelaunch.listen(gone,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute);
 
     await fromNative(tester, 'relaunched');
 
@@ -128,8 +160,10 @@ void main() {
       (tester) async {
     await openTwoScreens(tester);
     NavigatorState? old() => null;
-    ActivityRelaunch.listen(old);
-    ActivityRelaunch.listen(nav); // successor's initState
+    ActivityRelaunch.listen(old,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute);
+    ActivityRelaunch.listen(nav,
+        openLaunchRoute: NotificationService.instance.consumeLaunchRoute); // successor's initState
     ActivityRelaunch.stop(old); // predecessor's later dispose
 
     await fromNative(tester, 'relaunched');
