@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../compute/nap_edits.dart' show kMaxNapSec;
+import '../days/core/nap_edits.dart' show kMaxNapSec;
 
 enum ActivityKind { nap, workout }
 

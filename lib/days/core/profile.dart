@@ -8,6 +8,8 @@
 // (never a fabricated default). The engine therefore passes nullable getters and
 // only computes profile-gated metrics when the input is present.
 
+import 'dart:convert';
+
 import 'hr_max.dart' show enteredMaxHrFromProfile;
 import 'manual_zones.dart' show manualZoneBoundsFromProfile;
 
@@ -43,6 +45,17 @@ class Profile {
       enteredMaxHr: enteredMaxHrFromProfile(m),
       hrZoneBounds: manualZoneBoundsFromProfile(m),
     );
+  }
+
+  /// The profile in [raw], the stored JSON. Empty when nothing is stored or it
+  /// cannot be read.
+  static Profile fromStored(String? raw) {
+    if (raw == null) return const Profile();
+    try {
+      return fromMap((jsonDecode(raw) as Map).cast<String, dynamic>());
+    } catch (_) {
+      return const Profile();
+    }
   }
 
   Map<String, dynamic> toMap() => {

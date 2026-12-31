@@ -11,7 +11,7 @@ import '../data/db.dart';
 import '../l10n/athlete_type_text.dart';
 import '../platform/prefs.dart' show Prefs;
 import '../platform/vitals_only.dart';
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'fired_keys.dart';
 import 'notification_center.dart';
 import 'notification_event.dart';

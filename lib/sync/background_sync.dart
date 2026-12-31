@@ -15,8 +15,6 @@ import '../store/core/store_state.dart';
 // store (lib/data/db.dart), the system of record. A missed run is harmless;
 // the next reconnect catches up from the non-destructive cursor.
 
-import 'dart:convert';
-
 import 'package:flutter/widgets.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -177,9 +175,7 @@ Future<void> headlessArmAndConfirm(Future<AlarmArmResult> Function() arm,
 Future<Profile> loadHeadlessProfile() async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('local_profile_json');
-    if (raw == null) return const Profile();
-    return Profile.fromMap((jsonDecode(raw) as Map).cast<String, dynamic>());
+    return Profile.fromStored(prefs.getString('local_profile_json'));
   } catch (_) {
     return const Profile();
   }

@@ -15,7 +15,7 @@ import 'package:openstrap_analytics/onehz.dart' as ana;
 
 import '../data/series_codec.dart';
 import '../data/session_load.dart';
-import '../ui2/activity/catalogue.dart' show activityByName;
+import '../days/core/activity_catalogue.dart' show activityByName;
 import 'vo2max_standing_read.dart';
 
 /// Fewest workouts a Rebound or Durability median is read from.

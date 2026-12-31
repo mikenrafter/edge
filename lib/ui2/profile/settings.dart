@@ -26,7 +26,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../compute/hr_max.dart' show plausibleMaxHr;
+import '../../days/core/hr_max.dart' show plausibleMaxHr;
 import '../../compute/profile.dart'
     show plausibleAgeYears, plausibleHeightCm, plausibleWeightKg;
 import '../../data/off_lookup.dart';

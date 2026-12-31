@@ -18,7 +18,7 @@ import 'package:notification_listener_service/notification_event.dart';
 import 'package:notification_listener_service/notification_listener_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../sync/reset_gate.dart';
+import '../store/core/reset_gate.dart';
 import 'notification_prefs.dart';
 
 class NotificationRelay extends ChangeNotifier with WidgetsBindingObserver {

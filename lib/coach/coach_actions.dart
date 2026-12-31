@@ -33,7 +33,7 @@ import '../data/local_repository.dart';
 import '../data/med_store.dart';
 import '../data/nutrition_store.dart';
 import '../health/health_export.dart';
-import '../ui2/activity/catalogue.dart' show activityByName;
+import '../days/core/activity_catalogue.dart' show activityByName;
 
 /// The catalogue key for what the model called a workout ("run" is 'running').
 /// Route recording and the activity's own screen only match those keys.

@@ -52,7 +52,7 @@ import 'dart:typed_data';
 
 import 'package:openstrap_protocol/openstrap_protocol.dart';
 
-import '../../compute/substrate.dart' show plausibleRrOrNull;
+import '../../store/core/sampling.dart' show plausibleRrOrNull;
 import '../../days/core/vendor_sleep.dart' show VendorEpoch;
 import '../../data/observation.dart';
 import '_registry.dart';

@@ -30,10 +30,9 @@ import 'package:health/health.dart';
 import 'package:openstrap_analytics/onehz.dart' as ana;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../compute/profile.dart' show Profile, workoutSex;
+import '../days/core/profile.dart' show Profile, workoutSex;
 import '../data/day_label.dart';
 import '../data/db.dart';
-import '../sync/background_sync.dart' show loadHeadlessProfile;
 import 'health_heart_rate_batch.dart';
 import 'health_nap_export.dart';
 import 'health_permission_status.dart';
@@ -326,6 +325,17 @@ List<({DateTime start, DateTime end, double value})> healthBasalEnergySamples(
   }
   if (bmrKcalDay == null || bmrKcalDay <= 0) return const [];
   return [(start: bounds.first, end: bounds.first, value: bmrKcalDay)];
+}
+
+/// The profile as stored: a background export has no app state to ask. A store
+/// that cannot be read counts as no profile, so the export goes on.
+Future<Profile> _storedProfile() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    return Profile.fromStored(prefs.getString('local_profile_json'));
+  } catch (_) {
+    return const Profile();
+  }
 }
 
 /// The daily basal rate the derived day's basal is billed at, or null when
@@ -2078,7 +2088,7 @@ class HealthExporter {
         basal,
         isApplePlatform: _apple,
         bmrKcalDay:
-            _apple ? null : healthBmrKcalDay(await loadHeadlessProfile()),
+            _apple ? null : healthBmrKcalDay(await _storedProfile()),
       )) {
         try {
           final wrote = await _health.writeHealthData(

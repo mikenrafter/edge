@@ -24,7 +24,7 @@ import '../../ble/night_stream.dart' show detailedRecordingCursor;
 import '../../ble/polar_loop_link.dart' show PolarLoopLink;
 import '../../ble/session_link.dart' show SessionLink;
 import '../../compute/inputs/canonical.dart';
-import '../../compute/inputs/garmin_inputs.dart' show kHelioFamily, kPolarLoopFamily;
+import '../../store/core/sampling.dart' show kHelioFamily, kPolarLoopFamily;
 import '../../compute/inputs/raw_inputs.dart';
 import '../../compute/inputs/validation_bands.dart' show kTruthBandRows;
 import '../../data/day_label.dart' show todayLabel;

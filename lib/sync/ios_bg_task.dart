@@ -23,7 +23,6 @@
 // for the peripheral, and go straight to derive. This shouldn't happen in
 // practice (BGTasks only fire in the background), but it is defensive.
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -138,9 +137,7 @@ class IosBgTask {
   static Future<Profile> _loadProfile() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kProfileKey);
-      if (raw == null) return const Profile();
-      return Profile.fromMap((jsonDecode(raw) as Map).cast<String, dynamic>());
+      return Profile.fromStored(prefs.getString(_kProfileKey));
     } catch (_) {
       return const Profile();
     }
