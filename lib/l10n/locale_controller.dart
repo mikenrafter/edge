@@ -6,9 +6,16 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart' show BindingBase;
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_localizations.dart';
+
+/// Display precision only. Does not change values, parsing or stored units.
+String displayFixed(num value, int places) => NumberFormat(
+  places == 0 ? '0' : '0.${'0' * places}',
+  LocaleController.displayLanguageCode,
+).format(value);
 
 class LocaleController extends ChangeNotifier {
   static const String _kLocale = 'locale_override'; // language code, e.g. 'es'

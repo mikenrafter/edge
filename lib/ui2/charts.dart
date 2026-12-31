@@ -40,7 +40,6 @@
 
 import 'skeleton/guide_plot.dart';
 import '../l10n/app_localizations.dart';
-import '../l10n/decimal_text.dart';
 import '../l10n/locale_controller.dart';
 import 'ring_bar.dart';
 import 'dart:math';

@@ -53,6 +53,9 @@ import 'theme.dart';
 import 'trend.dart';
 import 'skeleton/guide_plot.dart' show GuideDecoration;
 
+/// Localize data-dependent labels with the screen's current translations.
+String words(AppLocalizations? l, String text) => localizedText(l, text);
+
 /// ── PRESSABLE ── the only gesture primitive in lib/ui2 ────────────────────
 ///
 /// Guarantees a 44 pt minimum hit area regardless of how small the visual is,

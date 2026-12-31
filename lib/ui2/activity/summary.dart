@@ -24,7 +24,7 @@ import '../../l10n/locale_controller.dart';
 import 'package:http/http.dart' show ClientException;
 import 'package:intl/intl.dart';
 import '../../l10n/date_text.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/decimal_text.dart' show parseTypedNumber;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';

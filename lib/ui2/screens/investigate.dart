@@ -21,7 +21,7 @@ import '../../l10n/date_text.dart';
 // "locked" — Beats, Vitals, Sleep, Readiness and every metric drill-down each
 // carry a plain row down to it.
 
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../l10n/display_text.dart';
 import 'dart:convert' show jsonDecode;
 import 'dart:isolate' show Isolate;

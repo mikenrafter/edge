@@ -12,6 +12,9 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
 import 'award_tier.dart';
 
+/// Day labels already belong to a local date. Do not reinterpret the zone.
+String dayText(String? day, AppLocalizations? l) => displayDay(day, l);
+
 /// The tier's display name: one word, translated per locale.
 String awardTierName(AppLocalizations? l, AwardTier t) => switch (t) {
   AwardTier.spark => l?.streakTierSpark ?? 'Spark',

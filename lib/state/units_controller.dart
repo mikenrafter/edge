@@ -6,7 +6,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../l10n/decimal_text.dart' show displayFixed, parseTypedNumber;
+import '../l10n/decimal_text.dart' show parseTypedNumber;
+import '../l10n/locale_controller.dart' show displayFixed;
 
 enum UnitSystem { metric, imperial }
 

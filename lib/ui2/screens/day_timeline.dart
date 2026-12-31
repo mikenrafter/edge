@@ -1,6 +1,6 @@
 import '../../l10n/presentation_text.dart';
 import '../../l10n/display_text.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../l10n/clock_format.dart' show use24HourClock;
 // DAY TIMELINE — what happened, in the order it happened.
 //

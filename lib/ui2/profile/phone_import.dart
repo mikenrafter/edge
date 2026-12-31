@@ -39,7 +39,7 @@ import '../../health/health_import_state.dart';
 import '../../health/health_measurement_import.dart';
 import '../../health/health_rhr_seed.dart';
 import '../../l10n/app_localizations.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../state/app_state.dart';
 import '../screens/home_screen.dart' show unitsOf;
 import '../ui2.dart';

@@ -49,7 +49,7 @@ import 'package:provider/provider.dart';
 import '../../ai/briefing.dart' show BriefingStore;
 import '../../ai/journal_ai.dart' show kJournalPresetTags;
 import '../../l10n/app_localizations.dart';
-import '../../l10n/decimal_text.dart' show displayFixed;
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../l10n/display_text.dart';
 import '../../data/day_label.dart' show todayLabel;
 import '../../data/db.dart';

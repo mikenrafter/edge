@@ -45,7 +45,6 @@ import '../../data/local_repository.dart';
 import '../../health/health_export.dart';
 import '../../health/health_workout_import.dart' show rememberDeletedUuid;
 import '../../l10n/app_localizations.dart';
-import '../../l10n/display_text.dart';
 import '../../platform/vitals_only.dart';
 import '../../state/app_state.dart';
 import '../activity/catalogue.dart';
@@ -641,7 +640,7 @@ String reviewMessage(ActivityReviewException e, AppLocalizations? l) =>
         l?.activityMergeSavedOtherType,
       null => null,
     } ??
-    localizedText(l, e.message);
+    words(l, e.message);
 
 /// The activity list, searchable. The picker proper (`ActivityPicker`) starts a
 /// LIVE session; this one only names a window that has already happened.

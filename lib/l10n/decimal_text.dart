@@ -2,12 +2,6 @@ import 'package:intl/intl.dart';
 
 import 'locale_controller.dart';
 
-/// Display precision only. Does not change values, parsing or stored units.
-String displayFixed(num value, int places) => NumberFormat(
-  places == 0 ? '0' : '0.${'0' * places}',
-  LocaleController.displayLanguageCode,
-).format(value);
-
 final RegExp _commaDecimal = RegExp(r'^([+-]?)(\d+),(\d+)$');
 final RegExp _dotGroup = RegExp(r'^[+-]?[1-9]\d{0,2}\.\d{3}$');
 

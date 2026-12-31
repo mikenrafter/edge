@@ -29,7 +29,7 @@ import '../../compute/inputs/validation_bands.dart' show kTruthBandRows;
 import '../../data/day_label.dart' show todayLabel;
 import '../../data/db.dart' show LocalDb;
 import '../../l10n/app_localizations.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../platform/prefs.dart';
 import '../../l10n/clock_format.dart';
 import '../../state/units_controller.dart';

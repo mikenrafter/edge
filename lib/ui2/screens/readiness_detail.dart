@@ -15,11 +15,11 @@ import '../../compute/onehz_pipeline.dart'
 import '../../data/day_label.dart';
 import '../../data/db.dart';
 import '../../data/local_repository.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../l10n/app_localizations.dart';
-import '../../l10n/date_text.dart' show displayDay;
 import '../../models/metric.dart';
 import '../../models/payloads.dart' show todayHeadlineOf;
+import '../streak/streak_strings.dart' show dayText;
 import '../ui2.dart';
 import 'coach.dart' show AskCoachRow;
 import 'driver_breakdown.dart' show driverAbsenceCard;
@@ -394,10 +394,10 @@ class _ReadinessDetailState extends DetailState<ReadinessDetail, ReadinessData> 
 
         AskCoachRow(d.day != null
             ? v == null
-                ? (l?.askCoachNoRecoveryDay(displayDay(d.day, l)) ??
-                    'Why was my recovery not scored on ${displayDay(d.day, l)}?')
-                : (l?.askCoachRecoveryDay(v.round(), displayDay(d.day, l)) ??
-                    'Why was my recovery ${v.round()} on ${displayDay(d.day, l)}?')
+                ? (l?.askCoachNoRecoveryDay(dayText(d.day, l)) ??
+                    'Why was my recovery not scored on ${dayText(d.day, l)}?')
+                : (l?.askCoachRecoveryDay(v.round(), dayText(d.day, l)) ??
+                    'Why was my recovery ${v.round()} on ${dayText(d.day, l)}?')
             : v == null
                 ? (l?.askCoachNoRecovery ?? 'Why is my recovery not scored?')
                 : (l?.askCoachRecovery(v.round()) ??

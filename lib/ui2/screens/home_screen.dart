@@ -70,7 +70,6 @@ import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/presentation_text.dart';
 import '../../l10n/display_text.dart';
-import '../../l10n/decimal_text.dart';
 import '../../l10n/locale_controller.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';

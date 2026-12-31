@@ -23,7 +23,6 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../l10n/decimal_text.dart';
 import '../../state/app_state.dart';
 import '../../l10n/locale_controller.dart';
 import '../screens/coach.dart' show CoachButton, CoachSetup, coachSubtitle;

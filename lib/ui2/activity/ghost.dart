@@ -22,7 +22,7 @@ import '../../gps/ghost_math.dart';
 import '../../gps/route_models.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../state/units_controller.dart';
 import '../grammar.dart';
 import '../screens/detail_load.dart';

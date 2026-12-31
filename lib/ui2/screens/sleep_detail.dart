@@ -29,8 +29,6 @@ import '../../compute/vendor_sleep.dart' show vendorStagesReported;
 import '../../data/day_label.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
-import '../../l10n/date_text.dart' show displayDay;
-import '../../l10n/decimal_text.dart';
 import '../../state/app_state.dart';
 import '../../l10n/locale_controller.dart';
 import '../../platform/prefs.dart';
@@ -40,6 +38,7 @@ import '../../models/metric.dart';
 import '../profile/alarm.dart' show alarmDoor;
 import '../profile/devices.dart' show DeviceFilter;
 import '../profile/profile.dart' show ProfileAvatar;
+import '../streak/streak_strings.dart' show dayText;
 import '../ui2.dart';
 import 'coach.dart' show AskCoachRow;
 import 'detected_activities.dart' show PendingReview, reviewText;
@@ -1079,8 +1078,8 @@ class _SleepDetailState extends State<SleepDetail> with RevisionReload {
       // A held-over night is the latest one, and still not last night.
       _values(AskCoachRow(d.day == null || d.day == todayLabel()
           ? (l?.askCoachSleep ?? 'How was last night against my usual?')
-          : (l?.askCoachSleepDay(displayDay(d.day, l)) ??
-              'How was my sleep on ${displayDay(d.day, l)} against my usual?'))),
+          : (l?.askCoachSleepDay(dayText(d.day, l)) ??
+              'How was my sleep on ${dayText(d.day, l)} against my usual?'))),
 
       // ── 3 · WHAT IT WAS MADE OF ──
       Section(l?.sleepDetailStagesSection ?? 'Stages',

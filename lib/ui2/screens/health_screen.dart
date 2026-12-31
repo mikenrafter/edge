@@ -29,7 +29,6 @@ import '../../data/local_repository.dart';
 import '../../days/core/athlete_type.dart';
 import '../../import/journal_csv_import.dart' show isValidDayLabel;
 import '../../l10n/app_localizations.dart';
-import '../../l10n/date_text.dart';
 import '../../models/metric.dart';
 import '../../models/payloads.dart' show todayHeadlineOf;
 import '../../state/app_state.dart';
@@ -40,6 +39,7 @@ import '../profile/wearable_numbers.dart'
     show WearableCells, kHealthWearableRows;
 import '../athlete/athlete_emblem.dart';
 import '../athlete/athlete_text.dart';
+import '../streak/streak_strings.dart' show dayText;
 import '../ui2.dart';
 import 'detail_load.dart';
 import '../guides/help_entry.dart';
@@ -1736,8 +1736,8 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
         ),
         const SizedBox(height: S.x3),
         Text(
-            loc?.healthLastPanel(displayDay(lastDraw?.toString(), loc)) ??
-                'Last panel ${displayDay(lastDraw?.toString(), loc)} · logged by hand',
+            loc?.healthLastPanel(dayText(lastDraw?.toString(), loc)) ??
+                'Last panel ${dayText(lastDraw?.toString(), loc)} · logged by hand',
             style: F.over.copyWith(color: p.ink3)),
       ],
       if (mine.isNotEmpty) _myMarkers(p, mine, counts),
@@ -1790,7 +1790,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
     final judge = m != null && m.judgesUnit(r['unit']) ? m : null;
     final range = judge?.rangeFor(sex);
     final inRange = v == null ? null : judge?.inRange(v, sex: sex);
-    final drawn = displayDay(r['taken_on'].toString(), l);
+    final drawn = dayText(r['taken_on'].toString(), l);
 
     // The whole row is the control, with the bin as its affordance — the same
     // shape a logged meal takes, and it costs no width, which at 3x text is
@@ -1900,9 +1900,9 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       (o) => o['marker'] == marker && o['taken_on'] != takenOn,
       orElse: () => const <String, dynamic>{},
     )['taken_on'];
-    final drawn = displayDay(takenOn, loc);
+    final drawn = dayText(takenOn, loc);
     final olderDrawn =
-        older == null ? '' : displayDay(older.toString(), loc);
+        older == null ? '' : dayText(older.toString(), loc);
 
     final ok = await confirmRemove(
       context,

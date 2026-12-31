@@ -25,7 +25,7 @@ import '../../data/day_label.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../models/metric.dart' show whyFromNote;
 import '../../l10n/clock_format.dart' show dayAxisLabels;
 import '../screens/coach.dart' show AskCoachRow;

@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/l10n/app_localizations_ru.dart';
 import 'package:openstrap_edge/l10n/presentation_text.dart';
-import 'package:openstrap_edge/l10n/decimal_text.dart';
 import 'package:openstrap_edge/l10n/display_text.dart';
 import 'package:openstrap_edge/l10n/sweep_text.dart';
 import 'package:openstrap_edge/compute/findings.dart';

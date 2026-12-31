@@ -16,7 +16,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/date_text.dart';
 import '../../l10n/clock_format.dart' show formatClockOf;
 import '../../platform/vitals_only.dart';
-import '../../l10n/decimal_text.dart';
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../ui2.dart';
 import '../../theme/theme_switcher.dart' show themedRoute;
 import 'home_screen.dart' show pad;

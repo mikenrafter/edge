@@ -11,6 +11,26 @@ class LoadingStatus extends StatefulWidget {
     this.userInitiated = false,
     this.failed = false,
   });
+
+  // Keep the unnamed region's existing Semantics node. Only named
+  // regions own completion announcements and a live region.
+  static Semantics unnamed(
+    BuildContext context, {
+    required bool announce,
+    required bool refreshing,
+    required Widget child,
+  }) {
+    final l = announce ? AppLocalizations.of(context) : null;
+    return Semantics(
+      label: !announce
+          ? null
+          : refreshing
+          ? l?.loadingUpdating ?? 'Updating'
+          : l?.loadingPlain ?? 'Loading',
+      child: child,
+    );
+  }
+
   final bool pending, userInitiated, failed;
   final String label;
   final Object? query;

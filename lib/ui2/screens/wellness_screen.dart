@@ -33,7 +33,7 @@ import '../../data/habit_schedule.dart';
 import '../../data/journal_fields.dart';
 import '../../data/local_repository.dart';
 import '../../data/med_store.dart';
-import '../../l10n/decimal_text.dart' show displayFixed;
+import '../../l10n/locale_controller.dart' show displayFixed;
 import '../../l10n/display_text.dart' show localizedText;
 import '../../l10n/app_localizations.dart';
 import '../../models/metric.dart' show whyFromNote;
