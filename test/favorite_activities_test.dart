@@ -22,6 +22,7 @@ import 'package:openstrap_edge/ui2/activity/live.dart';
 import 'package:openstrap_edge/ui2/activity/picker.dart';
 import 'package:openstrap_edge/ui2/activity/setup.dart';
 import 'package:openstrap_edge/ui2/activity/summary.dart' show ActivityResult, ActivitySummary;
+import 'package:openstrap_edge/ui2/profile/profile.dart' show ProfileHome;
 import 'package:openstrap_edge/ui2/screens/start_card.dart';
 import 'package:openstrap_edge/ui2/screens/screens.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
@@ -422,6 +423,45 @@ void main() {
       expect(decodeFavoriteActivities(big), isEmpty);
       expect(decodeFavoriteActivities('[' * 3000), isEmpty);
     });
+  });
+
+  testWidgets('a weight set from the picker reaches it through the host',
+      (t) async {
+    t.view.physicalSize = const Size(390 * 3, 3000 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    double? stored;
+    await t.pumpWidget(_frame(ActivityPicker(
+        favorites: null,
+        host: ActivityHost(
+            onStart: (_) async => true, readWeightKg: () async => stored))));
+    await t.pumpAndSettle();
+
+    Future<void> openAndLeaveProfile() async {
+      await t.tap(find.text('Add weight in profile'));
+      await t.pumpAndSettle();
+      Navigator.of(t.element(find.byType(ProfileHome))).pop();
+      await t.pumpAndSettle();
+    }
+
+    await openAndLeaveProfile();
+    expect(find.text('Add weight in profile'), findsOneWidget,
+        reason: 'the profile still has no weight');
+    stored = 72.4;
+    await openAndLeaveProfile();
+    expect(find.text('Add weight in profile'), findsNothing);
+    expect(
+        t.widgetList<ActivityRow>(find.byType(ActivityRow)).map((r) => r.weightKg),
+        everyElement(72.4));
+  });
+
+  test("the app's host reads the stored weight, and null without a store",
+      () async {
+    final app = AppState.forTesting();
+    addTearDown(app.dispose);
+    expect(await activityHost(app).readWeightKg!(), isNull);
+    app.repo = _EmptyRepo();
+    expect(await activityHost(app).readWeightKg!(), 70.0);
   });
 
   testWidgets('live favorites detach on host or binding change and disposal', (t) async {
