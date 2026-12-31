@@ -30,17 +30,36 @@ const _appSide = {
 
 typedef _Graph = Map<String, Set<String>>;
 
-Set<String> _targets(String path, String source) => {
-  for (final directive in parseString(
-    content: source,
-    throwIfDiagnostics: false,
-  ).unit.directives.whereType<UriBasedDirective>()) ...{
-    resolveTarget(path, directive.uri.stringValue!),
-    if (directive is NamespaceDirective)
-      for (final arm in directive.configurations)
-        resolveTarget(path, arm.uri.stringValue!),
-  },
-};
+/// The edges that [files] declare. A part shares its library's scope, so it
+/// also points at its owner: by its own URI, or, where it only gives the
+/// library's name, by the owner's `part`.
+_Graph _edges(Map<String, String> files) {
+  final graph = <String, Set<String>>{};
+  void add(String from, String to) => (graph[from] ??= {}).add(to);
+  for (final MapEntry(key: path, value: source) in files.entries) {
+    graph[path] ??= {};
+    for (final directive in parseString(
+      content: source,
+      throwIfDiagnostics: false,
+    ).unit.directives) {
+      final uri = switch (directive) {
+        UriBasedDirective(:final uri) => uri,
+        PartOfDirective(:final uri) => uri,
+        _ => null,
+      };
+      if (uri == null) continue;
+      final to = resolveTarget(path, uri.stringValue!);
+      add(path, to);
+      if (directive is PartDirective) add(to, path);
+      if (directive is NamespaceDirective) {
+        for (final arm in directive.configurations) {
+          add(path, resolveTarget(path, arm.uri.stringValue!));
+        }
+      }
+    }
+  }
+  return graph;
+}
 
 /// Every file that reaches one of [targets] without an edge in [except], with
 /// its route.
@@ -86,20 +105,17 @@ Map<String, String> _toState(_Graph graph) => _routes(
 void main() {
   late final _Graph tree;
   setUpAll(() {
-    tree = {
+    tree = _edges({
       for (final file in Directory('lib').listSync(recursive: true))
         if (file is File && file.path.endsWith('.dart'))
-          normalizeSource(file.path): _targets(
-            normalizeSource(file.path),
-            file.readAsStringSync(),
-          ),
-    };
+          normalizeSource(file.path): file.readAsStringSync(),
+    });
   });
 
   _Graph planted(Map<String, String> files) => {
     ...tree,
-    for (final MapEntry(key: path, value: source) in files.entries)
-      path: {...?tree[path], ..._targets(path, source)},
+    for (final MapEntry(key: path, value: targets) in _edges(files).entries)
+      path: {...?tree[path], ...targets},
   };
 
   group('leaf_backedges_do_not_hide_behind_exports', () {
@@ -273,6 +289,44 @@ void main() {
         )[wake];
         expect(route, startsWith('$wake > lib/widget/widget_service.dart > '));
         expect(route, contains(' > lib/state/'));
+      }
+    });
+
+    test('a part is on its library\'s side, however it names it', () {
+      const part = 'lib/sync/unit_helper.dart';
+      const units = 'lib/state/units_controller.dart';
+      const widget = 'lib/widget/widget_service.dart';
+      for (final (owner, ownerSource, partSource) in const [
+        (
+          units,
+          "part '../sync/unit_helper.dart';",
+          "part of '../state/units_controller.dart';",
+        ),
+        (
+          units,
+          "library openstrap.units; part '../sync/unit_helper.dart';",
+          'part of openstrap.units;',
+        ),
+        // The part alone, before its library lists it.
+        (
+          units,
+          '',
+          "part of 'package:openstrap_edge/state/units_controller.dart';",
+        ),
+        (
+          widget,
+          "library openstrap.widget; part '../sync/unit_helper.dart';",
+          'part of openstrap.widget;',
+        ),
+      ]) {
+        final found = _toState(planted({owner: ownerSource, part: partSource}));
+        expect(found.keys, [part], reason: partSource);
+        expect(
+          found[part],
+          owner == units
+              ? '$part > $units'
+              : allOf(startsWith('$part > $widget > '), contains(' > lib/state/')),
+        );
       }
     });
 
