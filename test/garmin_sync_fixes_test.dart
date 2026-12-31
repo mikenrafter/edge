@@ -23,7 +23,6 @@ import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/ui2/profile/wearable_numbers.dart';
-import 'package:openstrap_edge/ui2/screens/day_timeline.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show observationValue;
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart';

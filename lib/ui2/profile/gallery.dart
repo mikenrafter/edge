@@ -49,7 +49,6 @@ import '../../models/metric.dart';
 import '../../models/activity_suggestion.dart';
 import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../screens/detected_activities.dart';
-import '../screens/home_screen.dart' show buildLogSheet;
 import '../guides/help_entry.dart';
 import '../pairing/pair_help.dart';
 import '../screens/slot_scrub.dart';
