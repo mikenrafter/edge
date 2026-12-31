@@ -81,8 +81,6 @@ void main() {
   testWidgets(
     'an unnamed pending region announces loading then updating in German',
     (tester) async {
-      final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       Widget page(bool refreshing) => MaterialApp(
         locale: const Locale('de'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
