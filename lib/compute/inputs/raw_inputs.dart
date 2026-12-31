@@ -22,7 +22,6 @@ import 'oura_inputs.dart' show kRrRingMethod, nightBeatOwner;
 
 import '../../store/core/sampling.dart'
     show kOwnBeatsReadinessMethod, kRawStagesMethod;
-export '../../store/core/sampling.dart' show kRawFamilies;
 
 /// The night's accel must cover this much, and at least half of those seconds
 /// must carry a heart rate: the stager reads both.

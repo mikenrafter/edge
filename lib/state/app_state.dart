@@ -129,6 +129,7 @@ import '../ui2/activity/live.dart' show LiveDraft;
 import 'workout_controller.dart';
 import 'smart_wake.dart';
 import '../days/core/live_sleep_policy.dart';
+import '../days/core/manual_window.dart' show kScoredImportSessionSource;
 import '../platform/prefs.dart';
 import '../platform/vitals_only.dart';
 import '../ble/adapters/signals.dart' show InputSignal;

@@ -25,7 +25,6 @@ import 'dart:io' show Platform;
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/foundation.dart';
 import '../days/core/manual_window.dart' show kScoredImportSessionSource;
-export '../days/core/manual_window.dart' show kScoredImportSessionSource;
 import 'package:health/health.dart';
 import 'package:openstrap_analytics/onehz.dart' as ana;
 import 'package:shared_preferences/shared_preferences.dart';

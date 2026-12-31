@@ -43,6 +43,7 @@ import '../store/core/derivation_identity.dart';
 export '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../data/activity_store.dart';
 import '../store/core/reset_gate.dart';
+import '../store/core/sampling.dart' show kRawFamilies;
 import '../days/core/activity_kind.dart' show ActivityKind;
 import '../days/core/athlete_type.dart'
     show AthleteReadings, AthleteType, athleteTypeOf, kAthleteTypeSidesKey;
@@ -101,7 +102,7 @@ import 'inputs/garmin_inputs.dart'
         kWearableFamilies,
         methodFamily;
 import 'inputs/oura_inputs.dart' show kOuraFamily, ouraStrapOwnsNight;
-import 'inputs/raw_inputs.dart' show kRawFamilies, rawNightBlock;
+import 'inputs/raw_inputs.dart' show rawNightBlock;
 import 'inputs/ultrahuman_inputs.dart' show ultrahumanDayBlock;
 import 'hr_max.dart'
     show
