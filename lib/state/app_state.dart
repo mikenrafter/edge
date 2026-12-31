@@ -167,6 +167,7 @@ import '../health/health_export.dart';
 import '../health/health_permission_status.dart';
 import '../health/phone_pedometer.dart';
 import '../import/noop_import.dart';
+import '../store/core/import_result.dart';
 import '../import/whoop_import.dart';
 import '../platform/tasker_bridge.dart';
 import '../data/models.dart';
@@ -879,7 +880,7 @@ class AppState extends ChangeNotifier {
   // day the band measured (LocalDb.isMeasuredDay).
 
   /// NOOP raw-sensor CSV → FULL 1 Hz re-derivation (memory-bounded streaming).
-  Future<int> importNoopCsv(
+  Future<ImportResult> importNoopCsv(
     String path, {
     void Function(int days)? onProgress,
     int? resetGeneration,
@@ -894,10 +895,18 @@ class AppState extends ChangeNotifier {
         resetGeneration: resetGeneration,
       );
     } on NoopPartialImportException catch (e) {
-      lastNoopImport = e.partial;
+      final r = e.partial;
+      lastNoopImport = r;
       bumpInsights();
       notifyListeners();
-      rethrow;
+      return ImportStopped(
+        r.days,
+        cause: e.cause,
+        skippedDays: r.keptDates.length,
+        lateRows: r.lateRows,
+        strandedDays: r.strandedDates.length,
+        corruptTables: r.corruptTables,
+      );
     }
     lastNoopImport = res;
     // The rows are durable — tell the screens that read them. Without this an
@@ -906,7 +915,7 @@ class AppState extends ChangeNotifier {
     // relaunch the app.
     bumpInsights();
     notifyListeners();
-    return res.days;
+    return ImportCompleted(res.days);
   }
 
   /// The most recent NOOP import, so the import screen can report what the

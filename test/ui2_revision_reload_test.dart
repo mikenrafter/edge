@@ -205,7 +205,7 @@ void main() {
   test('every AppState importer raises the signal', () {
     final src = File('lib/state/app_state.dart').readAsStringSync();
     for (final m in const [
-      'Future<int> importNoopCsv(',
+      'Future<ImportResult> importNoopCsv(',
       'Future<int> importWhoopCsvs(',
       'Future<int> importEdgeBackup(',
     ]) {

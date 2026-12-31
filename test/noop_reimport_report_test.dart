@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/store/core/import_result.dart';
 import 'package:openstrap_edge/import/noop_import.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/onboarding/welcome.dart';
@@ -16,10 +17,10 @@ class _Spy extends AppState {
   final NoopImportResult result;
 
   @override
-  Future<int> importNoopCsv(String path,
+  Future<ImportResult> importNoopCsv(String path,
       {void Function(int days)? onProgress, int? resetGeneration}) async {
     lastNoopImport = result;
-    return result.days;
+    return ImportCompleted(result.days);
   }
 }
 

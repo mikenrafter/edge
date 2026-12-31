@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/store/core/import_result.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/substrate.dart';
@@ -66,10 +67,12 @@ class _FailsOnSecondDay extends _ThrowingFinalize {
 class _PartialNoop extends AppState {
   _PartialNoop() : super.forTesting();
   @override
-  Future<int> importNoopCsv(String path,
+  Future<ImportResult> importNoopCsv(String path,
           {void Function(int days)? onProgress, int? resetGeneration}) async =>
-      throw NoopPartialImportException(
-          const FileSystemException('disk full'), NoopImportResult(1, 10));
+      const ImportStopped(1,
+          cause: FileSystemException('disk full'),
+          skippedDays: 2, lateRows: 3, strandedDays: 4,
+          corruptTables: {'journal'});
 }
 
 /// Records the reset generation each importer is handed, and reports a
@@ -80,11 +83,11 @@ class _Spy extends AppState {
   String? unopenable;
 
   @override
-  Future<int> importNoopCsv(String path,
+  Future<ImportResult> importNoopCsv(String path,
       {void Function(int days)? onProgress, int? resetGeneration}) async {
     noopGen = resetGeneration;
     lastNoopImport = NoopImportResult(1, 10);
-    return 1;
+    return ImportCompleted(1);
   }
 
   @override
@@ -209,6 +212,10 @@ void main() {
             .having((e) => '$e', 'cause', contains('disk full'))));
     final out = await runImport(_PartialNoop(), [raw]);
     expect(out.days, 1);
+    expect(out.skippedDays, 2);
+    expect(out.lateRows, 3);
+    expect(out.strandedDays, 4);
+    expect(out.corruptTables, {'journal'});
     expect(out.readError, contains('disk full'));
   });
 

@@ -18,6 +18,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:openstrap_edge/store/core/import_result.dart';
 import 'package:openstrap_edge/data/disk_space.dart';
 import 'package:openstrap_edge/import/backup_crypto.dart';
 import 'package:openstrap_edge/import/import_container.dart';
@@ -42,10 +43,10 @@ class _RoutingSpy extends AppState {
   }
 
   @override
-  Future<int> importNoopCsv(String path,
+  Future<ImportResult> importNoopCsv(String path,
       {void Function(int days)? onProgress, int? resetGeneration}) async {
     noop.add(path);
-    return 1;
+    return ImportCompleted(1);
   }
 
   @override

@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openstrap_edge/store/core/import_result.dart';
 import 'package:openstrap_edge/import/backup_crypto.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/onboarding/welcome.dart';
@@ -27,10 +28,10 @@ class _Spy extends AppState {
   Future<int> importEdgeBackup(String path, {int? resetGeneration}) async => 1;
 
   @override
-  Future<int> importNoopCsv(String path,
+  Future<ImportResult> importNoopCsv(String path,
       {void Function(int days)? onProgress, int? resetGeneration}) async {
     if (++noopCalls == 2) throw const FileSystemException('disk full');
-    return 3;
+    return ImportCompleted(3);
   }
 
   @override

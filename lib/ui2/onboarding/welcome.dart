@@ -25,10 +25,10 @@ import '../../import/own_export_import.dart';
 import '../../import/import_container.dart';
 import '../../import/journal_csv_import.dart';
 import '../../import/lab_csv_import.dart';
-import '../../import/noop_import.dart' show NoopPartialImportException;
 import '../../import/whoop_import.dart' show WhoopPartialImportException;
 import '../../l10n/app_localizations.dart';
 import '../../state/app_state.dart';
+import '../../store/core/import_result.dart';
 import '../../store/core/store_state.dart';
 import '../../store/core/reset_gate.dart';
 import '../ui2.dart';
@@ -755,31 +755,29 @@ Future<ImportOutcome> _runImport(
   if (raw.isNotEmpty) {
     for (final p in raw) {
       say(l?.importStepReading(nameOf(p)) ?? 'Reading ${nameOf(p)}…');
-      final int got;
+      final ImportResult result;
       try {
-        got = await app.importNoopCsv(p,
+        result = await app.importNoopCsv(p,
             resetGeneration: resetGen,
             onProgress: (n) => say(l?.importStepDaysScored(n) ??
                 '$n day${n == 1 ? '' : 's'} scored so far'));
-        days += got;
-      } on NoopPartialImportException catch (e) {
-        // Days before the failure are committed: counted, not lost.
-        final r = e.partial;
-        days += r.days;
-        skipped += r.keptDates.length;
-        late += r.lateRows;
-        stranded += r.strandedDates.length;
-        corruptTables.addAll(r.corruptTables);
-        final s = l?.importSourceRawSensor ?? 'Raw sensor export';
-        if (!sources.contains(s)) sources.add(s);
-        fail(p, e.cause);
-        continue;
       } catch (e) {
         fail(p, e);
         continue;
       }
       final rawSrc = l?.importSourceRawSensor ?? 'Raw sensor export';
       if (!sources.contains(rawSrc)) sources.add(rawSrc);
+      final got = result.days;
+      days += got;
+      if (result is ImportStopped) {
+        // Days before the failure are committed and belong in the report.
+        skipped += result.skippedDays;
+        late += result.lateRows;
+        stranded += result.strandedDays;
+        corruptTables.addAll(result.corruptTables);
+        fail(p, result.cause);
+        continue;
+      }
       final r = app.lastNoopImport;
       if (r != null) {
         if (r.finalizeError != null) rollupError ??= '${r.finalizeError}';
