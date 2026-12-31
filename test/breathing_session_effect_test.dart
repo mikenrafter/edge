@@ -6,6 +6,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/stress/session_effect.dart';
+import 'package:openstrap_edge/ui2/screens/calm_breathing.dart' show breathingEffectLine;
 
 List<Map<String, dynamic>> _rows(List<(double, double)> pairs) => [
   for (final (pre, post) in pairs) {'pre_rmssd': pre, 'post_rmssd': post},

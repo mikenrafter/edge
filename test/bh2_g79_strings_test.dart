@@ -4,6 +4,7 @@ import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/l10n/display_text.dart';
 import 'package:openstrap_edge/l10n/presentation_text.dart';
 import 'package:openstrap_edge/stress/session_effect.dart';
+import 'package:openstrap_edge/ui2/screens/calm_breathing.dart' show breathingEffectLine;
 
 void main() {
   final de = lookupAppLocalizations(const Locale('de'));

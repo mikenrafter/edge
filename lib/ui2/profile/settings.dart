@@ -2159,6 +2159,14 @@ class NotificationSettingsView extends StatelessWidget {
 
 // ══════════════════ EDIT PROFILE ══════════════════
 
+/// The verb for a button that does the same read twice. "Import from Apple
+/// Health" before anything has arrived, "Refresh from Apple Health" after —
+/// same control, and the second word is a promise that it re-reads rather than
+/// stacking a second copy.
+String importLabel(DateTime? last, [AppLocalizations? l]) => last == null
+    ? l?.workoutImportFromStore(storeName) ?? 'Import from $storeName'
+    : l?.settingsRefreshFromStore(storeName) ?? 'Refresh from $storeName';
+
 class EditProfile extends StatelessWidget {
   const EditProfile({super.key});
 

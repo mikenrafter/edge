@@ -7,6 +7,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/health/health_import_state.dart';
+import 'package:openstrap_edge/ui2/profile/settings.dart' show importLabel;
 import 'package:openstrap_edge/health/health_workout_import.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

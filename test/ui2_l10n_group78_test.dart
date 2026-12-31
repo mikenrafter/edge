@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/health/health_import_state.dart';
+import 'package:openstrap_edge/ui2/profile/settings.dart' show importLabel;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/l10n/display_text.dart';
 import 'package:openstrap_edge/ui2/pairing/pair_outcome_text.dart';
