@@ -9,7 +9,7 @@
 import 'package:flutter/widgets.dart' show BuildContext;
 
 import '../l10n/app_localizations.dart';
-import 'ble_state.dart' show BandCondition, BandStatus;
+import '../band/core/band_status.dart' show BandCondition, BandStatus;
 
 BandStatus localizedBandStatus(BuildContext c, BandStatus s) {
   final l = AppLocalizations.of(c);

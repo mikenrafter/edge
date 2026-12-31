@@ -15,6 +15,7 @@ import 'package:openstrap_edge/data/activity_store.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/models/activity_suggestion.dart';
+import 'package:openstrap_edge/days/core/activity_kind.dart' show ActivityKind;
 
 final _midnight = DateTime(2026, 11, 11);
 int _at(int h, int m) =>

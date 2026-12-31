@@ -25,6 +25,7 @@ import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 import 'package:openstrap_edge/ui2/activity/poster.dart';
 import 'package:openstrap_edge/ui2/activity/share.dart' show photoDecodeSize;
 import 'package:openstrap_edge/ui2/activity/summary.dart';
+import 'package:openstrap_edge/days/core/logged_set.dart' show LoggedSet;
 import 'package:openstrap_edge/ui2/activity/tiles.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:shared_preferences/shared_preferences.dart';

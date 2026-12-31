@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../state/sync_controller.dart' show DeriveSaveTimeout;
+import '../../store/core/derive_timeout.dart' show DeriveSaveTimeout;
 import '../../data/day_label.dart';
 import '../../data/local_repository.dart';
 import '../../l10n/app_localizations.dart';

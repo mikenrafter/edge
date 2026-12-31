@@ -8,6 +8,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/ble_state.dart';
+import 'package:openstrap_edge/band/core/band_status.dart' show BandCondition;
 import 'package:openstrap_edge/band/core/link_policy.dart' show BondRefusalGiveUp;
 
 void main() {

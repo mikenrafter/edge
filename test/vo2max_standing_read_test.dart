@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/vo2max_standing_read.dart';
-import 'package:openstrap_edge/data/session_load.dart';
+import 'package:openstrap_edge/days/core/activity_catalogue.dart' show sessionCarriedLoad;
 
 const _now = 1800000000;
 

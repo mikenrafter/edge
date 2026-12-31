@@ -65,7 +65,7 @@ import '../../compute/inputs/canonical.dart' show activeWearable;
 import '../../compute/onehz_pipeline.dart'
     show readinessInputShortfallNote, readinessUnstableBaselineNote;
 import '../../ble/band_status_l10n.dart' show localizedBandStatus;
-import '../../ble/ble_state.dart' show BandCondition, BandStatus;
+import '../../band/core/band_status.dart' show BandCondition, BandStatus;
 import '../../data/db.dart' show DbRebuild, LocalDb;
 import '../../data/journal_fields.dart' show formatMinuteOfDay;
 import '../../data/local_repository.dart';
@@ -84,7 +84,7 @@ import '../../notify/notification_prefs.dart' show NotificationPrefs;
 import '../../compute/inputs/pebble_inputs.dart' show kPebbleFamily;
 import '../../state/app_state.dart';
 import '../../l10n/clock_format.dart' show formatClockOf;
-import '../../state/sync_controller.dart' show DeriveSaveTimeout;
+import '../../store/core/derive_timeout.dart' show DeriveSaveTimeout;
 import '../../state/units_controller.dart';
 import '../../platform/vitals_only.dart';
 import '../../sync/background_sync.dart' show syncPairedSensors;

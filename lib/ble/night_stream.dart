@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart';
 
 import '../compute/inputs/canonical.dart' show activeWearable;
 import '../data/db.dart';
+import '../store/core/sampling.dart' show detailedRecordingCursor;
 import 'adapters/_registry.dart' show TimeAnchor;
 import 'adapters/adapter.dart';
 
@@ -28,8 +29,6 @@ const Duration _kRetry = Duration(minutes: 5);
 /// The [BandNote] a session sends when its stored history is in and it goes on
 /// streaming. Its value: whether that history came in whole.
 const String kNightStreamNote = 'night_stream';
-
-String detailedRecordingCursor(String family) => 'detailed_recording:$family';
 
 /// Whether [deviceId] should bank raw seconds: its switch is on and it is the
 /// wearable whose days we derive.

@@ -10,6 +10,7 @@ import 'package:openstrap_edge/data/local_repository_impl.dart';
 import 'package:openstrap_edge/gps/route_models.dart';
 import 'package:openstrap_edge/health/health_export.dart' show kHealthSyncPref;
 import 'package:openstrap_edge/models/activity_suggestion.dart';
+import 'package:openstrap_edge/days/core/activity_kind.dart' show ActivityKind;
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

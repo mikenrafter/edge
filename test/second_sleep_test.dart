@@ -18,6 +18,7 @@ import 'package:openstrap_edge/health/health_nap_export.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/l10n/display_text.dart';
 import 'package:openstrap_edge/models/activity_suggestion.dart';
+import 'package:openstrap_edge/days/core/activity_kind.dart' show ActivityKind;
 
 const _day = '2025-06-16';
 int _at(int d, int h, [int m = 0]) =>

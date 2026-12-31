@@ -49,6 +49,7 @@ import '../../compute/findings.dart';
 import '../../models/metric.dart';
 import '../../state/app_state.dart' show AppState;
 import '../../models/activity_suggestion.dart';
+import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../screens/detected_activities.dart';
 import '../screens/log_sheet.dart' show LogSheet;
 import '../guides/help_entry.dart';
@@ -69,6 +70,7 @@ import '../activity/exercise_figure.dart';
 import '../activity/exercise_icon.dart';
 import '../activity/strength_progress.dart';
 import '../activity/summary.dart';
+import '../../days/core/logged_set.dart' show LoggedSet;
 import '../onboarding/welcome.dart' show ImportFileResult, ImportOutcome, ImportReport;
 // Screens are deliberately not re-exported from the ui2 barrel (see the
 // barrel test), so their components are imported by path.

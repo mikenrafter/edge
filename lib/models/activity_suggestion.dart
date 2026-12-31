@@ -1,8 +1,7 @@
 import 'dart:convert';
 
+import '../days/core/activity_kind.dart';
 import '../days/core/nap_edits.dart' show kMaxNapSec;
-
-enum ActivityKind { nap, workout }
 
 enum ActivityReviewStatus { pending, confirmed, discarded, superseded }
 

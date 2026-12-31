@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/state/sync_controller.dart';
+import 'package:openstrap_edge/store/core/derive_timeout.dart' show DeriveSaveTimeout;
 import 'package:openstrap_edge/ui2/screens/screens.dart';
 import 'package:openstrap_edge/ui2/skeleton/async_section.dart';
 import 'support/loading_tabs_repo.dart';

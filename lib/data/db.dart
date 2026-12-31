@@ -68,6 +68,7 @@ import 'activity_store.dart';
 import 'attach_copy.dart';
 import 'backup_extras.dart';
 import '../models/activity_suggestion.dart';
+import '../days/core/activity_kind.dart' show ActivityKind;
 import '../days/core/accepted_naps.dart';
 import '../days/core/nap_edits.dart' show NapEdit, NapEditKind;
 import '../days/core/vendor_sleep.dart' show VendorEpoch, VendorNight;

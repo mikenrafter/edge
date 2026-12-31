@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:openstrap_edge/compute/substrate.dart';
 import 'package:openstrap_edge/data/step_calibration.dart';
+import 'package:openstrap_edge/band/core/paired_metadata.dart' show Wearing;
 
 Substrate _sub(List<int> stepCount, {List<int>? ts, String? family}) {
   final n = ts?.length ?? stepCount.length;

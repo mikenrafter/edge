@@ -43,7 +43,7 @@ import '../store/core/derivation_identity.dart';
 export '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../data/activity_store.dart';
 import '../store/core/reset_gate.dart';
-import '../models/activity_suggestion.dart';
+import '../days/core/activity_kind.dart' show ActivityKind;
 import '../platform/prefs.dart';
 import '../platform/vitals_only.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,6 +68,7 @@ import 'nap_edits.dart';
 import 'package:openstrap_analytics/onehz.dart' as ana;
 import '../data/live_coverage_policy.dart' show CoverageSpan;
 import '../data/step_calibration.dart';
+import '../band/core/paired_metadata.dart' show Wearing;
 
 import '../band/core/signals.dart';
 import '../data/coverage_resolver.dart';

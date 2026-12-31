@@ -35,7 +35,7 @@ import '../../state/app_state.dart';
 import '../../l10n/locale_controller.dart';
 import '../../platform/prefs.dart';
 import '../../platform/vitals_only.dart';
-import '../../models/activity_suggestion.dart' show ActivityKind;
+import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../../models/metric.dart';
 import '../profile/alarm.dart' show alarmDoor;
 import '../profile/devices.dart' show DeviceFilter;

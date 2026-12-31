@@ -9,7 +9,7 @@ import 'package:provider/provider.dart';
 import '../../data/day_label.dart';
 import '../../data/journal_fields.dart' show kJournalFieldsByKey;
 import '../../l10n/app_localizations.dart';
-import '../../models/activity_suggestion.dart' show ActivityKind;
+import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../../state/app_state.dart' show AppState;
 import '../activity/stopwatch.dart';
 import '../ui2.dart';

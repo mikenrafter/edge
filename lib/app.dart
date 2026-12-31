@@ -41,7 +41,7 @@ import 'ui2/screens/health_screen.dart';
 import 'ui2/screens/home_screen.dart';
 import 'ui2/screens/journal_compose.dart';
 import 'ui2/screens/log_workout.dart';
-import 'models/activity_suggestion.dart' show ActivityKind;
+import 'days/core/activity_kind.dart' show ActivityKind;
 import 'ui2/screens/detected_activities.dart';
 import 'ui2/screens/nutrition_screen.dart';
 import 'ui2/screens/sleep_tab.dart';

@@ -38,7 +38,7 @@ import '../days/core/profile.dart';
 import '../days/core/vendor_sleep.dart'
     show vendorHypnogram, vendorSleepMinutes, vendorStageMinutes;
 import 'package:openstrap_protocol/openstrap_protocol.dart' as proto;
-import 'session_load.dart';
+import '../days/core/activity_catalogue.dart' show sessionCarriedLoad;
 import 'package:openstrap_analytics/onehz.dart' as ana;
 
 import 'day_label.dart';
@@ -46,6 +46,7 @@ import 'db.dart';
 import 'json_fallback.dart' show crossdayInputFirstDateOf;
 import 'activity_store.dart';
 import '../models/activity_suggestion.dart';
+import '../days/core/activity_kind.dart' show ActivityKind;
 import 'journal_fields.dart';
 import 'storage_operation.dart' show withStorageOperation;
 import '../band/core/device_catalogue.dart' show deviceLabel;

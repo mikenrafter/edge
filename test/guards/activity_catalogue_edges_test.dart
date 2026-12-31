@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/borders/engine.dart' show resolveTarget;
 
-const _load = 'lib/data/session_load.dart';
+const _athlete = 'lib/compute/athlete_type.dart';
 const _workout = 'lib/state/workout_controller.dart';
 const _store = 'lib/data/hyrox_store.dart';
 const _reconciler = 'lib/state/hyrox_reconciler.dart';
@@ -46,7 +46,7 @@ Set<String> _visible(String root, Map<String, String> overrides,
 List<String> _problems([Map<String, String> overrides = const {}]) {
   final errors = <String>[];
   for (final (caller, requiredPath, forbidden) in [
-    (_load, _core, _ui),
+    (_athlete, _core, _ui),
     (_workout, _core, _ui),
     (_store, _plan, _reconciler),
     (_reconciler, _plan, _protocol),
@@ -98,7 +98,7 @@ void main() {
         .map((file) => file.path.replaceAll(r'\', '/'))
         .where((path) => path.endsWith('.dart'))
         .toSet();
-    expect(paths, containsAll([_load, _store, _plan, csv]));
+    expect(paths, containsAll([_store, _plan, csv]));
 
     Set<String> forbidden(String path, [Map<String, String> overrides = const {}]) {
       final targets = _visible(path, overrides,
@@ -141,13 +141,13 @@ void main() {
 
   test('load_and_hyrox_edges_are_gone', () {
     expect(_problems(), isEmpty);
-    final load = File(_load).readAsStringSync();
+    final athlete = File(_athlete).readAsStringSync();
     final store = File(_store).readAsStringSync();
     final plan = File(_plan).readAsStringSync();
     expect(_problems({
-      _load: "import 'shim.dart';\n$load",
-      'lib/data/shim.dart': "export 'package:openstrap_edge/ui2/activity/catalogue.dart';",
-    }), contains('$_load reaches $_ui'));
+      _athlete: "import 'shim.dart';\n$athlete",
+      'lib/compute/shim.dart': "export 'package:openstrap_edge/ui2/activity/catalogue.dart';",
+    }), contains('$_athlete reaches $_ui'));
     expect(_problems({
       _store: "import 'hyrox_plan.dart' if (dart.library.io) '../state/hyrox_reconciler.dart';\n$store",
     }), contains('$_store reaches $_reconciler'));

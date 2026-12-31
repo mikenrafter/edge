@@ -60,7 +60,7 @@ import '../store/core/reset_gate.dart';
 import '../widget/widget_service.dart';
 import '../days/core/exercises.dart' show wholeBodyLifts;
 import '../ui2/activity/live.dart' show LiveDraft, loggedSetsFromDraft;
-import '../ui2/activity/summary.dart' show LoggedSet, strengthSetsToRows;
+import '../days/core/logged_set.dart' show LoggedSet, strengthSetsToRows;
 import 'auto_pause_policy.dart';
 import 'recovery_stall.dart';
 import 'warmup_watch.dart';

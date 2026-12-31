@@ -19,6 +19,7 @@ import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/substrate.dart';
 import 'package:openstrap_edge/data/live_coverage_policy.dart';
 import 'package:openstrap_edge/data/step_calibration.dart';
+import 'package:openstrap_edge/band/core/paired_metadata.dart' show Wearing;
 import 'package:openstrap_edge/models/metric.dart';
 import 'package:openstrap_edge/ui2/screens/home_screen.dart' show stepSensorLabel;
 

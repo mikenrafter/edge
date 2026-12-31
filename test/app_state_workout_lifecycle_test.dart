@@ -18,8 +18,8 @@ import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 import 'package:openstrap_edge/ui2/activity/live.dart' show LiveDraft, liveFor;
-import 'package:openstrap_edge/ui2/activity/summary.dart'
-    show ActivityResult, ActivitySummary, IntervalRound, LoggedSet, StrengthLog;
+import 'package:openstrap_edge/ui2/activity/summary.dart' show ActivityResult, ActivitySummary, IntervalRound, StrengthLog;
+import 'package:openstrap_edge/days/core/logged_set.dart' show LoggedSet;
 import 'package:openstrap_edge/ui2/screens/workout_screen.dart'
     show activityHost;
 

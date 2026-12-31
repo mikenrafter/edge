@@ -9,6 +9,7 @@ import 'package:openstrap_edge/compute/substrate.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/live_coverage_policy.dart';
 import 'package:openstrap_edge/data/step_calibration.dart';
+import 'package:openstrap_edge/band/core/paired_metadata.dart' show Wearing;
 
 void main() {
   setUpAll(() async {

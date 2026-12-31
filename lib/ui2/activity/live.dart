@@ -59,6 +59,7 @@ import 'live_map.dart';
 import 'rest_time.dart';
 import 'tiles.dart' show liveMapOn;
 import 'summary.dart';
+import '../../days/core/logged_set.dart' show LoggedSet;
 import '../../voice/voice_cues.dart';
 
 /// What the band and the phone know right now. Read once per tick.

@@ -14,8 +14,8 @@ import 'package:openstrap_edge/ui2/activity/catalogue.dart'
     show activityByName, exerciseByKey, exerciseLibrary;
 import 'package:openstrap_edge/ui2/activity/exercise_icon.dart';
 import 'package:openstrap_edge/ui2/activity/strength_progress.dart';
-import 'package:openstrap_edge/ui2/activity/summary.dart'
-    show ActivityResult, ActivitySummary, LoggedSet, StrengthLog, oneRepMax, loadText;
+import 'package:openstrap_edge/ui2/activity/summary.dart' show ActivityResult, ActivitySummary, StrengthLog, oneRepMax, loadText;
+import 'package:openstrap_edge/days/core/logged_set.dart' show LoggedSet;
 import 'package:openstrap_edge/ui2/screens/workout_screen.dart';
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:path/path.dart' as p;

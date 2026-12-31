@@ -17,6 +17,7 @@ import '../data/models.dart';
 import '../sync/band_ownership.dart';
 import '../sync/edge_tracking.dart';
 import '../sync/paired_device.dart';
+import '../store/core/derive_timeout.dart';
 import '../store/core/reset_gate.dart';
 import '../sync/shortcut_sync_task.dart';
 import '../band/core/link_policy.dart'
@@ -38,14 +39,6 @@ class ManualSyncRefused implements Exception {
   final String reason;
   @override
   String toString() => reason;
-}
-
-/// The caller stopped waiting, but the same durable job can still finish.
-class DeriveSaveTimeout extends TimeoutException {
-  DeriveSaveTimeout(Duration duration, this.saved)
-      : super('Calculation still pending', duration);
-
-  final Future<bool> saved;
 }
 
 class SyncController {

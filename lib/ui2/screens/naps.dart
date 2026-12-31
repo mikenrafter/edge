@@ -34,7 +34,7 @@ import '../../data/db.dart';
 import '../../data/local_repository.dart';
 import '../../health/health_nap_export.dart';
 import '../../l10n/app_localizations.dart';
-import '../../models/activity_suggestion.dart' show ActivityKind;
+import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../../models/metric.dart' show whyFromNote;
 import '../../state/app_state.dart';
 import '../../platform/vitals_only.dart';

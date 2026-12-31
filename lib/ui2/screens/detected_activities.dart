@@ -11,6 +11,7 @@ import '../../compute/manual_session.dart'
         SessionSpan;
 import '../../compute/nap_edits.dart';
 import '../../models/activity_suggestion.dart';
+import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../../platform/prefs.dart';
 import '../../theme/theme_switcher.dart' show themedRoute;
 import '../activity/catalogue.dart';

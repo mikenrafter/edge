@@ -9,6 +9,7 @@ import 'package:openstrap_edge/data/day_label.dart' show dayLabelOf;
 import 'package:openstrap_edge/data/models.dart' show RawRecord, Sample;
 import 'package:openstrap_edge/data/db.dart' show LocalDb;
 import 'package:openstrap_edge/data/step_calibration.dart';
+import 'package:openstrap_edge/band/core/paired_metadata.dart' show Wearing;
 import 'package:openstrap_edge/days/core/step_calibration_fit.dart';
 import 'package:openstrap_edge/data/observation.dart';
 import 'package:openstrap_edge/days/core/vendor_sleep.dart';

@@ -20,7 +20,8 @@ import 'canonical.dart';
 import 'garmin_inputs.dart';
 import 'oura_inputs.dart' show kRrRingMethod, nightBeatOwner;
 
-import '../../store/core/sampling.dart' show kRawFamilies;
+import '../../store/core/sampling.dart'
+    show kOwnBeatsReadinessMethod, kRawFamilies, kRawStagesMethod;
 export '../../store/core/sampling.dart' show kRawFamilies;
 
 /// The night's accel must cover this much, and at least half of those seconds
@@ -152,11 +153,6 @@ Future<Map<String, Object?>?> rawNightBlock(String family, String deviceId,
         }
       : null;
 }
-
-/// The method tags of a night staged off a wearable's own raw seconds, and of
-/// the readiness composite that took its own beats' HRV.
-const String kRawStagesMethod = 'accel_hr_1hz';
-const String kOwnBeatsReadinessMethod = 'composite_rhr_own_beats';
 
 /// [column] for a stored [day] made from raw seconds (its `raw_night` block):
 /// the stages, the window and the rows read off beats are ours, with the

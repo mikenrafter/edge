@@ -11,7 +11,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/db.dart';
-import 'package:openstrap_edge/data/step_calibration.dart';
+import 'package:openstrap_edge/band/core/paired_metadata.dart' show Wearing;
 import 'package:openstrap_edge/sync/paired_device.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';

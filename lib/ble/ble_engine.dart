@@ -51,6 +51,7 @@ import '../band/core/paired_metadata.dart' show cleanDeviceLabel;
 import 'adapters/_registry.dart';
 import 'android_native_name.dart';
 import 'ble_state.dart';
+import '../band/core/band_status.dart' show BandStatus;
 import 'step_counter_probe.dart';
 
 part 'transport.dart';

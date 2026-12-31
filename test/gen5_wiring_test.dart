@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/ble/ble_state.dart';
+import 'package:openstrap_edge/band/core/band_status.dart' show BandCondition;
 import 'package:openstrap_edge/data/models.dart';
 import 'package:openstrap_edge/sync/sync_policy.dart';
 import 'package:openstrap_protocol/openstrap_protocol.dart';

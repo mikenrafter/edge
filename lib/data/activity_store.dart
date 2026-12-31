@@ -10,6 +10,7 @@ import '../days/core/manual_window.dart';
 import '../store/core/derivation_identity.dart' show kAlgoVersion;
 import '../days/core/nap_edits.dart';
 import '../models/activity_suggestion.dart';
+import '../days/core/activity_kind.dart' show ActivityKind;
 import 'day_label.dart';
 
 enum _MergeSaved { no, same, otherType }

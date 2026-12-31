@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:openstrap_edge/data/session_load.dart';
+import 'package:openstrap_edge/days/core/activity_catalogue.dart' show sessionCarriedLoad;
 import 'package:openstrap_edge/days/core/activity_catalogue.dart' as core;
 import 'package:openstrap_edge/ui2/activity/catalogue.dart' as ui;
 import 'package:openstrap_edge/ui2/theme.dart' show C;

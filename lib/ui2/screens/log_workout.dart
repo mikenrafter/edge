@@ -37,6 +37,7 @@ import 'package:provider/provider.dart';
 import '../../compute/manual_session.dart';
 import '../../data/day_label.dart' show calendarDaysBetween;
 import '../../models/activity_suggestion.dart';
+import '../../days/core/activity_kind.dart' show ActivityKind;
 import 'detected_activities.dart';
 import '../../data/db.dart';
 import '../../data/journal_fields.dart' show formatMinuteOfDay;

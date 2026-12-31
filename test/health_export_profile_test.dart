@@ -56,7 +56,7 @@ void main() {
       'local_profile_json':
           '{"age": 30, "weight_kg": 70, "height_cm": 180, "sex": "m"}',
     });
-    await HealthExporter(isAppleOverride: false).exportAll();
+    await HealthExporter(isApple: false).exportAll();
     expect(basal, [1680]);
   });
 
@@ -67,7 +67,7 @@ void main() {
   ]) {
     test('$name writes no resting burn and does not fail the export', () async {
       SharedPreferences.setMockInitialValues(stored);
-      await HealthExporter(isAppleOverride: false).exportAll();
+      await HealthExporter(isApple: false).exportAll();
       expect(basal, isEmpty);
     });
   }

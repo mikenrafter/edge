@@ -11,6 +11,7 @@ import 'package:openstrap_edge/health/health_export.dart';
 import 'package:openstrap_edge/health/health_nap_export.dart';
 import 'package:openstrap_edge/import/whoop_import.dart';
 import 'package:openstrap_edge/models/activity_suggestion.dart';
+import 'package:openstrap_edge/days/core/activity_kind.dart' show ActivityKind;
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

@@ -5,6 +5,7 @@ import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/state/sync_controller.dart';
+import 'package:openstrap_edge/store/core/derive_timeout.dart' show DeriveSaveTimeout;
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/sync/reset_gate.dart';

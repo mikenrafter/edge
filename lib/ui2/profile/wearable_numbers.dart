@@ -20,12 +20,17 @@ import '../../ble/adapters/_registry.dart'
     show DeviceCategory, categoryOf, kBandRegistry, kThermometer;
 import '../../ble/garmin_link.dart' show GarminLink;
 import '../../ble/helio_strap_link.dart' show HelioStrapLink;
-import '../../ble/night_stream.dart' show detailedRecordingCursor;
 import '../../ble/polar_loop_link.dart' show PolarLoopLink;
 import '../../ble/session_link.dart' show SessionLink;
 import '../../compute/inputs/canonical.dart';
-import '../../store/core/sampling.dart' show kHelioFamily, kPolarLoopFamily;
-import '../../compute/inputs/raw_inputs.dart';
+import '../../store/core/sampling.dart'
+    show
+        detailedRecordingCursor,
+        kHelioFamily,
+        kOwnBeatsReadinessMethod,
+        kPolarLoopFamily,
+        kRawFamilies,
+        kRawStagesMethod;
 import '../../compute/inputs/validation_bands.dart' show kTruthBandRows;
 import '../../data/day_label.dart' show todayLabel;
 import '../../data/db.dart' show LocalDb;

@@ -14,6 +14,7 @@ import 'package:openstrap_edge/ui2/activity/routine_sheet.dart';
 import 'package:openstrap_edge/ui2/activity/routines.dart';
 import 'package:openstrap_edge/ui2/activity/setup.dart';
 import 'package:openstrap_edge/ui2/activity/summary.dart';
+import 'package:openstrap_edge/days/core/logged_set.dart' show LoggedSet;
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages

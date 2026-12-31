@@ -24,6 +24,7 @@ import 'catalogue.dart' show ExerciseDef, ExercisePresentation, exerciseByKey, w
 import 'exercise_figure.dart';
 import 'exercise_icon.dart';
 import 'summary.dart';
+import '../../days/core/logged_set.dart' show LoggedSet;
 
 /// How many sessions a chart draws. The records and the list under it cover
 /// all of them.

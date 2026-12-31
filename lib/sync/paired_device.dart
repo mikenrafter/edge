@@ -29,7 +29,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../band/core/paired_metadata.dart';
 import '../data/db.dart';
-import '../data/step_calibration.dart';
 
 export '../band/core/paired_metadata.dart' show cleanDeviceLabel, kBandSourceTier;
 

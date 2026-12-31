@@ -256,3 +256,11 @@ const String kPolarLoopFamily = 'polar_loop';
 
 /// Wearables which bank their own raw seconds.
 const Set<String> kRawFamilies = {kPolarLoopFamily, kHelioFamily, kGarminFamily};
+
+/// The method tags of a night staged off a wearable's own raw seconds, and of
+/// the readiness composite that took its own beats' HRV.
+const String kRawStagesMethod = 'accel_hr_1hz';
+const String kOwnBeatsReadinessMethod = 'composite_rhr_own_beats';
+
+/// The cursor that keeps a family's detailed recording switch: '1' is on.
+String detailedRecordingCursor(String family) => 'detailed_recording:$family';

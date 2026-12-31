@@ -11,6 +11,7 @@ import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/compute/inputs/canonical.dart';
 import 'package:openstrap_edge/compute/inputs/garmin_inputs.dart';
 import 'package:openstrap_edge/compute/inputs/raw_inputs.dart';
+import 'package:openstrap_edge/store/core/sampling.dart' show kRawStagesMethod;
 import 'package:openstrap_edge/compute/profile.dart';
 import 'package:openstrap_edge/compute/vendor_sleep.dart';
 import 'package:openstrap_edge/data/db.dart';

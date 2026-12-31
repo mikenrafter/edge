@@ -5,21 +5,7 @@
 // offset would invent steps on a still day. The factor is learned from the
 // user's own phone-only days; nothing is hard-coded per placement.
 
-/// Wearing-location codes stored in `device.wearing` (column DEFAULT 1).
-/// New codes may only be appended.
-abstract final class Wearing {
-  static const int wrist = 1;
-  static const int bicep = 2;
-  static const int other = 3;
-
-  static const Set<int> known = {wrist, bicep, other};
-
-  /// Null for a code this build does not know; never falls back to wrist.
-  static int? parse(Object? v) {
-    final n = v is num ? v.toInt() : null;
-    return (n != null && known.contains(n)) ? n : null;
-  }
-}
+import '../band/core/paired_metadata.dart' show Wearing;
 
 /// A learned factor outside this band means the reference went wrong (phone
 /// in a drawer, counter reset storm), not that the counter is that far off.
