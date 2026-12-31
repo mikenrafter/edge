@@ -31,7 +31,6 @@ const _values = {
   'alarmsExpectTonight',
   'applyWakeTimeToAllDays',
   'armedEpochWithinSkewGrace',
-  'armedSmartWakeWindow',
   'armedSmartWakeWindowForAlarms',
   'defaultAlarmHour',
   'defaultAlarmMinute',
@@ -57,7 +56,7 @@ const _values = {
   'siriAlarmPlanForRequest',
   'siriTomorrowAlarmWeekday',
   'siriTomorrowDateForAlarms',
-  'spentOneTimeAlarmIds',
+  'smartWakeWindowRange',
   'withOnceAlarm',
 };
 
@@ -158,7 +157,14 @@ void main() {
 
   group('legacy_values_have_one_pure_owner', () {
     test('every value is declared once, in the core', () {
-      expect(_homes(tree), {for (final name in _values) name: [_core]});
+      // 0ac6cd0b7 retired these helpers. 3f3ac8d9b added the range
+      // shared by smart-wake detection and the editor.
+      const removed = {'spentOneTimeAlarmIds', 'armedSmartWakeWindow'};
+      final homes = _homes(tree, {..._values, ...removed});
+      expect(homes, {
+        for (final name in _values) name: [_core],
+        for (final name in removed) name: isEmpty,
+      });
       expect(_declared(tree[_core]!).toSet(), _values);
     });
 

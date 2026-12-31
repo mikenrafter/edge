@@ -44,6 +44,15 @@ void main() {
     final current = _upgrade(File('lib/data/db.dart').readAsStringSync());
     final before = {for (final s in old.statements.whereType<IfStatement>())
       ((s.expression as BinaryExpression).rightOperand as IntegerLiteral).value!:s.thenStatement};
+    // 49d5f8465 creates beat_ts_ms before the step 44 archive replay.
+    final main = Process.runSync('git', [
+      'show', '73f3bd67658704424880f4d3fbe0644563ce4547:lib/data/db.dart',
+    ]);
+    expect(main.exitCode, 0);
+    before[44] = _upgrade(main.stdout as String).statements
+        .whereType<IfStatement>()
+        .singleWhere((s) => s.expression.toSource() == 'oldV < 44')
+        .thenStatement;
     final after = <int,Statement>{};
     for (final s in current.statements.whereType<IfStatement>()) {
       final condition = s.expression;

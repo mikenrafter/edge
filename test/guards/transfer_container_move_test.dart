@@ -8,7 +8,8 @@ void main() {
   test('U37 moves the whole gzip family intact and preserves its feature API', () {
     final old = Process.runSync('git', [
       'show',
-      'e57595c55:lib/import/import_container.dart',
+      // e6484d719 attaches ImportFault.damaged to gzip errors.
+      '73f3bd67658704424880f4d3fbe0644563ce4547:lib/import/import_container.dart',
     ]);
     expect(old.exitCode, 0, reason: '${old.stderr}');
     final before = old.stdout as String;

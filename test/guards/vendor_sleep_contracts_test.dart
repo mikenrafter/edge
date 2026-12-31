@@ -55,11 +55,10 @@ void main() {
     ]) {
       expect(directives.map((d) => resolveTarget(_selection, d.uri.stringValue!)), contains(_leaf));
     }
-    // Pin the moved declarations to the pre-split implementation while
-    // allowing subsequent retirements elsewhere in the dependency graph.
+    // 5d28b5e3c adds kRawNightSource and kRawNightFlag to this block.
     final old = Process.runSync('git', [
       'show',
-      '19f81ed69b2fd2dab86fdb53c5055aa5939ae9ce:$_selection',
+      '73f3bd67658704424880f4d3fbe0644563ce4547:$_selection',
     ]);
     expect(old.exitCode, 0);
     final original = parseString(content: old.stdout as String).unit.declarations;

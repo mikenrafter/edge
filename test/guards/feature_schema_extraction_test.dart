@@ -32,6 +32,13 @@ void main() {
     final pinned = Process.runSync('git', ['cat-file', 'blob', _originalDb]);
     expect(pinned.exitCode, 0);
     final before = _methods(parseString(content: pinned.stdout as String).unit);
+    // Only the coach views changed. effc0003a filters oxygen values and
+    // 9d0381f55 returns the baseline timestamp in seconds.
+    final incoming = Process.runSync('git', [
+      'show', '73f3bd67658704424880f4d3fbe0644563ce4547:$_db',
+    ]);
+    expect(incoming.exitCode, 0);
+    final coach = _methods(parseString(content: incoming.stdout as String).unit);
     final unit = parseString(content: File(_db).readAsStringSync()).unit;
     final after = _methods(unit);
     expect(unit.directives.whereType<PartDirective>().map((d) => d.uri.stringValue),
@@ -52,7 +59,7 @@ void main() {
         final params = s == 'EnsureCoachViews' ? ', String servedDayJoin' : '';
         expect(after[name]!.body.toSource(), '=> $target(db$args);');
         expect(f.parameters!.toSource(), '(Database db$params)');
-        final original = before[name]!.body.toSource();
+        final original = (s == 'EnsureCoachViews' ? coach : before)[name]!.body.toSource();
         final extracted = f.body.toSource().replaceAll('LocalDb._', '_')
             .replaceAll('servedDayJoin', '_servedDayJoin');
         expect(extracted, original, reason: name);

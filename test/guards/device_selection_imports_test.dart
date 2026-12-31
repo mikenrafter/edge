@@ -190,8 +190,6 @@ void main() {
       'ble/miband_link': ['adoptPairedWearable'],
       'ble/oura_link': [
         '_pairOuraRing',
-        'pairOuraRingWithKeys',
-        '_pairOuraRing',
         '_pairOuraRing',
         'adoptPairedWearable',
       ],
@@ -200,6 +198,10 @@ void main() {
       final unit = parseString(
         content: File('lib/$file.dart').readAsStringSync(),
       ).unit;
+      if (file == 'ble/oura_link') {
+        // 8be0df4d4 removed the key-list entry point. Fresh and typed remain.
+        expect(unit.toSource(), isNot(contains('pairOuraRingWithKeys')));
+      }
       final visitor = _Calls();
       unit.accept(visitor);
       final calls = visitor.calls

@@ -35,10 +35,11 @@ void main() {
             ? {'dart:convert', 'dart:math'}
             : <String>{},
       );
-      // Both pre-split files are identical here and survive stack rebases.
+      // e8beb68bd adds link-drop refusal. 0ac6cd0b7 drops isFinished and
+      // isLegacy. Check both sides of the split against the complete inputs.
       final old = Process.runSync('git', [
         'show',
-        'f2d993457f4435bf3c058d59d8abab21720ca113:$facade',
+        '73f3bd67658704424880f4d3fbe0644563ce4547:$facade',
       ]);
       expect(old.exitCode, 0);
       final original = parseString(

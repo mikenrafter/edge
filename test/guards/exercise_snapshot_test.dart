@@ -63,13 +63,30 @@ void main() {
         .map((m) => m.group(1)!)
         .toList();
     expect(keys, hasLength(195));
-    expect(coreExerciseCount, 19);
+    // bd23efb24 and 2eac6db05 add calisthenics and dips before wger.
+    // Compare the full ordered prefix against the incoming catalogue.
+    final original = Process.runSync('git', [
+      'show', '73f3bd67658704424880f4d3fbe0644563ce4547:lib/ui2/activity/catalogue.dart',
+    ]);
+    expect(original.exitCode, 0);
+    final source = original.stdout as String;
+    final prefix = source.substring(source.indexOf('const _edgeExerciseLibrary'),
+        source.indexOf('const exerciseLibrary'));
+    final expected = RegExp(r"  ExerciseDef\(\n    '([^']+)',")
+        .allMatches(prefix).map((m) => m[1]!).toList();
+    expect(coreExerciseCount, 20);
+    expect(calisthenicsExerciseCount, 52);
+    final cut = coreExerciseCount + calisthenicsExerciseCount;
+    expect(expected, hasLength(cut));
+    expect(exerciseLibrary.take(cut).map((e) => e.key), expected);
     expect(wgerExerciseCount, keys.length);
-    expect(exerciseLibrary[coreExerciseCount - 1].key, 'hanging_leg_raise');
-    expect(exerciseLibrary[coreExerciseCount].key, keys.first);
+    expect(exerciseLibrary[coreExerciseCount - 1].key, 'dip');
+    expect(exerciseLibrary[coreExerciseCount].key, 'handstand_push_up');
+    expect(exerciseLibrary[cut - 1].key, 'planche');
+    expect(exerciseLibrary[cut].key, keys.first);
     expect(exerciseLibrary.last.key, keys.last);
-    expect(exerciseLibrary.skip(coreExerciseCount).map((e) => e.key), keys);
-    expect(exerciseLibrary.map((e) => e.key).toSet(), hasLength(214));
+    expect(exerciseLibrary.skip(cut).map((e) => e.key), keys);
+    expect(exerciseLibrary.map((e) => e.key).toSet(), hasLength(267));
     for (final row in exerciseLibrary) {
       expect(exerciseByKey(row.key), same(row), reason: row.key);
     }

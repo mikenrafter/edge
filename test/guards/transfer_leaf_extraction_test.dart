@@ -4,7 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 const _base = 'f30e532c0eda2e0fb0704c0b4463c4be057ff308';
 
 String _before(String path) {
-  final result = Process.runSync('git', ['show', '$_base:$path']);
+  // e6484d719 adds ImportFault and translated failure details. Pin only
+  // import_container to the incoming file. CSV and coach pins stay intact.
+  const incoming = '73f3bd67658704424880f4d3fbe0644563ce4547';
+  final ref = path == 'lib/import/import_container.dart' ? incoming : _base;
+  final result = Process.runSync('git', ['show', '$ref:$path']);
   expect(result.exitCode, 0, reason: '${result.stderr}');
   return result.stdout as String;
 }
