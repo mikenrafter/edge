@@ -13,13 +13,34 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../days/core/air_nights.dart';
 import '../../data/day_label.dart';
 import '../../days/core/night_values.dart';
-import '../../l10n/app_localizations.dart';
 import '../../l10n/locale_controller.dart' show displayFixed;
 import '../activity/conditions.dart'
     show outdoorAirByDay, outdoorAirEnabled, outdoorAirSwitch;
 import '../ui2.dart';
 import 'detail_load.dart';
 import 'metric_detail.dart' show detailScaffold;
+
+typedef AirLabels = ({
+  String airNightsTitle,
+  String airNightsEntryMeta,
+  String bpOpen,
+  String airNightsErrorTitle,
+  String airNightsErrorBody,
+  String healthTryAgain,
+  String airNightsOffTitle,
+  String airNightsOffBody,
+  String Function(String) airNightsDefinition,
+  String Function(String, String) airNightsDays,
+  String airNightsThinTitle,
+  String healthRowRestingHr,
+  String healthRowHrv,
+  String airNightsCaveat,
+  String Function(String, String, String) airNightsThin,
+  String airNightsAfterBad,
+  String airNightsAfterClean,
+  String airNightsDifference,
+  String Function(String, String) airNightsCounts,
+});
 
 /// Null when the weather integration is off: [fetch] then asks for nothing.
 /// Throws when the air history or the stored nights cannot be read.
@@ -46,7 +67,8 @@ Future<AirNights?> loadAirNights({
 
 /// The way in, on Health. Drawn only while the weather integration is on.
 class AirNightsEntryCard extends StatefulWidget {
-  const AirNightsEntryCard({super.key, required this.read});
+  const AirNightsEntryCard({super.key, required this.read, required this.labels});
+  final AirLabels? Function(BuildContext) labels;
   final ReadNights? read;
 
   @override
@@ -66,7 +88,7 @@ class _AirNightsEntryCardState extends State<AirNightsEntryCard> {
         valueListenable: outdoorAirSwitch,
         builder: (c, on, _) {
           if (!on) return const SizedBox.shrink();
-          final l = AppLocalizations.of(c);
+          final l = widget.labels(c);
           return Padding(
             padding: const EdgeInsets.only(top: S.x4),
             child: ActionCard(
@@ -78,8 +100,10 @@ class _AirNightsEntryCardState extends State<AirNightsEntryCard> {
               C.domHealth,
               onTap: () {
                 final read = widget.read;
+                final labels = widget.labels;
                 Navigator.of(c).push(MaterialPageRoute<void>(
-                    builder: (_) => AirNightsScreen(
+                    builder: (c) => AirNightsScreen(
+                        labels: labels(c),
                         load: () => loadAirNights(read: read))));
               },
             ),
@@ -89,7 +113,8 @@ class _AirNightsEntryCardState extends State<AirNightsEntryCard> {
 }
 
 class AirNightsScreen extends StatefulWidget {
-  const AirNightsScreen({super.key, required this.load});
+  const AirNightsScreen({super.key, required this.load, required this.labels});
+  final AirLabels? labels;
 
   /// Swappable for tests.
   final Future<AirNights?> Function() load;
@@ -129,7 +154,7 @@ class _AirNightsScreenState extends State<AirNightsScreen> {
 
   @override
   Widget build(BuildContext c) {
-    final l = AppLocalizations.of(c);
+    final l = widget.labels;
     return detailScaffold(c, l?.airNightsTitle ?? 'Air and your nights', [
       const SizedBox(height: S.x4),
       ShownScope(
@@ -153,7 +178,7 @@ class _AirNightsScreenState extends State<AirNightsScreen> {
   }
 
   Widget _body(BuildContext c, AirNights? a) {
-    final l = AppLocalizations.of(c);
+    final l = widget.labels;
     if (a == null) {
       return StatusCard(
         l?.airNightsOffTitle ?? 'Weather and air is off',
@@ -195,13 +220,13 @@ class _AirNightsScreenState extends State<AirNightsScreen> {
     ]);
   }
 
-  String _thin(AppLocalizations? l, AirSplit s) =>
+  String _thin(AirLabels? l, AirSplit s) =>
       l?.airNightsThin(
           '${s.badNights}', '${s.cleanNights}', '$kMinAirNights') ??
       'Nights recorded after bad-air days: ${s.badNights}. After clean days: '
           '${s.cleanNights}. Each needs $kMinAirNights.';
 
-  Widget _card(AppLocalizations? l, AirSplit s, String unit, TextStyle note) {
+  Widget _card(AirLabels? l, AirSplit s, String unit, TextStyle note) {
     final bad = s.badMean, clean = s.cleanMean;
     if (bad == null || clean == null) {
       return Surface(child: Text(_thin(l, s), style: note));

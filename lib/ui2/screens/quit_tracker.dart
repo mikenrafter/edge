@@ -11,13 +11,44 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../days/core/quit_compare.dart';
 import '../../data/day_label.dart';
 import '../../days/core/night_values.dart';
-import '../../l10n/app_localizations.dart';
-import '../../l10n/display_text.dart';
 import '../../platform/prefs.dart';
 import '../ui2.dart';
 import 'detail_load.dart';
 import 'home_screen.dart' show hm;
 import 'metric_detail.dart' show detailScaffold;
+
+typedef QuitLabels = ({
+  String quitResetTitle,
+  String quitResetBody,
+  String quitSmoking,
+  String quitVaping,
+  String presentationAlcohol,
+  String localeName,
+  String quitTitle,
+  String logWorkoutCouldNotSave,
+  String quitWhat,
+  String quitDateLabel,
+  String focusTimerStart,
+  String Function(int) quitDay,
+  String Function(String, String) quitSince,
+  String wellnessLoadFailedTitle,
+  String wellnessLoadFailedBody,
+  String homeTryAgain,
+  String quitNights,
+  String quitFootnote,
+  String quitReset,
+  String healthRowRestingHr,
+  String healthRowHrv,
+  String healthRowSleep,
+  String Function(String, String) quitBeforeNow,
+  String Function(int) quitNeedsMore,
+  String quitOnlyImported,
+  String quitNoBefore,
+  String Function(int, int) quitFewBefore,
+  String Function(String) quitNowOnly,
+  String Function(int) quitNowNeedsMore,
+  String Function(String) unit,
+});
 
 const String kQuitKind = 'quit.kind';
 const String kQuitDate = 'quit.date';
@@ -44,7 +75,8 @@ class QuitTracker extends StatefulWidget {
   final QuitNights? nights;
   final DateTime Function()? now;
 
-  const QuitTracker({super.key, this.nights, this.now});
+  final QuitLabels? labels;
+  const QuitTracker({super.key, required this.labels, this.nights, this.now});
 
   @override
   State<QuitTracker> createState() => _QuitTrackerState();
@@ -148,7 +180,7 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
     if (ok && widget.nights == null) load(LoadCause.filter);
   }
 
-  Future<void> _reset(AppLocalizations? l) async {
+  Future<void> _reset(QuitLabels? l) async {
     final sure = await confirmRemove(
       context,
       title: l?.quitResetTitle ?? 'Stop tracking?',
@@ -170,18 +202,18 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
     });
   }
 
-  String _kindText(AppLocalizations? l, String kind) => switch (kind) {
+  String _kindText(QuitLabels? l, String kind) => switch (kind) {
         'smoking' => l?.quitSmoking ?? 'Smoking',
         'vaping' => l?.quitVaping ?? 'Vaping',
         _ => l?.presentationAlcohol ?? 'Alcohol',
       };
 
-  String _dateText(AppLocalizations? l, String date) =>
+  String _dateText(QuitLabels? l, String date) =>
       DateFormat.yMMMd(l?.localeName).format(DateTime.parse(date));
 
   @override
   Widget detail(BuildContext c, QuitNights? value) {
-    final l = AppLocalizations.of(c);
+    final l = widget.labels;
     final p = P.of(c);
     final quit = readQuit();
     return detailScaffold(c, l?.quitTitle ?? 'Quit tracker', [
@@ -194,7 +226,7 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
     ]);
   }
 
-  List<Widget> _setup(AppLocalizations? l) => [
+  List<Widget> _setup(QuitLabels? l) => [
         Section(
           l?.quitWhat ?? 'What did you stop?',
           ChoiceTiles<String>(
@@ -213,7 +245,7 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
         BigButton(l?.focusTimerStart ?? 'Start', onTap: _start),
       ];
 
-  List<Widget> _running(BuildContext c, AppLocalizations? l,
+  List<Widget> _running(BuildContext c, QuitLabels? l,
       ({String kind, String date}) quit, QuitNights? value) {
     final p = P.of(c);
     final day = quitDayNumber(quit.date, _today);
@@ -262,7 +294,7 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
   }
 
   Widget _rows(
-      BuildContext c, AppLocalizations? l, String quitDate, QuitNights d) {
+      BuildContext c, QuitLabels? l, String quitDate, QuitNights d) {
     final held = Shown.placeholder(c, model.key);
     Widget row(String key, IconData icon, Color color, String name,
         [String unit = '']) {
@@ -273,7 +305,7 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
       final before = r.before?.round(), now = r.now?.round();
       String amount(int v) => unit.isEmpty ? hm(v) : '$v';
       String text(int v) =>
-          unit.isEmpty ? hm(v) : '$v ${uiText(c, unit)}';
+          unit.isEmpty ? hm(v) : '$v ${l?.unit(unit) ?? unit}';
       final diff = before == null || now == null ? null : now - before;
       final sign = diff == null || diff == 0 ? '' : (diff < 0 ? '−' : '+');
       return MetricRow(
@@ -302,7 +334,7 @@ class _QuitTrackerState extends DetailState<QuitTracker, QuitNights> {
   /// The nights before the quit date are in the past and will not grow, so
   /// only the "now" side is ever said to need more nights. With no before
   /// figure that line says "now", because it brings no comparison.
-  String _sub(AppLocalizations? l, QuitCompare r, int? before, int? now,
+  String _sub(QuitLabels? l, QuitCompare r, int? before, int? now,
       String Function(int) text) {
     if (before != null && now != null) {
       return l?.quitBeforeNow(text(before), text(now)) ??

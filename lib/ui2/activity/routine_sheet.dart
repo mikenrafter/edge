@@ -3,8 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../l10n/app_localizations.dart';
-import '../../l10n/display_text.dart';
 import '../grammar.dart';
 import '../screens/journal_compose.dart' show OsTextField;
 import '../theme.dart';
@@ -41,11 +39,12 @@ Future<void> showRoutineSheet(
   shape: const RoundedRectangleBorder(
     borderRadius: BorderRadius.vertical(top: Radius.circular(R.xxl)),
   ),
-  builder: (_) => _RoutineSheet(routine, isNew, save),
+  builder: (c) => _RoutineSheet(routine, isNew, save, routineLabels(c)),
 );
 
 class _RoutineSheet extends StatefulWidget {
-  const _RoutineSheet(this.routine, this.isNew, this.save);
+  const _RoutineSheet(this.routine, this.isNew, this.save, this.labels);
+  final RoutineLabels? labels;
   final Routine routine;
   final bool isNew;
   final Future<bool> Function(Routine) save;
@@ -75,7 +74,7 @@ class _RoutineSheetState extends State<_RoutineSheet> {
   }
 
   Future<void> _delete() async {
-    final l = AppLocalizations.of(context);
+    final l = widget.labels;
     final ok = await confirmRemove(
       context,
       title: l?.activityRoutineDeleteTitle ?? 'Delete this routine?',
@@ -106,7 +105,7 @@ class _RoutineSheetState extends State<_RoutineSheet> {
   @override
   Widget build(BuildContext c) {
     final p = P.of(c);
-    final l = AppLocalizations.of(c);
+    final l = widget.labels;
     final media = MediaQuery.of(c);
     return PopScope(
       canPop: !_saving,
@@ -170,7 +169,7 @@ class _RoutineSheetState extends State<_RoutineSheet> {
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      uiText(c, 'Failed to save changes'),
+                      l?.failure ?? 'Failed to save changes',
                       style: F.cap.copyWith(color: p.on(C.red)),
                     ),
                   ),

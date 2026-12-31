@@ -292,7 +292,7 @@ class _WellnessScreenState extends State<WellnessScreen> with RevisionReload {
       C.domMind,
       onTap: () async {
         await Navigator.of(c).push(
-          MaterialPageRoute<void>(builder: (_) => const QuitTracker()),
+          MaterialPageRoute<void>(builder: (c) => QuitTracker(labels: quitLabels(c))),
         );
         if (mounted) setState(() {});
       },
@@ -2540,5 +2540,42 @@ Future<({bool on, int minuteOfDay})?> pickHabitReminder(
         ),
       ),
     ),
+  );
+}
+
+QuitLabels? quitLabels(BuildContext c) {
+  final l = AppLocalizations.of(c);
+  if (l == null) return null;
+  return (
+    quitResetTitle: l.quitResetTitle,
+    quitResetBody: l.quitResetBody,
+    quitSmoking: l.quitSmoking,
+    quitVaping: l.quitVaping,
+    presentationAlcohol: l.presentationAlcohol,
+    localeName: l.localeName,
+    quitTitle: l.quitTitle,
+    logWorkoutCouldNotSave: l.logWorkoutCouldNotSave,
+    quitWhat: l.quitWhat,
+    quitDateLabel: l.quitDateLabel,
+    focusTimerStart: l.focusTimerStart,
+    quitDay: l.quitDay,
+    quitSince: l.quitSince,
+    wellnessLoadFailedTitle: l.wellnessLoadFailedTitle,
+    wellnessLoadFailedBody: l.wellnessLoadFailedBody,
+    homeTryAgain: l.homeTryAgain,
+    quitNights: l.quitNights,
+    quitFootnote: l.quitFootnote,
+    quitReset: l.quitReset,
+    healthRowRestingHr: l.healthRowRestingHr,
+    healthRowHrv: l.healthRowHrv,
+    healthRowSleep: l.healthRowSleep,
+    quitBeforeNow: l.quitBeforeNow,
+    quitNeedsMore: l.quitNeedsMore,
+    quitOnlyImported: l.quitOnlyImported,
+    quitNoBefore: l.quitNoBefore,
+    quitFewBefore: l.quitFewBefore,
+    quitNowOnly: l.quitNowOnly,
+    quitNowNeedsMore: l.quitNowNeedsMore,
+    unit: (value) => words(l, value),
   );
 }

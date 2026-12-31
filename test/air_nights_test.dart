@@ -15,6 +15,7 @@ import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/integrations/weather.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/ui2/screens/air_nights.dart';
+import 'package:openstrap_edge/ui2/screens/health_screen.dart' show airLabels;
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
@@ -254,7 +255,7 @@ void main() {
           theme: buildTheme(Brightness.light),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: AirNightsScreen(load: load),
+          home: Builder(builder: (c) => AirNightsScreen(load: load, labels: airLabels(c))),
         ));
 
     testWidgets('loads, then shows both means, the difference and the counts',
@@ -331,7 +332,7 @@ void main() {
         theme: buildTheme(Brightness.light),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const Scaffold(body: AirNightsEntryCard(read: null)),
+        home: const Scaffold(body: AirNightsEntryCard(read: null, labels: airLabels)),
       ));
       await t.pumpAndSettle();
       expect(find.text('Air and your nights'), findsOneWidget);

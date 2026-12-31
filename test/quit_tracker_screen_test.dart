@@ -5,12 +5,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/days/core/quit_compare.dart';
+import 'package:openstrap_edge/days/core/night_values.dart';
 import 'package:openstrap_edge/data/day_label.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/ui2/screens/quit_tracker.dart';
+import 'package:openstrap_edge/ui2/screens/wellness_screen.dart' show quitLabels;
 import 'package:openstrap_edge/ui2/ui2.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
@@ -79,8 +81,9 @@ Future<void> _pump(WidgetTester t, QuitNights nights,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     theme: buildTheme(Brightness.light),
-    home: QuitTracker(
-        nights: nights, now: now ?? () => DateTime(2026, 6, 12, 12)),
+    home: Builder(builder: (c) => QuitTracker(
+        labels: quitLabels(c),
+        nights: nights, now: now ?? () => DateTime(2026, 6, 12, 12))),
   ));
   await t.pumpAndSettle();
 }
@@ -250,5 +253,15 @@ void main() {
     expect(d.series['tst_min'], {'2026-06-10': 420.0});
     expect(d.imported, isEmpty);
     expect(dayLabelBefore(_quit, kQuitBeforeDays), '2026-05-18');
+
+    // SQLite accepts text in a REAL column. A broken sample is absent
+    // from Quit, while Air's comparison must fail as it did before.
+    await (await LocalDb.instance).insert('metric_series', {
+      'key': 'rmssd', 'date': '2026-06-11', 'value': 'unreadable',
+    });
+    final quit = await loadQuitNights(_quit, repo.getNightValues);
+    expect(quit.series, d.series);
+    await expectLater(repo.getNightValues(NightComparison.air, '2026-05-18'),
+        throwsA(isA<TypeError>()));
   });
 }

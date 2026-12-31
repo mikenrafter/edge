@@ -49,7 +49,7 @@ import '../../models/metric.dart';
 import '../../models/activity_suggestion.dart';
 import '../../days/core/activity_kind.dart' show ActivityKind;
 import '../screens/detected_activities.dart';
-import '../screens/log_sheet.dart' show LogSheet;
+import '../screens/home_screen.dart' show buildLogSheet;
 import '../guides/help_entry.dart';
 import '../pairing/pair_help.dart';
 import '../screens/slot_scrub.dart';
@@ -967,7 +967,7 @@ Map<String, Widget> extraCases() => {
       // said about at all.
       'review_dot': const ReviewDot(),
       'log_sheet': IgnorePointer(
-          child: Builder(builder: (c) => LogSheet(home: c))),
+          child: Builder(builder: (c) => buildLogSheet(c, c))),
       'activity_proposal_nap': ActivityProposalCard(
         suggestion: ActivitySuggestion(id: 'nap-fixture', kind: ActivityKind.nap,
           startTs: 1787157000, endTs: 1787160600, revision: 0,

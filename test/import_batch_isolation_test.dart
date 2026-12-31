@@ -219,6 +219,47 @@ void main() {
     expect(out.readError, contains('disk full'));
   });
 
+  for (final reset in [false, true]) {
+    test('raw import stops after a kept day (reset: $reset)', () async {
+      final app = AppState.forTesting();
+      addTearDown(app.dispose);
+      final noon = DateTime(2026, 8, 1, 12).millisecondsSinceEpoch ~/ 1000;
+      final raw = write('raw.csv', [
+        _noopCsv.split('\n').first,
+        for (var i = 0; i < 600; i++) '${noon + i},,hr,61,,,,',
+      ].join('\n').codeUnits);
+      await LocalDb.putDayResult(
+        dayId: '2026-08-01',
+        algoVersion: kAlgoVersion,
+        payloadJson: '{"date":"2026-08-01","source":"onehz"}',
+        windowJson: '{}',
+        rhr: 50,
+        series: {'rhr': 50},
+      );
+      final cause = StateError('stopped');
+      final revision = app.insightsRevision.value;
+      final read = app.importNoopCsv(raw, onProgress: (_) {
+        if (reset) {
+          ResetGate.enter();
+          ResetGate.leave();
+        }
+        throw cause;
+      });
+      if (reset) {
+        await expectLater(read, throwsA(same(cause)));
+        expect(app.lastNoopImport, isNull);
+        expect(app.insightsRevision.value, revision);
+      } else {
+        final result = await read as ImportStopped;
+        expect(result.cause, same(cause));
+        expect(result.days, 0);
+        expect(result.skippedDays, 1);
+        expect(app.lastNoopImport?.keptDates, {'2026-08-01'});
+        expect(app.insightsRevision.value, greaterThan(revision));
+      }
+    });
+  }
+
   test('a rollup that throws after a raw import is its own error', () async {
     final raw = write('raw.csv', _noopCsv.codeUnits);
     final r = await NoopImporter.importFile(

@@ -44,7 +44,7 @@ import '../ui2.dart';
 import 'detail_load.dart';
 import '../guides/help_entry.dart';
 import 'advanced.dart';
-import 'air_nights.dart' show AirNightsEntryCard;
+import 'air_nights.dart' show AirNightsEntryCard, AirLabels;
 import 'athlete_type.dart';
 import 'blood_pressure.dart' show CuffBpEntryCard;
 import 'ecg.dart' show EcgEntryCard, pairedIsMaverickOf;
@@ -1198,7 +1198,7 @@ class _HealthScreenState extends State<HealthScreen> with RevisionReload {
       ],
       for (final g in gaps) ...[const SizedBox(height: S.x3), g],
       // Only while the weather integration is on.
-      AirNightsEntryCard(read: repoOf(c)?.getNightValues),
+      AirNightsEntryCard(read: repoOf(c)?.getNightValues, labels: airLabels),
       // OBSERVATIONS — the illness watch, wrapped, plus a door to the other
       // three detectors.
       //
@@ -2213,5 +2213,31 @@ AthleteTexts athleteTexts(BuildContext c) {
     closest: (axis) => l?.atypeClosest(axis) ?? 'Closest change: $axis',
     window: l?.atypeWindow ??
         'Estimated from your last 90 days of data. Adapts as you train.',
+  );
+}
+
+AirLabels? airLabels(BuildContext c) {
+  final l = AppLocalizations.of(c);
+  if (l == null) return null;
+  return (
+    airNightsTitle: l.airNightsTitle,
+    airNightsEntryMeta: l.airNightsEntryMeta,
+    bpOpen: l.bpOpen,
+    airNightsErrorTitle: l.airNightsErrorTitle,
+    airNightsErrorBody: l.airNightsErrorBody,
+    healthTryAgain: l.healthTryAgain,
+    airNightsOffTitle: l.airNightsOffTitle,
+    airNightsOffBody: l.airNightsOffBody,
+    airNightsDefinition: l.airNightsDefinition,
+    airNightsDays: l.airNightsDays,
+    airNightsThinTitle: l.airNightsThinTitle,
+    healthRowRestingHr: l.healthRowRestingHr,
+    healthRowHrv: l.healthRowHrv,
+    airNightsCaveat: l.airNightsCaveat,
+    airNightsThin: l.airNightsThin,
+    airNightsAfterBad: l.airNightsAfterBad,
+    airNightsAfterClean: l.airNightsAfterClean,
+    airNightsDifference: l.airNightsDifference,
+    airNightsCounts: l.airNightsCounts,
   );
 }

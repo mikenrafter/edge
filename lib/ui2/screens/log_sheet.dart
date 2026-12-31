@@ -4,29 +4,42 @@
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:provider/provider.dart';
 
 import '../../data/day_label.dart';
-import '../../l10n/app_localizations.dart';
 import '../../days/core/activity_kind.dart' show ActivityKind;
-import '../../state/app_state.dart' show AppState;
 import '../activity/stopwatch.dart';
 import '../ui2.dart';
 import 'calm_breathing.dart';
 import 'detected_activities.dart' show PendingReview, reviewText;
 import 'focus_timer.dart';
-import 'home_screen.dart' show clockOfTs, go;
+import 'home_screen.dart' show buildLogSheet, go;
 import 'journal_compose.dart';
 import 'log_food.dart';
 import 'log_workout.dart';
-import 'nutrition_screen.dart' show stepWater, waterStepMl;
+import 'nutrition_screen.dart' show waterStepMl;
 import 'wellness_screen.dart';
 import 'workout_screen.dart' show startWorkout;
 
+typedef LogLabels = ({
+  String logTitle,
+  String logRowSub,
+  String logFood,
+  String Function(int) logWater,
+  String logJournalMood,
+  String wellnessTabMedication,
+  String wellnessTabHabits,
+  String logPastWorkout,
+  String logStart,
+  String logWorkout,
+  String toolBreathe,
+  String focusTimerTitle,
+  String stopwatchTitle,
+  String sleepLiveStart,
+});
+
 /// Home's door into [showLogSheet]. Says when a workout the band spotted waits.
-Widget logRow(BuildContext c) => PendingReview(ActivityKind.workout, (c, n) {
+Widget logRow(BuildContext c, LogLabels? l) => PendingReview(ActivityKind.workout, (c, n) {
       final p = P.of(c);
-      final l = AppLocalizations.of(c);
       final title = l?.logTitle ?? 'Log';
       final sub = n > 0
           ? reviewText(c, n)
@@ -62,55 +75,33 @@ Future<void> showLogSheet(BuildContext c) async {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(R.xxl)),
     ),
-    builder: (_) => LogSheet(home: c),
+    builder: (sheet) => buildLogSheet(sheet, c),
   );
   if (c.mounted) run?.call();
 }
 
 class LogSheet extends StatelessWidget {
-  const LogSheet({super.key, required this.home});
+  const LogSheet({
+    super.key,
+    required this.home,
+    required this.labels,
+    required this.inBed,
+    required this.water,
+    required this.bed,
+  });
+
+  final LogLabels? labels;
+  final bool inBed;
+  final VoidCallback water, bed;
 
   /// Where the tapped action runs.
   final BuildContext home;
 
-  void _toast(String text) {
-    // The write can outlive the screen it was started from.
-    if (!home.mounted) return;
-    ScaffoldMessenger.maybeOf(home)?.showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  Future<void> _water(AppLocalizations? l) async {
-    final repo = home.read<AppState>().repo;
-    try {
-      if (repo == null) return;
-      final ml = (await stepWater(repo.editJournalMetrics, todayLabel(), 1)).added.round();
-      _toast(l?.logWaterAdded(ml) ?? '$ml ml of water added');
-    } catch (_) {
-      _toast(l?.wellnessCouldNotSave ?? 'Could not save. Try again.');
-    }
-  }
-
-  Future<void> _bed(AppLocalizations? l) async {
-    final app = home.read<AppState>();
-    final ok = await app.startSleepLive();
-    final at = clockOfTs(app.sleepLiveStart);
-    _toast(ok
-        ? (l?.sleepLiveSince(at) ?? 'In bed since $at')
-        : (l?.sleepLiveStartFailed ?? 'Couldn’t save your bedtime. Try again.'));
-  }
-
   @override
   Widget build(BuildContext c) {
     final p = P.of(c);
-    final l = AppLocalizations.of(c);
+    final l = labels;
     final ml = waterStepMl;
-    // In bed already: Home shows the card with "I'm awake" right behind this.
-    bool inBed;
-    try {
-      inBed = c.select<AppState, bool>((a) => a.sleepLiveStart != null);
-    } catch (_) {
-      inBed = false;
-    }
     void open(Widget w) => go(home, w);
     return SafeArea(
       top: false,
@@ -125,7 +116,7 @@ class LogSheet extends StatelessWidget {
               _Tile(LucideIcons.utensils, C.domFood, l?.logFood ?? 'Food',
                   () => LogFoodSheet.show(home, date: todayLabel())),
               _Tile(LucideIcons.droplet, C.blue,
-                  l?.logWater(ml) ?? 'Water, $ml ml', () => _water(l)),
+                  l?.logWater(ml) ?? 'Water, $ml ml', water),
               _Tile(LucideIcons.notebookPen, C.domMind,
                   l?.logJournalMood ?? 'Journal and mood',
                   () => open(const JournalCompose())),
@@ -157,7 +148,7 @@ class LogSheet extends StatelessWidget {
                   () => open(const StopwatchScreen())),
               if (!inBed)
                 _Tile(LucideIcons.bedDouble, C.domSleep,
-                    l?.sleepLiveStart ?? 'Going to bed', () => _bed(l)),
+                    l?.sleepLiveStart ?? 'Going to bed', bed),
             ]),
           ),
         ]),

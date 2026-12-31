@@ -102,7 +102,8 @@ import '../yearwrap/wrap_entry.dart';
 import 'ai_briefing.dart' show AiBriefingScreen;
 import 'day_timeline.dart' show DayTimelineScreen;
 import 'health_screen.dart' show skinTempText;
-import 'log_sheet.dart' show logRow;
+import 'log_sheet.dart' show LogLabels, LogSheet, logRow;
+import 'nutrition_screen.dart' show stepWater;
 import 'metric_detail.dart';
 import 'readiness_detail.dart';
 import 'sleep_detail.dart';
@@ -4321,7 +4322,7 @@ class _HomeScreenState extends State<HomeScreen>
         // The two time pickers live on the night itself.
         onTooLong: (r) => go(c, SleepDetail(fixWindow: r)),
       ),
-      logRow(c),
+      logRow(c, logLabels(c)),
       const SizedBox(height: S.x3),
     ];
   }
@@ -4615,5 +4616,73 @@ Widget firstWeekCard(BuildContext c,
         ),
     ],
     ),
+  );
+}
+
+LogLabels? logLabels(BuildContext c) {
+  final l = AppLocalizations.of(c);
+  if (l == null) return null;
+  return (
+    logTitle: l.logTitle,
+    logRowSub: l.logRowSub,
+    logFood: l.logFood,
+    logWater: l.logWater,
+    logJournalMood: l.logJournalMood,
+    wellnessTabMedication: l.wellnessTabMedication,
+    wellnessTabHabits: l.wellnessTabHabits,
+    logPastWorkout: l.logPastWorkout,
+    logStart: l.logStart,
+    logWorkout: l.logWorkout,
+    toolBreathe: l.toolBreathe,
+    focusTimerTitle: l.focusTimerTitle,
+    stopwatchTitle: l.stopwatchTitle,
+    sleepLiveStart: l.sleepLiveStart,
+  );
+}
+
+/// Watch bedtime on the sheet's route. Actions run from Home after the
+/// sheet closes, so they read the current repository at the time of the tap.
+Widget buildLogSheet(BuildContext sheet, BuildContext home) {
+  final l = AppLocalizations.of(sheet);
+  // In bed already: Home shows the card with "I'm awake" right behind this.
+  bool inBed;
+  try {
+    inBed = sheet.select<AppState, bool>((a) => a.sleepLiveStart != null);
+  } catch (_) {
+    inBed = false;
+  }
+
+  void toast(String text) {
+    // The write can outlive the screen it was started from.
+    if (!home.mounted) return;
+    ScaffoldMessenger.maybeOf(home)?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> water() async {
+    final repo = home.read<AppState>().repo;
+    try {
+      if (repo == null) return;
+      final ml = (await stepWater(repo.editJournalMetrics, todayLabel(), 1)).added.round();
+      toast(l?.logWaterAdded(ml) ?? '$ml ml of water added');
+    } catch (_) {
+      toast(l?.wellnessCouldNotSave ?? 'Could not save. Try again.');
+    }
+  }
+
+  Future<void> bed() async {
+    final app = home.read<AppState>();
+    final ok = await app.startSleepLive();
+    final at = clockOfTs(app.sleepLiveStart);
+    toast(ok
+        ? (l?.sleepLiveSince(at) ?? 'In bed since $at')
+        : (l?.sleepLiveStartFailed ?? 'Couldn’t save your bedtime. Try again.'));
+  }
+
+  return LogSheet(
+    home: home,
+    labels: logLabels(sheet),
+    inBed: inBed,
+    water: water,
+    bed: bed,
   );
 }

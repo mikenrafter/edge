@@ -7,6 +7,7 @@ import '../../days/core/activity_catalogue.dart' as facts;
 import '../../days/core/exercises.dart' show ExerciseDef;
 import '../../l10n/app_localizations.dart';
 import '../theme.dart';
+import '../grammar.dart' show words;
 
 export '../../days/core/activity_catalogue.dart'
     show Track, loadCarried, distanceEntered, keepsBodyWeight;
@@ -334,3 +335,37 @@ final _arbExerciseLocalizations = {
   'ru': lookupAppLocalizations(const Locale('ru')),
   'it': lookupAppLocalizations(const Locale('it')),
 };
+
+typedef RoutineLabels = ({
+  String activityRoutineDeleteTitle,
+  String activityRoutineDeleteBody,
+  String strengthDelete,
+  String activityRoutineSave,
+  String activityRoutineEdit,
+  String wellnessNameLabel,
+  String activityRoutineExercisesHeader,
+  String activityLiveAddExerciseTitle,
+  String actionSave,
+  String activityRoutineDelete,
+  String Function(String) wellnessRemoveHabitSemantic,
+  String failure,
+});
+
+RoutineLabels? routineLabels(BuildContext c) {
+  final l = AppLocalizations.of(c);
+  if (l == null) return null;
+  return (
+    activityRoutineDeleteTitle: l.activityRoutineDeleteTitle,
+    activityRoutineDeleteBody: l.activityRoutineDeleteBody,
+    strengthDelete: l.strengthDelete,
+    activityRoutineSave: l.activityRoutineSave,
+    activityRoutineEdit: l.activityRoutineEdit,
+    wellnessNameLabel: l.wellnessNameLabel,
+    activityRoutineExercisesHeader: l.activityRoutineExercisesHeader,
+    activityLiveAddExerciseTitle: l.activityLiveAddExerciseTitle,
+    actionSave: l.actionSave,
+    activityRoutineDelete: l.activityRoutineDelete,
+    wellnessRemoveHabitSemantic: l.wellnessRemoveHabitSemantic,
+    failure: words(l, 'Failed to save changes'),
+  );
+}

@@ -12,6 +12,7 @@ import 'package:openstrap_edge/state/units_controller.dart';
 import 'package:openstrap_edge/theme/theme_controller.dart';
 import 'package:openstrap_edge/ui2/screens/calm_breathing.dart';
 import 'package:openstrap_edge/ui2/screens/health_screen.dart';
+import 'package:openstrap_edge/ui2/screens/home_screen.dart' show logLabels;
 import 'package:openstrap_edge/ui2/screens/log_sheet.dart';
 import 'package:openstrap_edge/ui2/screens/log_workout.dart';
 import 'package:openstrap_edge/ui2/screens/workout_screen.dart';
@@ -55,7 +56,7 @@ Future<AppState> _pump(WidgetTester t, Widget home,
 }
 
 Widget get _door =>
-    Builder(builder: (c) => SingleChildScrollView(child: logRow(c)));
+    Builder(builder: (c) => SingleChildScrollView(child: logRow(c, logLabels(c))));
 
 void main() {
   setUpAll(() async {
