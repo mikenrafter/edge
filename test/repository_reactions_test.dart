@@ -131,14 +131,18 @@ void main() {
     expect((await LocalDb.session('live'))!['status'], 'live');
     expect(calls, isEmpty);
     await allow();
-    expect(await repo.endWorkout('live'), {'workout_id': 'live'});
+    // 3a6102b1a distinguishes a real end from a replay or an unknown ID.
+    expect(await repo.endWorkout('live'), {'workout_id': 'live', 'ended': true});
     await drain();
     final ended = (await LocalDb.session('live'))!;
     expect(ended['status'], 'done');
     expect(calls, [deletion(end + 60, ended['end_ts'] as int), 'write']);
     calls.clear();
-    await repo.endWorkout('live');
-    await repo.endWorkout('missing');
+    expect(await repo.endWorkout('live'), {'workout_id': 'live', 'ended': false});
+    expect(await repo.endWorkout('missing'), {
+      'workout_id': 'missing',
+      'ended': false,
+    });
     await drain();
     expect(await LocalDb.session('live'), ended);
     expect(calls, isEmpty);

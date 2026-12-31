@@ -96,7 +96,13 @@ void main() {
     await edRows(start, end);
     await edRows(end, end + 1, hr: 212);
     final logged = await create();
-    expect(logged, {'workout_id': id, 'unscored': false, 'hr_samples': 600});
+    // a61f18a7c reports coverage separately from the sample count.
+    expect(logged, {
+      'workout_id': id,
+      'unscored': false,
+      'covers_window': true,
+      'hr_samples': 600,
+    });
     final row = (await LocalDb.session(id))!;
     expect(row['source'], 'coach');
     expect(row['device_family'], 'gen4');
@@ -171,6 +177,7 @@ void main() {
     expect(result, {
       'workout_id': 'manual:$empty',
       'unscored': true,
+      'covers_window': false,
       'hr_samples': 0,
     });
     final unscored = (await LocalDb.session('manual:$empty'))!;
@@ -239,7 +246,12 @@ void main() {
       startTs: start,
       endTs: end - 60,
     );
-    expect(edited, {'workout_id': id, 'unscored': false, 'hr_samples': 481});
+    expect(edited, {
+      'workout_id': id,
+      'unscored': false,
+      'covers_window': true,
+      'hr_samples': 481,
+    });
     final pending = await suggest(start + 5000);
     await db.execute(
       """CREATE TRIGGER reject_confirmation BEFORE UPDATE ON activity_suggestions
@@ -437,8 +449,16 @@ void main() {
     await edSession(id: id, start: start, end: end);
     expect(await repo.rescoreRecentSessions(), 1);
     expect(await peak(), 170);
+    // 21ec76373 protects the banked trace even when the window changes.
     await db.update('sessions', {'end_ts': end - 60, 'max_hr': 88});
+    expect(await repo.rescoreRecentSessions(), 0);
+    expect(await peak(), 88);
+    expect((await LocalDb.session(id))!['trace_samples'], 600);
+    // Refusal must not mark the new window as settled. With no longer
+    // trace to protect, retry that exact window on the next sweep.
+    await db.update('sessions', {'trace_json': null, 'trace_samples': null});
     expect(await repo.rescoreRecentSessions(), 1);
+    expect((await LocalDb.session(id))!['trace_samples'], 540);
     expect(await peak(), 170);
 
     // Move the frontier beyond an empty window, then mix two sources.

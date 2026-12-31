@@ -106,7 +106,31 @@ void main() {
     expect(LocalDb.sessionWearableDeviceId, isNull);
   });
 
+  test('a same-brand replacement retains old days without rederiving them', () async {
+    final moved = <Set<String>>[];
+    onWearableDaysChanged = (days) async => moved.add(days);
+    await adoptPairedWearable('old', 'garmin');
+    await edRows(edStart, edStart + 1, id: 'old', family: 'garmin', source: 'garmin');
+    await LocalDb.putDayResult(
+      dayId: edDay,
+      algoVersion: kAlgoVersion,
+      payloadJson: '{"date":"$edDay"}',
+      windowJson: '{}',
+      finalized: true,
+    );
+    final saved = await LocalDb.dayResult(edDay);
+    expect(saved, isNotNull);
+    await adoptPairedWearable('new', 'garmin');
+    expect(await activeWearable(), ('new', 'garmin'));
+    expect(LocalDb.sessionWearableDeviceId, 'new');
+    expect(await LocalDb.dayResult(edDay), saved);
+    expect(moved, isEmpty);
+  });
+
   test('adoption_awaits_one_rederive_after_refresh_and_recheck', () async {
+    // 435dcc4f8 keeps same-brand history. A different brand still needs
+    // the coverage recheck before the old wearable's days can be cleared.
+    await _row('ring', 'oura', 1);
     final moved = <Set<String>>[];
     onWearableDaysChanged = (days) async => moved.add(days);
     await adoptPairedWearable('old', 'garmin');
@@ -136,7 +160,7 @@ void main() {
     // Observe the first whileIdle wait, so the late band row arrives after
     // the initial coverage read and before the under-latch recheck.
     final pair = runZoned(
-      () => adoptPairedWearable('new', 'garmin').then((_) {
+      () => adoptPairedWearable('ring', 'oura').then((_) {
         done = true;
       }),
       zoneSpecification: ZoneSpecification(
@@ -151,13 +175,13 @@ void main() {
     );
     try {
       await waiting.future.timeout(const Duration(seconds: 10));
-      expect(await changed, ('', 'new', 0));
+      expect(await changed, ('', 'ring', 0));
       expect(moved, isEmpty);
       await edRows(edStart + 5, edStart + 6);
       DerivationEngine.debugRunning = false;
       await callback.future.timeout(const Duration(seconds: 10));
       expect(done, isFalse);
-      expect(await activeWearable(), ('new', 'garmin'));
+      expect(await activeWearable(), ('ring', 'oura'));
       expect(moved, [
         {edDay},
       ]);
