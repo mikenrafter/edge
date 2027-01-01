@@ -17,6 +17,10 @@ const _garmin = 'garmin-1', _oura = 'oura-1', _strap = 'strap-1';
 const _scale = 'scale-1', _thermo = 'thermo-1', _coros = 'coros-1';
 const _whoop = 'whoop-2';
 
+/// Families whose recording switch was flipped, in order, each with what the
+/// store held by then.
+final _flipped = <(String, Future<String?>)>[];
+
 /// Lets the database work a build or a tap starts finish: real time for the
 /// I/O, a fake-time pump for what it hands back (and the sheet's motion),
 /// until a toggle's re-derive is done.
@@ -35,7 +39,13 @@ Future<void> _page(WidgetTester t, String id, String adapter) => _settle(
       theme: buildTheme(Brightness.light),
       home: Scaffold(
           body: SingleChildScrollView(
-              child: DeviceUseSwitch(deviceId: id, adapterId: adapter))),
+              child: DeviceUseSwitch(
+                  deviceId: id,
+                  adapterId: adapter,
+                  onRecordingChanged: (family) => _flipped.add((
+                        family,
+                        LocalDb.getCursor('detailed_recording:$family')
+                      ))))),
     ));
 
 bool _on(WidgetTester t) => t.widget<Switch>(find.byType(Switch)).value;
@@ -86,6 +96,25 @@ void main() {
         findsOneWidget);
     expect(find.text('What this wearable unlocks'), findsOneWidget,
         reason: 'shown outside developer mode under the Beta row');
+  });
+
+  testWidgets('the recording switch is saved before its wearable is synced',
+      (t) async {
+    await t.runAsync(() async {
+      await LocalDb.setCursor(wearableEnabledCursor('garmin'), '1');
+      await LocalDb.setCursor(kActiveWearableCursor, _garmin);
+      await WearableDisplay.instance.loadDevices();
+    });
+    await _page(t, _garmin, 'garmin');
+    final row = find.text('Detailed recording');
+    await t.ensureVisible(row);
+    for (final value in ['1', '0']) {
+      _flipped.clear();
+      await t.tap(row);
+      await _settle(t);
+      expect(_flipped.single.$1, 'garmin');
+      expect(await t.runAsync(() => _flipped.single.$2), value);
+    }
   });
 
   testWidgets('a workout sensor and a scale flip their flag directly',

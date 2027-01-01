@@ -192,6 +192,8 @@ void main() {
   test('too little of a night is left to the device', () async {
     final from = SyntheticDay.sec(_truth.start);
     expect(
-        await rawNight(kPolarLoopFamily, _id, from, from + 2 * 3600), isNull);
+        await rawNight(await LocalDb.instance, kPolarLoopFamily, _id, from,
+            from + 2 * 3600),
+        isNull);
   });
 }

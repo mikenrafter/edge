@@ -11,8 +11,15 @@ import '../../tool/borders/engine.dart' show resolveTarget;
 
 /// Former target -> the callers that must not import it, all under lib/.
 const _removed = {
+  'ble/band_status_l10n.dart': ['ui2/screens/home_screen.dart'],
   'ble/ble_state.dart': ['ui2/screens/home_screen.dart'],
+  'ble/garmin_link.dart': ['app.dart', 'ui2/profile/wearable_numbers.dart'],
+  'ble/helio_strap_link.dart': [
+    'app.dart',
+    'ui2/profile/wearable_numbers.dart',
+  ],
   'ble/night_stream.dart': ['ui2/profile/wearable_numbers.dart'],
+  'ble/polar_loop_link.dart': ['ui2/profile/wearable_numbers.dart'],
   'compute/air_nights.dart': ['ui2/screens/air_nights.dart'],
   'compute/athlete_type.dart': [
     'notify/athlete_type_watch.dart',
@@ -23,6 +30,10 @@ const _removed = {
     'ui2/screens/health_screen.dart',
   ],
   'compute/hr_max.dart': ['ui2/profile/settings.dart'],
+  'compute/inputs/canonical.dart': [
+    'ble/night_stream.dart',
+    'ui2/screens/home_screen.dart',
+  ],
   'compute/inputs/garmin_inputs.dart': ['ui2/profile/wearable_numbers.dart'],
   'compute/inputs/raw_inputs.dart': ['ui2/profile/wearable_numbers.dart'],
   'compute/nap_edits.dart': ['models/activity_suggestion.dart'],
@@ -34,7 +45,11 @@ const _removed = {
   'compute/rep_exercises.dart': ['state/app_state.dart'],
   'compute/substrate.dart': ['ble/adapters/polar_loop.dart'],
   'compute/vo2max_standing_read.dart': ['notify/athlete_type_watch.dart'],
-  'data/db.dart': ['notify/athlete_type_watch.dart'],
+  'data/db.dart': [
+    'ble/night_stream.dart',
+    'compute/inputs/raw_inputs.dart',
+    'notify/athlete_type_watch.dart',
+  ],
   'data/local_repository.dart': ['ui2/screens/athlete_type.dart'],
   'data/series_codec.dart': ['compute/athlete_type.dart'],
   'data/session_load.dart': ['compute/athlete_type.dart'],
