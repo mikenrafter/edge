@@ -350,6 +350,9 @@ abstract class LocalRepository {
   /// form's overlap check.
   Future<List<SessionSpan>> savedSessionSpans() =>
       throw UnimplementedError('re-layer: savedSessionSpans');
+
+  /// Quit skips rows with a malformed date or value. Air throws on those
+  /// rows so it never compares nights using an incomplete series.
   Future<NightValues> getNightValues(NightComparison comparison, String? from) =>
       throw UnimplementedError('re-layer: getNightValues');
 

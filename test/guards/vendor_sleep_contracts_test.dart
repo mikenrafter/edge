@@ -56,6 +56,7 @@ void main() {
       expect(directives.map((d) => resolveTarget(_selection, d.uri.stringValue!)), contains(_leaf));
     }
     // 5d28b5e3c adds kRawNightSource and kRawNightFlag to this block.
+    // It also exempts raw nights from the vendor epoch gap rejection.
     final old = Process.runSync('git', [
       'show',
       '73f3bd67658704424880f4d3fbe0644563ce4547:$_selection',

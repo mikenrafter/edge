@@ -4696,6 +4696,7 @@ Widget buildLogSheet(BuildContext sheet, BuildContext home) {
 
 /// Home and Profile open the same story. Capture the language, distance
 /// units and clock together at open, before the user leaves either screen.
+/// The time formatter takes minutes past midnight.
 typedef WrapFormat = ({
   AppLocalizations strings,
   bool imperial,
