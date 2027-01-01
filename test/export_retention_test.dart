@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/export_retention.dart';
-import 'package:openstrap_edge/ui2/activity/share.dart' show shareBoundary;
+import 'package:openstrap_edge/ui2/activity/share.dart' show shareBoundary, sharePng;
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -251,6 +251,22 @@ void main() {
       addTearDown(() => PathProviderPlatform.instance = previous);
       await purgeResetFiles(scratch: system);
       expect(_names(cache), ['unrelated.db']);
+    });
+
+    test('a failed image write removes only its own staging directory', () async {
+      final previous = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _FakePathProvider(dir.path);
+      addTearDown(() => PathProviderPlatform.instance = previous);
+      final inUse = Directory(p.join(dir.path, 'share_image_existing'))..createSync();
+      await _touch(inUse, 'card.png');
+
+      // A directory cannot be opened for writing, even when running as root.
+      await expectLater(
+        sharePng(ByteData(1), name: '.', origin: Rect.zero),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(_names(dir), ['share_image_existing']);
+      expect(_names(inUse), ['card.png']);
     });
 
     // The plugin is the real one, down to its platform channel: an image given
