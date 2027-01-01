@@ -5,8 +5,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/exercise3d/clip_model.dart';
-import 'package:openstrap_edge/exercise3d/clip_raster.dart';
+import 'package:openstrap_edge/ui2/exercise3d/clip_model.dart';
+import 'package:openstrap_edge/ui2/exercise3d/clip_raster.dart';
 import 'package:openstrap_edge/days/core/exercise_clips.dart';
 import 'package:openstrap_edge/ui2/activity/catalogue.dart';
 

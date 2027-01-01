@@ -15,8 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../theme.dart' show Motion;
-import '../../exercise3d/clip_model.dart';
-import '../../exercise3d/clip_raster.dart';
+import 'clip_model.dart';
+import 'clip_raster.dart';
 
 /// Side of the body picture handed to the renderer.
 const _skinSize = 1024;
