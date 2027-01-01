@@ -421,7 +421,8 @@ Future<Substrate> wearableSubstrate(
 Future<Substrate> _withOwnBeats(
     Substrate sub, String family, String deviceId, int from, int to) async {
   if (sub.isEmpty || !kRawFamilies.contains(family)) return sub;
-  final beats = await deviceBeats(family, deviceId, from, to);
+  final beats = await deviceBeats(
+      await LocalDb.instance, family, deviceId, from, to);
   if (beats.isEmpty) return sub;
   return Substrate.fromJson(sub.toJson()
     ..['rr_ts_ms'] = [for (final b in beats) b.$1]
@@ -578,7 +579,7 @@ Future<VendorNight?> wearableNight(int from, int to) async =>
       (final id, kColmiFamily) => colmiNight(id, from, to),
       (final id, kOuraFamily) => ouraNight(id, from, to),
       (final id, final f) when kRawFamilies.contains(f) =>
-        rawNight(f, id, from, to),
+        rawNight(await LocalDb.instance, f, id, from, to),
       _ => null,
     };
 

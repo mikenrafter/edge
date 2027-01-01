@@ -87,6 +87,7 @@ import '../../band/core/band_status.dart' show BandStatus;
 import '../../compute/inputs/canonical.dart' show columnFor, flagOnOrPrimary, rederiveAroundWearableChange;
 import '../../data/db.dart' show LocalDb;
 import '../../l10n/app_localizations.dart';
+import '../../store/core/sampling.dart' show kHelioFamily, kPolarLoopFamily;
 import '../../notify/battery_forecast.dart';
 import '../../platform/prefs.dart' show Prefs;
 import '../../band/core/paired_metadata.dart' show Wearing, cleanDeviceLabel;
@@ -106,6 +107,11 @@ import '../ui2.dart';
 import 'profile.dart';
 import 'settings.dart' show backToRoot;
 import 'wearable_numbers.dart' show DeviceUseSwitch, WearableDayScreen;
+
+/// [s] in the language on screen. Home's card for a band it cannot reach reads
+/// it from here, like this page's own rows.
+BandStatus bandStatusText(BuildContext c, BandStatus s) =>
+    localizedBandStatus(c, s);
 
 /// Measurement quality, which is the ONLY thing that decides precedence.
 enum SourceTier {
@@ -2440,6 +2446,14 @@ String _watchFail(AppLocalizations? l) =>
     'Could not reach it. It has to be nearby, and not connected to '
         'another app.';
 
+/// A sync is what starts or ends a wearable's detailed recording, so one is
+/// tried as soon as [adapterId]'s switch is flipped.
+void syncDetailedRecording(String adapterId) => unawaited(switch (adapterId) {
+      kPolarLoopFamily => PolarLoopLink.instance.sync(),
+      kHelioFamily => HelioStrapLink.instance.sync(),
+      _ => GarminLink.instance.sync(),
+    });
+
 /// Drain the ring, now, because the user asked. The result is a sentence
 /// either way: a sync that silently did nothing is indistinguishable from a
 /// ring that had nothing to give, and those need different remedies.
@@ -2872,7 +2886,10 @@ class DeviceDetailView extends StatelessWidget {
                   DeviceSlotCard(entry: d.entry, slot: d.slot),
                   const SizedBox(height: S.x4),
                   // The switch the card's note names, right under it.
-                  DeviceUseSwitch(deviceId: s.deviceId!, adapterId: d.entry.id),
+                  DeviceUseSwitch(
+                      deviceId: s.deviceId!,
+                      adapterId: d.entry.id,
+                      onRecordingChanged: syncDetailedRecording),
                 ] else if (s.tier case final t?) ...[
                   TierRow(t, filled: true),
                   const SizedBox(height: S.x5),
@@ -2982,7 +2999,9 @@ class DeviceDetailView extends StatelessWidget {
                     if (s.family case final family?
                         when slotDeviceOf(s) == null)
                       DeviceUseSwitch(
-                          deviceId: s.deviceId!, adapterId: family),
+                          deviceId: s.deviceId!,
+                          adapterId: family,
+                          onRecordingChanged: syncDetailedRecording),
                   ],
                   // Band rows only. The phone has no radio link and no battery
                   // this app can read, so "Not reported since the last

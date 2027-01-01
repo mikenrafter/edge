@@ -101,7 +101,7 @@ import 'inputs/garmin_inputs.dart'
         kWearableFamilies,
         methodFamily;
 import 'inputs/oura_inputs.dart' show kOuraFamily, ouraStrapOwnsNight;
-import 'inputs/raw_inputs.dart' show rawNightBlock;
+import 'inputs/raw_inputs.dart' show kRawFamilies, rawNightBlock;
 import 'inputs/ultrahuman_inputs.dart' show ultrahumanDayBlock;
 import 'hr_max.dart'
     show
@@ -5815,9 +5815,10 @@ class DerivationEngine {
     bundle['sleep_source'] = day.sleepSource;
     // What of a wearable's day came off its own raw seconds
     // (inputs/raw_inputs.dart). Never on a band's day.
-    if (isWearableFamily(daySub.deviceFamily) && daySub.deviceIds.length == 1) {
+    if (kRawFamilies.contains(daySub.deviceFamily) &&
+        daySub.deviceIds.length == 1) {
       final raw = await rawNightBlock(
-          daySub.deviceFamily!, daySub.deviceIds.single,
+          await LocalDb.instance, daySub.deviceFamily!, daySub.deviceIds.single,
           sleepSource: day.sleepSource, window: day.sleepJson['window']);
       if (raw != null) bundle['raw_night'] = raw;
     }

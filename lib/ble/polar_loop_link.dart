@@ -35,7 +35,7 @@ import 'adapters/gatt_link.dart';
 import 'adapters/host.dart' show BandHost;
 import 'adapters/polar_loop.dart';
 import 'ble_state.dart' show withSecondaryLinkSlot;
-import 'night_stream.dart' show detailedRecording;
+import 'night_stream.dart' show RecordingSwitch;
 
 /// `sync_cursor` name as the host namespaces the adapter's cursor.
 String _cursorItem(String deviceId) => '$kPolarLoopCursor:$deviceId';
@@ -310,6 +310,9 @@ class PolarLoopLink {
     );
   }
 
+  static final _recording = RecordingSwitch(kPolarLoop.id,
+      getCursor: LocalDb.getCursor, activeWearable: LocalDb.activeWearable);
+
   Future<BandHost> _makeHost(String deviceId, int Function() now,
       {int? resetGeneration}) async {
     return BandHost(
@@ -321,7 +324,7 @@ class PolarLoopLink {
         autosCursor:
             await LocalDb.getCursor('$kPolarLoopAutosCursor:$deviceId'),
         tzOffsetAt: (w) => w.timeZoneOffset.inMinutes,
-        record: await detailedRecording(kPolarLoop.id, deviceId),
+        record: await _recording.isOn(deviceId),
         recordingSince: int.tryParse(
             await LocalDb.getCursor('$kPolarLoopRecCursor:$deviceId') ?? ''),
         recordingOffsets:

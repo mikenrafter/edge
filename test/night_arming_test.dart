@@ -88,6 +88,7 @@ void main() {
     final log = <String>[];
     setUpAll(() async {
       sqfliteFfiInit();
+      // ignore: experimental_member_use
       databaseFactory = SqfliteDatabaseFactoryLogger(
         databaseFactoryFfi,
         options: SqfliteLoggerOptions(

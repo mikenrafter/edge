@@ -460,10 +460,13 @@ class HelioStrapLink {
   /// Has tonight's recording start by itself ([NightStream.arm]).
   Future<void> armNight() => _night.arm();
 
+  static final _recording = RecordingSwitch(kHelioStrap.id,
+      getCursor: LocalDb.getCursor, activeWearable: LocalDb.activeWearable);
+
   late final NightStream _night = NightStream(_sync, stop: stop,
       wanted: () async {
     final id = (await pairedHelioStrapRow())?['id'] as String?;
-    return id != null && await detailedRecording(kHelioStrap.id, id);
+    return id != null && await _recording.isOn(id);
   });
 
   Future<bool> _sync() async {
@@ -542,7 +545,7 @@ class HelioStrapLink {
           }
           final anchor = DateTime.now().millisecondsSinceEpoch ~/ 1000;
           _anchorSec = anchor;
-          final detailed = await detailedRecording(kHelioStrap.id, deviceId);
+          final detailed = await _recording.isOn(deviceId);
           final h = host = BandHost(
             resetGeneration: resetGen,
             adapter: detailed
@@ -551,8 +554,7 @@ class HelioStrapLink {
                     secondHrSince: int.tryParse(await LocalDb.getCursor(
                             '$kHelioSecondHrCursor:$deviceId') ??
                         ''),
-                    streamUntilSec:
-                        await nightStreamUntil(kHelioStrap.id, deviceId),
+                    streamUntilSec: await _recording.streamUntil(deviceId),
                   )
                 : HelioStrapAdapter(nowSeconds: () => anchor),
             deviceId: deviceId,

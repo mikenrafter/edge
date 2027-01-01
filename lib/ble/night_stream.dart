@@ -17,8 +17,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../compute/inputs/canonical.dart' show activeWearable;
-import '../data/db.dart';
 import '../store/core/sampling.dart' show detailedRecordingCursor;
 import 'adapters/_registry.dart' show TimeAnchor;
 import 'adapters/adapter.dart';
@@ -30,13 +28,32 @@ const Duration _kRetry = Duration(minutes: 5);
 /// streaming. Its value: whether that history came in whole.
 const String kNightStreamNote = 'night_stream';
 
-/// Whether [deviceId] should bank raw seconds: its switch is on and it is the
-/// wearable whose days we derive.
-Future<bool> detailedRecording(String family, String deviceId) async {
-  if (await LocalDb.getCursor(detailedRecordingCursor(family)) != '1') {
-    return false;
+/// A family's detailed recording switch, over the store reads the link that
+/// owns it hands in.
+class RecordingSwitch {
+  const RecordingSwitch(this.family,
+      {required this.getCursor, required this.activeWearable});
+
+  final String family;
+  final Future<String?> Function(String name) getCursor;
+
+  /// The chosen wearable as (device id, family), or null.
+  final Future<(String, String)?> Function() activeWearable;
+
+  /// Whether [deviceId] should bank raw seconds: its switch is on and it is
+  /// the wearable whose days we derive.
+  Future<bool> isOn(String deviceId) async {
+    if (await getCursor(detailedRecordingCursor(family)) != '1') return false;
+    return (await activeWearable())?.$1 == deviceId;
   }
-  return (await activeWearable())?.$1 == deviceId;
+
+  /// [nightEndSec] for a device whose detailed recording is on. Null in a
+  /// headless isolate, which does not live long enough to hold a night.
+  Future<int?> streamUntil(String deviceId, {DateTime? now}) async {
+    if (_headless) return null;
+    final end = nightEndSec(now ?? DateTime.now());
+    return end != null && await isOn(deviceId) ? end : null;
+  }
 }
 
 /// The Unix second a night's stream begun at [now] runs to, or null by day.
@@ -56,14 +73,6 @@ bool get _headless => switch (WidgetsBinding.instance.lifecycleState) {
       null || AppLifecycleState.detached => true,
       _ => false,
     };
-
-/// [nightEndSec] for a device whose detailed recording is on. Null in a
-/// headless isolate, which does not live long enough to hold a night.
-Future<int?> nightStreamUntil(String family, String deviceId) async {
-  if (_headless) return null;
-  final end = nightEndSec(DateTime.now());
-  return end != null && await detailedRecording(family, deviceId) ? end : null;
-}
 
 /// Runs a link's session so that one which goes on streaming answers its
 /// caller as soon as the stored history is in, and comes back when it drops.

@@ -6,8 +6,6 @@ import 'package:provider/provider.dart';
 
 import 'ai/briefing.dart' show BriefingPeriod;
 import 'coach/coach_config.dart';
-import 'ble/garmin_link.dart' show GarminLink;
-import 'ble/helio_strap_link.dart' show HelioStrapLink;
 import 'data/db.dart';
 import 'data/backup_extras.dart' show settingsRestoredSignal;
 import 'l10n/app_localizations.dart';
@@ -67,14 +65,6 @@ bool screenReadsForeground(AppLifecycleState? state) =>
     state != AppLifecycleState.hidden &&
     state != AppLifecycleState.paused &&
     state != AppLifecycleState.detached;
-
-/// A wearable that sends its detail only live has its night recorded from here
-/// (`ble/night_stream.dart`), at launch and on every return to the app. A no-op
-/// unless its switch is on.
-void armNights() {
-  unawaited(GarminLink.instance.armNight());
-  unawaited(HelioStrapLink.instance.armNight());
-}
 
 class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver {
   final _navigatorKey = GlobalKey<NavigatorState>();
@@ -159,7 +149,7 @@ class _OpenStrapAppState extends State<OpenStrapApp> with WidgetsBindingObserver
     if (state == AppLifecycleState.resumed) {
       AppLock.instance.onResume();
       unawaited(LocalDb.setForeground(true));
-      armNights();
+      armNightRecording();
       app.resumeDerivationRetention();
       // The user may have flipped our notification switch either way in OS
       // Settings while we were backgrounded. Drop the cached authorization

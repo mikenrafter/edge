@@ -12,8 +12,8 @@
 // never an absolute orientation.
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:sqflite/sqflite.dart' show Database;
 
-import '../../data/db.dart';
 import '../substrate.dart';
 import '../vendor_sleep.dart';
 import 'canonical.dart';
@@ -21,7 +21,7 @@ import 'garmin_inputs.dart';
 import 'oura_inputs.dart' show kRrRingMethod, nightBeatOwner;
 
 import '../../store/core/sampling.dart'
-    show kOwnBeatsReadinessMethod, kRawFamilies, kRawStagesMethod;
+    show kOwnBeatsReadinessMethod, kRawStagesMethod;
 export '../../store/core/sampling.dart' show kRawFamilies;
 
 /// The night's accel must cover this much, and at least half of those seconds
@@ -33,8 +33,7 @@ const double kRawNightMinHrShare = 0.5;
 /// it banked too little of one, or our accel-led detector finds none ending on
 /// [to]'s day.
 Future<VendorNight?> rawNight(
-    String family, String deviceId, int from, int to) async {
-  final db = await LocalDb.instance;
+    Database db, String family, String deviceId, int from, int to) async {
   final rows = await db.rawQuery(
     'SELECT rec_ts, hr, ax, ay, az FROM decoded_onehz '
     'WHERE device_id = ? AND device_family = ? AND rec_ts >= ? '
@@ -43,7 +42,7 @@ Future<VendorNight?> rawNight(
     [deviceId, family, from, to],
   );
   if (rows.length < kRawNightMinSec) return null;
-  final beats = await deviceBeats(family, deviceId, from, to);
+  final beats = await deviceBeats(db, family, deviceId, from, to);
   return prepareWearable(
       () => rawNightFrom(family, deviceId, rows, beats, localDateLabel(to - 1)));
 }
@@ -51,8 +50,7 @@ Future<VendorNight?> rawNight(
 /// [deviceId]'s own plausible beats over `[from, to]`, `(end ms, interval ms)`
 /// in time order.
 Future<List<(double, double)>> deviceBeats(
-    String family, String deviceId, int from, int to) async {
-  final db = await LocalDb.instance;
+    Database db, String family, String deviceId, int from, int to) async {
   return [
     for (final b in await db.rawQuery(
       'SELECT COALESCE(beat_ts_ms, rr_ts_ms) AS t, rr_ms AS rr FROM decoded_rr '
@@ -127,9 +125,9 @@ VendorNight? rawNightFrom(String family, String deviceId,
 /// `beats` when its own beats own the night's HRV (not a strap's), `temp` when
 /// it recorded skin temperature it does not otherwise send. Null when none,
 /// which is every day without a detailed recording.
-Future<Map<String, Object?>?> rawNightBlock(String family, String deviceId,
+Future<Map<String, Object?>?> rawNightBlock(
+    Database db, String family, String deviceId,
     {required String sleepSource, required Object? window}) async {
-  if (!kRawFamilies.contains(family)) return null;
   // A wearable's night reads 'auto' only off [rawNight]: its other nights are
   // the device's ('vendor_staged') or the HR-led window ('auto_fallback').
   final stages = sleepSource == 'auto';
@@ -139,7 +137,7 @@ Future<Map<String, Object?>?> rawNightBlock(String family, String deviceId,
       v is Map &&
       v['onset_ms'] is num &&
       v['offset_ms'] is num &&
-      (await (await LocalDb.instance).rawQuery(
+      (await db.rawQuery(
         'SELECT 1 FROM decoded_onehz WHERE device_id = ? AND rec_ts >= ? '
         'AND rec_ts <= ? AND skin_temp_c IS NOT NULL LIMIT 1',
         [deviceId, v['onset_ms'] ~/ 1000, v['offset_ms'] ~/ 1000],

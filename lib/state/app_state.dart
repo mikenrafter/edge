@@ -310,6 +310,14 @@ enum HrBroadcastResult { applied, notSaved, rejected }
 double? steadyLiveRhr(List<double> last28, double newest) => ana.steadyRestingHr(
     newest, last28.isEmpty ? const [] : last28.sublist(0, last28.length - 1));
 
+/// A wearable that sends its detail only live has its night recorded from here
+/// (`ble/night_stream.dart`), at launch and on every return to the app. A no-op
+/// unless its switch is on.
+void armNightRecording() {
+  unawaited(GarminLink.instance.armNight());
+  unawaited(HelioStrapLink.instance.armNight());
+}
+
 class AppState extends ChangeNotifier {
   FavoriteActivityKeys get favoriteActivities => FavoriteActivities.instance;
 

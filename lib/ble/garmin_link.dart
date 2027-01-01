@@ -144,10 +144,13 @@ class GarminLink {
   /// Has tonight's recording start by itself ([NightStream.arm]).
   Future<void> armNight() => _night.arm();
 
+  static final _recording = RecordingSwitch(kGarmin.id,
+      getCursor: LocalDb.getCursor, activeWearable: LocalDb.activeWearable);
+
   late final NightStream _night = NightStream(_sync, stop: stop,
       wanted: () async {
     final id = (await pairedRow())?['id'] as String?;
-    return id != null && await detailedRecording(kGarmin.id, id);
+    return id != null && await _recording.isOn(id);
   });
 
   Future<bool> _sync() async {
@@ -216,7 +219,7 @@ class GarminLink {
                 priorSteps: await _priorSteps(deviceId),
                 mlChars: ml,
                 maxWrite: device.mtuNow - 3,
-                streamUntilSec: await nightStreamUntil(kGarmin.id, deviceId),
+                streamUntilSec: await _recording.streamUntil(deviceId),
               ));
           _host = h;
           await h.run(link);

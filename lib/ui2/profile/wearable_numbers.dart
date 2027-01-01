@@ -11,22 +11,16 @@
 // slot of ours ([kDeviceValueSlot]) and are drawn only in [WearableDayView]'s
 // own-scores section, which is that device's page.
 
-import 'dart:async' show unawaited;
-
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../ble/adapters/_registry.dart'
     show DeviceCategory, categoryOf, kBandRegistry, kThermometer;
-import '../../ble/garmin_link.dart' show GarminLink;
-import '../../ble/helio_strap_link.dart' show HelioStrapLink;
-import '../../ble/polar_loop_link.dart' show PolarLoopLink;
 import '../../ble/session_link.dart' show SessionLink;
 import '../../compute/inputs/canonical.dart';
 import '../../store/core/sampling.dart'
     show
         detailedRecordingCursor,
-        kHelioFamily,
         kOwnBeatsReadinessMethod,
         kPolarLoopFamily,
         kRawFamilies,
@@ -860,8 +854,15 @@ Widget wearableSettingsGroup(BuildContext c) => ListenableBuilder(
 /// no number.
 class DeviceUseSwitch extends StatefulWidget {
   final String deviceId, adapterId;
+
+  /// Called with the family whose detailed recording was just flipped and
+  /// saved. A sync is what starts or ends it, so the caller tries one at once.
+  final void Function(String adapterId) onRecordingChanged;
   const DeviceUseSwitch(
-      {super.key, required this.deviceId, required this.adapterId});
+      {super.key,
+      required this.deviceId,
+      required this.adapterId,
+      required this.onRecordingChanged});
 
   @override
   State<DeviceUseSwitch> createState() => _DeviceUseSwitchState();
@@ -954,7 +955,7 @@ class _DeviceUseSwitchState extends State<DeviceUseSwitch> {
           ),
           if (wearable && on && kRawFamilies.contains(w.adapter)) ...[
             const SizedBox(height: S.x5),
-            _DetailedRecordingRow(w.adapter),
+            _DetailedRecordingRow(w.adapter, widget.onRecordingChanged),
           ],
           if (wearable) ...[
             const SizedBox(height: S.x5),
@@ -967,11 +968,11 @@ class _DeviceUseSwitchState extends State<DeviceUseSwitch> {
   }
 }
 
-/// Switches a wearable's detailed recording (`ble/night_stream.dart`). A sync
-/// is what starts or ends it, so one is tried at once.
+/// Switches a wearable's detailed recording (`ble/night_stream.dart`).
 class _DetailedRecordingRow extends StatefulWidget {
   final String adapterId;
-  const _DetailedRecordingRow(this.adapterId);
+  final void Function(String adapterId) onChanged;
+  const _DetailedRecordingRow(this.adapterId, this.onChanged);
 
   @override
   State<_DetailedRecordingRow> createState() => _DetailedRecordingRowState();
@@ -998,11 +999,7 @@ class _DetailedRecordingRowState extends State<_DetailedRecordingRow> {
   Future<void> _flip() async {
     try {
       await LocalDb.setCursor(_key, _on ? '0' : '1');
-      unawaited(switch (widget.adapterId) {
-        kPolarLoopFamily => PolarLoopLink.instance.sync(),
-        kHelioFamily => HelioStrapLink.instance.sync(),
-        _ => GarminLink.instance.sync(),
-      });
+      widget.onChanged(widget.adapterId);
     } catch (e) {
       debugPrint('[devices] detailed recording not saved: $e');
     }

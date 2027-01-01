@@ -61,10 +61,8 @@ import '../../compute/findings.dart'
         kReadinessRestBelow;
 import '../../data/day_label.dart'
     show calendarDaysBetween, dayLabelOf, localDayStartSec, todayLabel;
-import '../../compute/inputs/canonical.dart' show activeWearable;
 import '../../compute/onehz_pipeline.dart'
     show readinessInputShortfallNote, readinessUnstableBaselineNote;
-import '../../ble/band_status_l10n.dart' show localizedBandStatus;
 import '../../band/core/band_status.dart' show BandCondition, BandStatus;
 import '../../data/db.dart' show DbRebuild, LocalDb;
 import '../../data/journal_fields.dart' show formatMinuteOfDay;
@@ -94,7 +92,7 @@ import '../activity/day_strain.dart' show DayStrainDetail;
 import '../activity/share.dart' show shareOrigin;
 import '../profile/alarm.dart'
     show AlarmArmState, alarmArmOf, alarmDoor, alarmGlanceCard;
-import '../profile/devices.dart' show RePair, formatDayTime;
+import '../profile/devices.dart' show RePair, bandStatusText, formatDayTime;
 import '../profile/profile.dart';
 import '../profile/wearable_numbers.dart'
     show WearableCellsCard, WearableReading, kHomeWearableRows;
@@ -170,7 +168,7 @@ VoidCallback? syncOf(BuildContext c) {
 /// Any other paired device being out of reach is not Home's failure.
 Future<void> syncWearables() async {
   final synced = await syncPairedSensors();
-  final active = await activeWearable();
+  final active = await LocalDb.activeWearable();
   if (active != null && !synced.contains(active.$2)) {
     throw StateError('${active.$2} was not synced');
   }
@@ -3365,7 +3363,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     final fault = _syncMissed && !syncedSince ? _bandFault(c) : null;
     if (fault != null) {
-      final s = localizedBandStatus(c, fault);
+      final s = bandStatusText(c, fault);
       return StatusCard(
         s.title,
         s.fix == null ? s.reason : '${s.reason}\n\n${s.fix}.',
