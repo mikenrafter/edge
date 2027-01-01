@@ -319,6 +319,7 @@ Future<CheckReport> checkDirectory(
   String? pinnedFile,
   String? gitRoot,
   BorderProgress? progress,
+  void Function(Map<String, SourceFile>)? onResolved,
 }) async {
   final directory = Directory(lib);
   if (!directory.existsSync()) {
@@ -369,6 +370,7 @@ Future<CheckReport> checkDirectory(
       pinnedFile == null &&
       (baseline.pairs.isNotEmpty || baseline.base != null);
   await Future.wait([if (needsGit) pin(), live()]);
+  onResolved?.call(files);
 
   CheckReport evaluate(
     Inventory pinned, {

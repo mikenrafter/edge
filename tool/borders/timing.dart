@@ -36,11 +36,12 @@ typedef CheckerProcess =
 /// Inherit the caller's working directory and analyzer store unchanged.
 Future<({int status, String output})> launchChecker(
   List<String> args,
-  void Function(String) diagnostic,
-) async {
+  void Function(String) diagnostic, {
+  bool edges = false,
+}) async {
   final child = await Process.start(Platform.resolvedExecutable, [
     'run',
-    'tool/check_borders.dart',
+    if (edges) 'tool/check_edges.dart' else 'tool/check_borders.dart',
     ...args,
   ]);
   final (status, output, _) = await (
@@ -55,6 +56,7 @@ Future<({int status, String output})> launchChecker(
 }
 
 const seedCommand = 'dart run tool/check_borders.dart --seed';
+const edgeSeedCommand = 'dart run tool/check_edges.dart --seed';
 const seedName = 'borders_timing_seed.json';
 const _coldNotice = '[borders] store was cold, not timed; run again to time it';
 
@@ -151,10 +153,11 @@ Future<Measurement> _sample(
   CheckerProcess launch,
   void Function(String) log, {
   required bool counted,
+  required bool edges,
 }) async {
   var busy = false;
   final totals = <Duration>[];
-  final child = await launch(fullCheckArgs, (line) {
+  final child = await launch(edges ? const ['--json'] : fullCheckArgs, (line) {
     final match = RegExp(r'^\[borders\] total=(\d+\.\d+)s ').firstMatch(line);
     if (match != null) {
       final seconds = double.parse(match[1]!);
@@ -162,7 +165,10 @@ Future<Measurement> _sample(
     }
     if (line.startsWith(_busyPrefix)) busy = true;
     // An old or absent seed is expected during calibration.
-    if (!line.endsWith('Run $seedCommand') && line != _coldNotice) log(line);
+    if (!line.endsWith('Run ${edges ? edgeSeedCommand : seedCommand}') &&
+        line != _coldNotice) {
+      log(line);
+    }
   });
   final output = withoutHooks(child.output).trim();
   if (child.status == 1 || child.status == 2) {
@@ -194,11 +200,14 @@ Future<int> runTimedCheck({
   required void Function(String) log,
   required Future<Measurement> Function() run,
   required void Function(String) write,
-  CheckerProcess launch = launchChecker,
+  CheckerProcess? launch,
+  bool edges = false,
   String? Function() readLoad = _systemLoad,
   int? cores,
 }) async {
   final ci = isCI(environment);
+  launch ??= (args, diagnostic) =>
+      launchChecker(args, diagnostic, edges: edges);
   final calibrating = seed && !ci;
   if (calibrating) {
     try {
@@ -212,7 +221,7 @@ Future<int> runTimedCheck({
   }
   // Fixtures and interrupted checks can create the partition without
   // completing a full check. Each seed child manages its own marker.
-  final cache = ci ? null : analyzerCachePath(environment, root: root);
+  final cache = ci || edges ? null : analyzerCachePath(environment, root: root);
   final marker = cache == null || calibrating
       ? null
       : File(p.join(cache, '.full-check'));
@@ -247,7 +256,7 @@ Future<int> runTimedCheck({
       );
     }
     final result = calibrating
-        ? await _sample(launch, log, counted: i > 0)
+        ? await _sample(launch, log, counted: i > 0, edges: edges)
         : await run();
     final busy = calibrating ? null : busyMachine() ?? before;
     if (result.status != 0 || i == count) write(result.output);
@@ -270,13 +279,15 @@ Future<int> runTimedCheck({
   }
   final seconds = total / count / Duration.microsecondsPerSecond;
   int fail(String reason, [int code = 3]) {
-    log('[borders] $reason. Run $seedCommand');
+    log('[borders] $reason. Run ${edges ? edgeSeedCommand : seedCommand}');
     return code;
   }
 
   try {
     file ??= File(seedPath);
-    final key = machine();
+    // A syntax scan has no persistent analyzer summaries. Never let a
+    // slower analyzer seed set its budget (or inherit its warm marker).
+    final key = edges ? 'ast-grep: ${machine()}' : machine();
     Map<String, dynamic> averages;
     try {
       averages = _averages(file);

@@ -1,68 +1,27 @@
-// Resolving both trees took 296.9 seconds under full-suite contention, just
-// under the old five-minute limit. Each phase gets its own ten-minute budget.
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
-import '../support/import_rules.dart';
+
 import '../../tool/borders/check.dart';
 import '../../tool/borders/main_entries.dart';
-import '../../tool/borders/resolved.dart';
+import '../../tool/check_edges.dart';
+import '../support/edge_fixture.dart';
+import '../support/import_rules.dart' show modules, ownerImports;
 
 void main() {
   Future<List<String>> check(
     Map<String, String> files, {
     Set<String> baseline = const {},
     Set<String>? trusted,
-  }) async => (await ImportRules(
-    files,
-    baseline: baseline,
-    trustedBaseline: trusted ?? baseline,
-  ).violations());
+  }) async => checkDirectives(
+    edgeFixture(files),
+    Inventory(baseline),
+    Inventory(trusted ?? baseline),
+  ).violations.map((v) => v.text).toList();
 
   group('production inventories', () {
-    late Inventory baseline;
-    late Inventory pinned;
-    late Set<String> directives;
-    late List<Inventory> history;
-
-    setUpAll(() async {
-      final elapsed = Stopwatch()..start();
-      await (() async {
-        baseline = Inventory.parse(
-          jsonDecode(File('test/guards/import_baseline.json').readAsStringSync()),
-        );
-        history = historicalInventories();
-        final original = await resolvedPin(
-          requiredPairs: baseline.pairs,
-          resolveTypes: baseline.typePairs.isNotEmpty,
-        );
-        directives = original.directives;
-        pinned = Inventory(
-          original.pairs,
-          base: importAnchor,
-          typePairs: directives
-              .where((d) => d.startsWith('use:'))
-              .map((d) => d.substring(4))
-              .toSet(),
-        );
-      })().timeout(const Duration(minutes: 10));
-      stderr.writeln('border pin/history phase: ${elapsed.elapsedMilliseconds} ms');
-    });
-
     test(
       'D0 production module map and U00 pinned edges',
       () async {
-        final elapsed = Stopwatch()..start();
-        final files = await resolveDirectory('lib');
-        final report = checkResolved(
-          files,
-          baseline,
-          pinned,
-          directives: directives,
-          history: history,
-        );
-        stderr.writeln('border live phase: ${elapsed.elapsedMilliseconds} ms');
+        final (:files, :report) = await checkEdges();
         expect(report.violations.map((v) => v.text), isEmpty);
         // Keep the signed roster independent of the policy evaluator. No
         // historical grant should become an exact caller restriction here.
@@ -79,12 +38,19 @@ void main() {
           'lib/l10n/clock_format.dart': {},
           locale: {('import', generated)},
           types: {},
-          adapter: {('import', types), ('import', space), ('import', operation)},
+          adapter: {
+            ('import', types),
+            ('import', space),
+            ('import', operation),
+          },
           'lib/data/csv_parser.dart': {},
           'lib/platform/coach_defaults.dart': {},
         };
         expect(exactMainEntries, isEmpty);
-        expect(mainLeaves, {'lib/models/derivation_identity.dart', ...live.keys});
+        expect(mainLeaves, {
+          'lib/models/derivation_identity.dart',
+          ...live.keys,
+        });
         expect(mainLeafImports, {
           locale: {generated},
           adapter: {space, operation},
@@ -93,13 +59,19 @@ void main() {
         // Audit the U37 helpers as they stand. Generated translations can
         // reference further generated units and have no terminal guarantee.
         for (final row in <String, Set<(String, String)>>{
-          ...live, space: {}, operation: {},
+          ...live,
+          space: {},
+          operation: {},
         }.entries) {
           expect(files, contains(row.key));
-          expect({
-            for (final edge in files[row.key]!.edges)
-              if (edge.to.startsWith('lib/')) (edge.kind, edge.to),
-          }, row.value, reason: row.key);
+          expect(
+            {
+              for (final edge in files[row.key]!.edges)
+                if (edge.to.startsWith('lib/')) (edge.kind, edge.to),
+            },
+            row.value,
+            reason: row.key,
+          );
         }
       },
       timeout: const Timeout(Duration(minutes: 10)),
@@ -159,16 +131,6 @@ void main() {
         'core detour: lib/days/core/a.dart -> '
         'lib/band/core/b.dart -> lib/data/day_label.dart -> lib/days/days.dart',
       ),
-    );
-  });
-  test('D0 main owner use needs a slice entry even via export', () async {
-    expect(
-      await check({
-        'lib/unknown.dart': "import 'facade.dart'; void f()=>owner();",
-        'lib/facade.dart': "export 'days/days.dart';",
-        'lib/days/days.dart': 'void owner() {}',
-      }),
-      isNotEmpty,
     );
   });
   test('U00 catches parts and every conditional branch', () async {

@@ -1,9 +1,23 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import '../support/resolved_fixture.dart';
 import '../../tool/borders/resolved.dart';
 
 void main() {
+  // The directive graph is identical if the call to owner() is removed.
+  test('D0 main owner use needs a slice entry even via export', () async {
+    await checkResolvedFixture(
+      {
+        'unknown.dart': "import 'facade.dart'; void f()=>owner();",
+        'facade.dart': "export 'days/days.dart';",
+        'days/days.dart': 'void owner() {}',
+      },
+      true,
+      rule: 'owner-visibility',
+    );
+  });
+
   test(
     'body resolution preserves parts, namespace identity and board evidence',
     () async {

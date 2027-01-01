@@ -90,26 +90,30 @@ jobs:
       # local-dev only — so CI tests exactly the pins a release would ship.
       - name: Install dependencies
         run: flutter pub get
+      - name: Install pinned ast-grep
+        run: bash .github/scripts/install_ast_grep.sh
       - name: Install storage diagnostics
         run: dart pub get --directory tool/storage_rules
       - name: Check SQL ownership plugin with valid and invalid callers
         run: bash .github/scripts/time_check.sh sql-ownership dart test/guards/sql_ownership_probe.dart
       - name: Check physical preference openers against the shrinking inventory
         run: bash .github/scripts/time_check.sh preference-inventory dart test/guards/preference_inventory.dart
+      - name: Check module borders and sync routes
+        run: bash .github/scripts/time_check.sh edges dart run tool/check_edges.dart --json
       # The Flutter version pins Dart too. A lock change can change the
       # analyzer format. Restore only exact matches and save only from main.
       - uses: actions/cache/restore@v4
+        if: github.event_name != 'pull_request'
         id: border-cache
         with:
           path: ${{ runner.temp }}/border-summaries
           key: borders-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
-      # Enforce the verdict. Keep timing advisory until fresh workers have
-      # enough headroom for the 120-second gate.
-      - name: Check module borders and import inventory
+      - name: Cross-check the graph and resolved owner uses on main and manual runs
+        if: github.event_name != 'pull_request'
         env:
           BORDER_WORKER_TYPE: ubuntu-latest
           BORDER_ANALYZER_CACHE: ${{ runner.temp }}/border-summaries
-        run: bash .github/scripts/time_check.sh borders dart run tool/check_borders.dart --lib lib --baseline test/guards/import_baseline.json --json
+        run: bash .github/scripts/time_check.sh borders dart run tool/check_borders.dart --cross-check
       - uses: actions/cache/save@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.border-cache.outputs.cache-hit != 'true'
         with:
@@ -162,6 +166,8 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+      - name: Install pinned ast-grep
+        run: bash .github/scripts/install_ast_grep.sh
 
       - name: Test (slice ${{ matrix.shard }} of 6)
         run: bash .github/scripts/test_shard.sh ${{ matrix.shard }} 6

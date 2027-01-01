@@ -1,4 +1,4 @@
-/// Import border CLI shared with the normal guard test.
+/// Resolved analyzer cross-check for the ast-grep import gate.
 /// Known gaps: R41 (accepted for D0) misses inherited Map.forEach when a
 /// spread is nested in collection if/for, including a consuming URI part.
 /// Astra's fixture (empty inventory):
@@ -68,13 +68,19 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'borders/check.dart';
+import 'borders/engine.dart';
+import 'borders/fast_edges.dart';
 import 'borders/progress.dart';
 import 'borders/timing.dart';
 
 const _help =
     '''
 dart run tool/check_borders.dart --lib DIR --baseline FILE [--pinned FILE] --json
+dart run tool/check_borders.dart --cross-check
 $seedCommand
+
+At merge and top gates, --cross-check runs the full analyzer verdict and
+compares every directive with ast-grep, including repeated edges.
 
 Seed once per hostname and logical core count. After an uncounted warm-up,
 three fresh processes check lib with $importInventoryPath.
@@ -104,6 +110,8 @@ Future<void> main(List<String> args) async {
     return;
   }
   try {
+    final compare = args.length == 1 && args.single == '--cross-check';
+    if (compare) args = fullCheckArgs;
     final seed = args.contains('--seed');
     if (seed && args.length == 1) {
       args = fullCheckArgs;
@@ -146,15 +154,24 @@ Future<void> main(List<String> args) async {
     Future<Measurement> run() async {
       final progress = BorderProgress();
       late CheckReport report;
+      late Map<String, SourceFile> resolved;
       try {
         report = await checkDirectory(
           lib,
           baseline,
           pinnedFile: options['--pinned'],
           progress: progress,
+          onResolved: compare ? (files) => resolved = files : null,
         );
       } finally {
         progress.finish();
+      }
+      // The analyzer budget excludes the independent syntax scan.
+      if (compare) {
+        final count = verifyEdges(scanEdges(), resolved);
+        stderr.writeln(
+          'Matched ${resolved.length} files and $count directive edges.',
+        );
       }
       return (
         wall: progress.elapsed,

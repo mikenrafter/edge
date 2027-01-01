@@ -166,11 +166,18 @@ bool _ordinaryMain(String path) {
 }
 
 class _WalkStep {
-  _WalkStep(this.edge, this.via, this.legacy, this.api, this.prefix);
+  _WalkStep(
+    this.edge,
+    this.via,
+    this.legacy,
+    this.api,
+    this.prefix,
+    this.filtered,
+  );
   final RoutePrefix? prefix;
   final BorderEdge edge;
   final List<String> via;
-  final bool legacy, api;
+  final bool legacy, api, filtered;
 }
 
 class BorderEngine {
@@ -393,10 +400,12 @@ class BorderEngine {
           legacy(edge),
           true,
           _advance(policy.routes, edge),
+          edge.hasShow || edge.hidden.isNotEmpty,
         ),
       );
     }
-    final seen = <(String, bool, bool, RoutePrefix?), List<Set<Object>?>>{};
+    final seen =
+        <(String, bool, bool, bool, RoutePrefix?), List<Set<Object>?>>{};
     while (queue.isNotEmpty) {
       final step = queue.removeFirst(), edge = step.edge;
       final target = Area(edge.to), parent = Area(edge.from);
@@ -519,6 +528,7 @@ class BorderEngine {
         edge.to,
         step.legacy,
         step.api,
+        step.filtered,
         step.prefix,
       ), () => []);
       if (states.any(
@@ -540,13 +550,11 @@ class BorderEngine {
                           edge.symbols!.containsKey(entry.key))
                     entry.key: entry.value,
               };
-        if (api &&
-            symbols != null &&
-            symbols.isEmpty &&
-            (edge.hasShow ||
-                edge.hidden.isNotEmpty ||
-                next.hasShow ||
-                next.hidden.isNotEmpty)) {
+        // An unfiltered hop in a barrel cycle must not undo an earlier
+        // show/hide when a later export has no visible names left.
+        final filtered =
+            step.filtered || next.hasShow || next.hidden.isNotEmpty;
+        if (api && symbols != null && symbols.isEmpty && filtered) {
           api = false;
         }
         if (full || api) {
@@ -568,6 +576,7 @@ class BorderEngine {
               step.legacy && legacy(next),
               api,
               api ? _advance(step.prefix, next) : null,
+              filtered,
             ),
           );
         }

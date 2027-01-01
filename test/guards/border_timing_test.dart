@@ -47,12 +47,14 @@ void main() {
     void Function()? onReport,
     String? Function() readLoad = _idle,
     bool busyChild = false,
+    bool edges = false,
   }) {
     calls = 0;
     messages.clear();
     reports.clear();
     return runTimedCheck(
       seed: seed,
+      edges: edges,
       file: file,
       root: root,
       environment: environment,
@@ -65,6 +67,7 @@ void main() {
         reports.add(output);
       },
       launch: (args, diagnostic) async {
+        expect(args, edges ? ['--json'] : fullCheckArgs);
         final micros = seconds[calls++] * unitMicros;
         if (busyChild && calls == 4) {
           diagnostic(
@@ -86,6 +89,23 @@ void main() {
       },
     );
   }
+
+  test(
+    'ast-grep has an independent local seed without a cache marker',
+    () async {
+      expect(await check([90, 60, 60, 60], seed: true), 0);
+      marker.deleteSync();
+      expect(await check([10], edges: true), 3);
+      expect(messages.single, contains(edgeSeedCommand));
+      expect(await check([12, 9, 10, 11], edges: true, seed: true), 0);
+      expect(await check([15], edges: true), 0);
+      expect(await check([16], edges: true), 4);
+      expect(await check([16], edges: true, readLoad: () => '9'), 0);
+      expect(await check([16], edges: true, environment: {'CI': 'true'}), 0);
+      expect(marker.existsSync(), isFalse);
+      expect((jsonDecode(file.readAsStringSync()) as Map).length, 2);
+    },
+  );
 
   test(
     'an unseeded machine still runs the checker and names the command',
