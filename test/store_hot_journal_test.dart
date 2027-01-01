@@ -154,10 +154,19 @@ os._exit(0)
     });
   }
 
-  test('only a prefix counts and code 26 quarantines', () async {
+  test('wrapped open_failed leaves the store intact for retry', () async {
     await fixture();
+    // sqflite can wrap the marker and omit the SQLite CANTOPEN code.
     final embedded = SqfliteDatabaseException('x open_failed $path', null);
-    expect(LocalDb.isTransientOpenError(embedded), isFalse);
+    expect(embedded.getResultCode(), isNull);
+    expect(LocalDb.isTransientOpenError(embedded), isTrue);
+    failOpen((o) => o.version != null, embedded);
+    await expectLater(LocalDb.instance, throwsA(same(embedded)));
+    await expectIntact();
+  });
+
+  test('code 26 quarantines the unreadable store', () async {
+    await fixture();
     final error = SqfliteDatabaseException(
       'file is not a database (code 26 SQLITE_NOTADB)',
       null,
