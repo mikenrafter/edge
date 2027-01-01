@@ -39,7 +39,29 @@ NeutralSample _s(int t,
         rrMs: rr,
         beatTsMs: rr.isEmpty ? null : [for (final _ in rr) t * 1000 + 500]);
 
+class _ClosedBetweenReads extends Fake implements Database {
+  final queries = <String>[];
+  final failure = StateError('shared handle closed');
+
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(String sql,
+      [List<Object?>? arguments]) async {
+    queries.add(sql);
+    if (queries.length == 1) {
+      return List.filled(kRawNightMinSec, const <String, Object?>{});
+    }
+    throw failure;
+  }
+}
+
 void main() {
+  test('a closed shared handle during the beat read fails the night', () async {
+    final db = _ClosedBetweenReads();
+    await expectLater(rawNight(db, kPolarLoopFamily, _id, 0, kRawNightMinSec),
+        throwsA(same(db.failure)));
+    expect(db.queries, [contains('decoded_onehz'), contains('decoded_rr')]);
+  });
+
   test('the stored switch key and method tags keep their names', () {
     // Written into stores and day results that already exist.
     expect(detailedRecordingCursor(kPolarLoopFamily),
