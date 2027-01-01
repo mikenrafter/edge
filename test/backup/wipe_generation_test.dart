@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/compute/derivation_engine.dart';
 import 'package:openstrap_edge/data/db.dart';
@@ -23,6 +24,10 @@ class _InterruptedListing extends Fake implements Directory {
   final Iterable<File> files;
 
   @override
+  List<File> listSync({bool recursive = false, bool followLinks = true}) =>
+      files.toList();
+
+  @override
   Stream<FileSystemEntity> list({
     bool recursive = false,
     bool followLinks = true,
@@ -30,6 +35,49 @@ class _InterruptedListing extends Fake implements Directory {
     expect(followLinks, isFalse);
     yield* Stream.fromIterable(files);
     throw const FileSystemException('directory interrupted');
+  }
+}
+
+class _UndeletableFile extends Fake implements File {
+  _UndeletableFile(this.path);
+
+  @override
+  final String path;
+
+  @override
+  Future<File> delete({bool recursive = false}) async {
+    throw const FileSystemException('cannot delete quarantine');
+  }
+}
+
+/// The restore copies use the real asynchronous listing. Fail just the
+/// quarantine scan or one file in it, even when the test runs as root.
+class _QuarantineFailure extends Fake implements Directory {
+  _QuarantineFailure(this.root, this.blocked);
+  final Directory root;
+  final String? blocked;
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => root.list(recursive: recursive, followLinks: followLinks);
+
+  @override
+  List<FileSystemEntity> listSync({
+    bool recursive = false,
+    bool followLinks = true,
+  }) {
+    if (blocked == null) {
+      throw const FileSystemException('cannot list quarantine');
+    }
+    return [
+      for (final file in root.listSync(
+        recursive: recursive,
+        followLinks: followLinks,
+      ))
+        if (file.path == blocked) _UndeletableFile(file.path) else file,
+    ];
   }
 }
 
@@ -227,20 +275,102 @@ void main() {
     },
   );
 
+  test(
+    'delete everything removes quarantine and restore copies with their sidecars',
+    () async {
+      final app = AppState.forTesting();
+      addTearDown(app.dispose);
+      final saved = [
+        for (final stem in ['unopenable-1749876543210', 'newer-103-123'])
+          for (final suffix in ['', '-wal', '-shm', '-journal'])
+            File('$live.$stem$suffix'),
+        File('$live.unopenable-123-wal'),
+        File('$live.newer-101-122-shm'),
+      ];
+      for (final f in saved) {
+        await f.writeAsString('private');
+      }
+      final other = await File(
+        '$live.other.unopenable-123',
+      ).writeAsString('other');
+      await app.resetAllData();
+      expect(saved.where((f) => f.existsSync()), isEmpty);
+      expect(await other.readAsString(), 'other');
+    },
+  );
+
+  for (final listing in [false, true]) {
+    test(
+      'delete everything logs a quarantine ${listing ? 'listing' : 'deletion'} failure and continues',
+      () async {
+        final app = AppState.forTesting()..phoneStepsEnabled = true;
+        addTearDown(app.dispose);
+        final copy = await File('$live.newer-100-2').writeAsString('copy');
+        final old = await File('$live.unopenable-123').writeAsString('private');
+        final wal = await File('${old.path}-wal').writeAsString('private');
+        LocalDb.lastRebuild = (
+          cause: 'test',
+          quarantinePath: old.path,
+          salvaged: {},
+        );
+        addTearDown(() => LocalDb.lastRebuild = null);
+        final before = LocalDb.storeGeneration;
+        final expected = listing
+            ? '[reset] old database delete failed: FileSystemException: cannot list quarantine'
+            : '[reset] 1 old database files not deleted';
+        // The reset clears its log. Observe the failure as it happens, after
+        // the committed wipe and restore-copy cleanup but before phone steps.
+        final atFailure = <({bool committed, bool copyGone, bool stepsOn})>[];
+        final prior = debugPrint;
+        addTearDown(() => debugPrint = prior);
+        debugPrint = (message, {wrapWidth}) {
+          if (message?.contains(expected) == true) {
+            atFailure.add((
+              committed: LocalDb.storeGeneration > before,
+              copyGone: !copy.existsSync(),
+              stepsOn: app.phoneStepsEnabled,
+            ));
+          }
+        };
+        final result = await IOOverrides.runZoned(
+          app.resetAllData,
+          createDirectory: (path) => path == env.root.path
+              ? _QuarantineFailure(env.root, listing ? null : old.path)
+              : Zone.root.run(() => Directory(path)),
+        );
+        expect(atFailure, [(committed: true, copyGone: true, stepsOn: true)]);
+        expect(result, isNull);
+        expect(LocalDb.storeGeneration, greaterThan(before));
+        expect(copy.existsSync(), isFalse);
+        expect(old.existsSync(), isTrue);
+        expect(wal.existsSync(), listing);
+        expect(LocalDb.lastRebuild?.quarantinePath, old.path);
+        expect(app.phoneStepsEnabled, isFalse);
+        expect(ResetGate.active, isFalse);
+        await app.resetAllData();
+        expect(old.existsSync() || wal.existsSync(), isFalse);
+        expect(LocalDb.lastRebuild, isNull);
+      },
+    );
+  }
+
   // Why: a successful row wipe can leave a private copy on disk.
   // Catches: resetAllData logs the listing failure but returns success.
   test('AppState reports a set-aside left behind by reset', () async {
     final saved = await File('$live.newer-1-2').writeAsString('private');
+    final old = await File('$live.unopenable-123').writeAsString('old');
     final app = AppState.forTesting();
     addTearDown(app.dispose);
     final result = await IOOverrides.runZoned(
       app.resetAllData,
       createDirectory: (path) => path == env.root.path
-          ? _InterruptedListing(const [])
+          ? _InterruptedListing([old])
           : Zone.root.run(() => Directory(path)),
     );
     expect(await saved.readAsString(), 'private');
     expect(result, contains('set-aside'));
+    // A failed restore-copy listing must not skip the separate quarantine.
+    expect(old.existsSync(), isFalse);
   });
 
   test(
