@@ -6,11 +6,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../l10n/app_localizations.dart';
-import '../../l10n/date_text.dart';
-import '../../state/units_controller.dart';
 import '../../platform/vitals_only.dart';
 import '../activity/catalogue.dart';
+import '../screens/home_screen.dart' show WrapFormat;
 import 'wrap_pen.dart';
 import 'wrap_pictures.dart';
 import 'wrap_things.dart';
@@ -178,17 +176,12 @@ SportMark markOf(Activity a) => SportMark(_tokens[a.typeKey], a.icon,
 /// Builds the words and scenes of one year in the reader's language and units.
 class WrapWriter {
   final WrapYear y;
-  final AppLocalizations l;
-  final UnitsController? units;
-
-  /// Minutes past midnight as the phone writes a time.
-  final String Function(int minutes) time;
+  final WrapFormat format;
+  late final l = format.strings;
   final String name;
-  WrapWriter(this.y, this.l,
-      {required this.units, required this.time, String? name})
-      : name = wrapFirstName(name);
+  WrapWriter(this.y, this.format, {String? name}) : name = wrapFirstName(name);
 
-  bool get _mi => units?.isImperial ?? false;
+  bool get _mi => format.imperial;
   String get _unit => _mi ? 'mi' : 'km';
 
   String _n(num v, [int digits = 0]) =>
@@ -219,14 +212,14 @@ class WrapWriter {
   static String _cap(String s) =>
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
   String _month(int m) =>
-      localizedDate(DateTime(2026, m), l.localeName, pattern: 'LLLL');
+      format.localizedDate(DateTime(2026, m), l.localeName, pattern: 'LLLL');
   late final List<String> _months = [
     for (var m = 1; m <= 12; m++)
-      _cap(localizedDate(DateTime(2026, m), l.localeName, pattern: 'LLL')),
+      _cap(format.localizedDate(DateTime(2026, m), l.localeName, pattern: 'LLL')),
   ];
   /// "8 August" the way each language writes it.
   String _day(DateTime d) {
-    final s = localizedDate(d, l.localeName, pattern: _dayPattern);
+    final s = format.localizedDate(d, l.localeName, pattern: _dayPattern);
     return l.localeName.startsWith('fr') && d.day == 1
         ? s.replaceFirst('1', '1er')
         : s;
@@ -241,7 +234,7 @@ class WrapWriter {
 
   /// The same with its weekday; it starts a sentence unless [inside] one.
   String _dated(DateTime d, {bool inside = false}) {
-    final week = localizedDate(d, l.localeName, pattern: 'EEEE');
+    final week = format.localizedDate(d, l.localeName, pattern: 'EEEE');
     final s = switch (l.localeName.split('_').first) {
       'zh' => '${_day(d)}$week',
       'de' || 'es' || 'pt' || 'ru' => '$week, ${_day(d)}',
@@ -602,7 +595,7 @@ class WrapWriter {
       final n = math.max(1, y.daysLeft);
       return _Draft('next', W.orange, l.wrapNightsLeft(n, '$n'),
           (c) => bed(cols: c, ws: _ws, empty: n),
-          body: l.wrapSeeYou(time(_five(y.bedtime!.at))), wipe: Wipe.up);
+          body: l.wrapSeeYou(format.time(_five(y.bedtime!.at))), wipe: Wipe.up);
     }
     return _Draft('next', W.pink, l.wrapDaysLeft(y.daysLeft),
         (c) => hammock(cols: c, ws: _ws), body: l.wrapTakeItEasy);
@@ -696,7 +689,7 @@ class WrapWriter {
     final top = v.reduce(math.max), i = v.indexOf(top);
     // 1 June 2026 was a Monday.
     String day(int i, String pattern) => _cap(
-        localizedDate(DateTime(2026, 6, 1 + i), l.localeName, pattern: pattern));
+        format.localizedDate(DateTime(2026, 6, 1 + i), l.localeName, pattern: pattern));
     Picture pic(List<Color> c) =>
         weekStacks(v: v, cols: c, labels: [for (var d = 0; d < 7; d++) day(d, 'EEE')]);
     return _Draft('weekday', W.orange, l.wrapYourDay(day(i, 'EEEE')), pic,
@@ -824,7 +817,7 @@ class WrapWriter {
     final b = y.bedtime;
     if (b == null) return null;
     Picture pic(List<Color> c) => clockHands(at: b.months, cols: c);
-    final at = time(_five(b.at));
+    final at = format.time(_five(b.at));
     return _Draft('bedtime', W.yellow, l.wrapAsleepAt(at), pic,
         body: l.wrapGiveTake('${b.spread}'),
         moment: Moment(at, l.wrapGiveTakeShort('${b.spread}'), pic));
@@ -936,7 +929,7 @@ class WrapWriter {
   _Draft? _hours() {
     final h = y.hours;
     if (h == null) return null;
-    final at = time((h.evening ? 18 : 10) * 60);
+    final at = format.time((h.evening ? 18 : 10) * 60);
     final n = _n(h.n), m = _n(h.hours.length);
     Picture pic(List<Color> c) => hourStacks(
         hours: h.hours,

@@ -99,6 +99,9 @@ import '../ui2.dart';
 import '../skeleton/async_section.dart';
 import '../guides/help_entry.dart';
 import '../yearwrap/wrap_entry.dart';
+import '../yearwrap/wrap_screen.dart' show WrapControls, WrapSource, presentWrap, routeShape;
+import '../yearwrap/wrap_story.dart' show StoryKind, WrapStory, WrapWriter, storyKindOf;
+import '../yearwrap/wrap_year.dart' show WrapYear, YearWindow;
 import 'ai_briefing.dart' show AiBriefingScreen;
 import 'day_timeline.dart' show DayTimelineScreen;
 import 'health_screen.dart' show skinTempText;
@@ -3492,7 +3495,7 @@ class _HomeScreenState extends State<HomeScreen>
         // Stepping to a neighbouring day keeps the stepper on screen.
         ...dayNavRow(_day, _days, _goDay),
         const _RecoveryStallCard(),
-        const YearWrapCard(),
+        yearWrapCard(c, l),
         if (_day == null || _day == todayLabel()) ..._logging(c),
         const TelemetryNotice(),
         Builder(builder: (c) {
@@ -3636,7 +3639,7 @@ class _HomeScreenState extends State<HomeScreen>
 
       if (bare) ...[
         const _RecoveryStallCard(),
-        const YearWrapCard(),
+        yearWrapCard(c, l),
       ],
       ...dayNavRow(_day ?? (mask ? todayLabel() : d.dayId), _days, _goDay),
       _readActions(c),
@@ -3816,7 +3819,7 @@ class _HomeScreenState extends State<HomeScreen>
       ],
       if (!bare) ...[
         const _RecoveryStallCard(),
-        const YearWrapCard(),
+        yearWrapCard(c, l),
       ],
       if (isToday) ..._logging(c),
       if (!bare) const CommunityNudge(),
@@ -4685,4 +4688,88 @@ Widget buildLogSheet(BuildContext sheet, BuildContext home) {
     water: water,
     bed: bed,
   );
+}
+
+/// Home and Profile open the same story. Capture the language, distance
+/// units and clock together at open, before the user leaves either screen.
+typedef WrapFormat = ({
+  AppLocalizations strings,
+  bool imperial,
+  String Function(int minutes) time,
+  String Function(DateTime, String, {String? pattern}) localizedDate,
+});
+
+YearWrapCard yearWrapCard(BuildContext c, AppLocalizations? l, {
+  DateTime Function() now = DateTime.now,
+  LocalRepository? repo,
+}) => YearWrapCard(
+  now: now,
+  read: (window, at) => loadWrap(repo ?? repoOf(c), window, now: at),
+  open: openWrap,
+  labels: l == null ? null : (title: l.wrapTitle, body: l.wrapBody, watch: l.wrapWatch),
+);
+
+Future<WrapSource?> loadWrap(LocalRepository? repo, YearWindow window,
+    {DateTime? now}) async {
+  if (repo == null) return null;
+  try {
+    final preview = (
+      strings: lookupAppLocalizations(const Locale('en')),
+      imperial: false,
+      time: (int m) => '$m',
+      localizedDate: localizedDate,
+    );
+    final year = WrapYear(await repo.yearWrapRows(window.year),
+        window: window, now: now ?? DateTime.now());
+    final kind = storyKindOf(year);
+    if (kind == null) return null;
+    // Only a year that can be told is offered; the language makes no difference.
+    if (WrapWriter(year, preview).write() == null) return null;
+    final routes = <String, List<Offset>>{};
+    if (kind == StoryKind.distance) {
+      if (year.longestOf(year.topKind!) case final w?) {
+        final route = await repo.getWorkoutRoute(w.id);
+        final points = routeShape(
+            route?.points.map((p) => (lat: p.lat, lng: p.lng)) ?? const []);
+        if (points.length > 2) routes[w.id] = points;
+      }
+    }
+    return (year: year, routes: routes);
+  } catch (e) {
+    debugPrint('year wrap unreadable: $e');
+    return null;
+  }
+}
+
+WrapStory? writeWrap(BuildContext c, WrapSource source, {String? name}) {
+  final l = AppLocalizations.of(c);
+  if (l == null) return null;
+  final clock = MaterialLocalizations.of(c);
+  final always24 = MediaQuery.alwaysUse24HourFormatOf(c);
+  final WrapFormat format = (
+    strings: l,
+    imperial: unitsOf(c, listen: false)?.isImperial ?? false,
+    time: (m) => clock.formatTimeOfDay(TimeOfDay(hour: m ~/ 60, minute: m % 60),
+        alwaysUse24HourFormat: always24),
+    localizedDate: localizedDate,
+  );
+  final writer = WrapWriter(source.year, format, name: name);
+  source.routes.forEach(writer.addRoute);
+  return writer.write();
+}
+
+WrapControls wrapControls(BuildContext page) {
+  final l = AppLocalizations.of(page)!;
+  return (
+    share: l.wrapShare,
+    again: l.wrapAgain,
+    preview: l.wrapPreview,
+    failed: l.activityShareOpenFailed,
+  );
+}
+
+Future<void> openWrap(BuildContext c, WrapSource source) async {
+  final name = c.read<AppState?>()?.user?['name'] as String?;
+  final story = writeWrap(c, source, name: name);
+  if (story != null) await presentWrap(c, source, story, wrapControls);
 }

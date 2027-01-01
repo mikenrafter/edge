@@ -4,19 +4,24 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../data/local_repository.dart';
-import '../../l10n/app_localizations.dart';
 import '../../platform/prefs.dart';
-import '../screens/home_screen.dart' show repoOf;
 import '../ui2.dart';
 import 'wrap_screen.dart';
 import 'wrap_year.dart';
 
 class YearWrapCard extends StatefulWidget {
-  /// For tests.
   final DateTime Function() now;
-  final LocalRepository? repo;
-  const YearWrapCard({super.key, this.now = DateTime.now, this.repo});
+  final Future<WrapSource?> Function(YearWindow, DateTime) read;
+  final Future<void> Function(BuildContext, WrapSource) open;
+  final ({String Function(String) title, String Function(String) body, String watch})? labels;
+
+  const YearWrapCard({
+    super.key,
+    required this.read,
+    required this.open,
+    required this.labels,
+    this.now = DateTime.now,
+  });
 
   @override
   State<YearWrapCard> createState() => _YearWrapCardState();
@@ -50,7 +55,7 @@ class _YearWrapCardState extends State<YearWrapCard> with RevisionReload {
     final token = beginRead(#year);
     final wrap = window == null || _watched(window)
         ? null
-        : await loadWrap(widget.repo ?? repoOf(context), window, now: now);
+        : await widget.read(window, now);
     if (stillNewest(#year, token)) setState(() => _wrap = wrap);
   }
 
@@ -65,7 +70,7 @@ class _YearWrapCardState extends State<YearWrapCard> with RevisionReload {
   @override
   Widget build(BuildContext c) {
     final wrap = _wrap;
-    final l = AppLocalizations.of(c);
+    final l = widget.labels;
     // Left open past New Year or into February, or watched while a read was
     // out: today decides, not the read.
     if (wrap == null ||
@@ -77,12 +82,12 @@ class _YearWrapCardState extends State<YearWrapCard> with RevisionReload {
     return Padding(
       padding: const EdgeInsets.only(bottom: S.x3),
       child: ActionCard(
-        l.wrapTitle('${wrap.year.year}'),
-        l.wrapBody('${wrap.year.year}'),
-        l.wrapWatch,
+        l.title('${wrap.year.year}'),
+        l.body('${wrap.year.year}'),
+        l.watch,
         LucideIcons.calendar,
         C.domHome,
-        onTap: () => openWrap(c, wrap),
+        onTap: () => widget.open(c, wrap),
       ),
     );
   }

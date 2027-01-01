@@ -30,7 +30,7 @@ import '../screens/detail_load.dart';
 import '../skeleton/guide_plot.dart' show GuideDecoration;
 import '../ui2.dart';
 import '../guides/help_entry.dart' show helpScreenFor;
-import '../screens/home_screen.dart' show deviceBatteryOf;
+import '../screens/home_screen.dart' show deviceBatteryOf, loadWrap, openWrap;
 import '../yearwrap/wrap_screen.dart';
 import '../yearwrap/wrap_year.dart';
 import 'connected_apps.dart';

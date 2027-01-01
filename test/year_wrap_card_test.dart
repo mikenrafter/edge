@@ -11,6 +11,11 @@ import 'package:openstrap_edge/state/app_state.dart' show createLocalRepository;
 import 'package:openstrap_edge/days/core/year_wrap_rows.dart';
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
+import 'package:openstrap_edge/gps/route_models.dart';
+import 'package:openstrap_edge/state/units_controller.dart';
+import 'package:openstrap_edge/ui2/screens/home_screen.dart'
+    show yearWrapCard, loadWrap, openWrap;
+import 'package:provider/provider.dart';
 import 'package:openstrap_edge/ui2/yearwrap/wrap_entry.dart';
 import 'package:openstrap_edge/ui2/yearwrap/wrap_screen.dart';
 import 'package:path/path.dart' as p;
@@ -23,6 +28,25 @@ class _Repo extends LocalRepository {
   final FakeYear Function(int year)? of;
   _Repo([this.of]);
   var reads = 0;
+  final routes = <String>[];
+
+  @override
+  Future<WorkoutRoute?> getWorkoutRoute(String id) async {
+    routes.add(id);
+    return WorkoutRoute(
+      sessionId: id,
+      points: [
+        for (final (i, lat) in [0.0, 1.0, 0.0].indexed)
+          RoutePoint(seq: i, tsMs: i, lat: lat, lng: i.toDouble()),
+      ],
+      hr: const [],
+      distanceMeters: 21400,
+      movingSec: 7200,
+      splitsKm: const [],
+      splitsMi: const [],
+    );
+  }
+
   Future<void>? wait;
   @override
   Future<YearWrapRows> yearWrapRows(int year) async {
@@ -157,7 +181,8 @@ void main() {
       await t.pumpWidget(MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: YearWrapCard(now: () => now, repo: repo)),
+        home: Scaffold(body: Builder(builder: (c) =>
+            yearWrapCard(c, AppLocalizations.of(c), now: () => now, repo: repo))),
       ));
       await t.pumpAndSettle();
     }
@@ -171,6 +196,35 @@ void main() {
       await pump(t, DateTime(2026, 12, 20));
       expect(find.text('Your 2026'), findsNothing);
       expect(repo.reads, 0);
+    });
+
+    testWidgets('Home passes the German locale, current units and only the longest run',
+        (t) async {
+      final runner = fakePeople()['runner']!;
+      final longest = runner.sessions.last['id']! as String;
+      final repo = _Repo((_) => runner);
+      final units = UnitsController.seed(UnitSystem.imperial);
+      addTearDown(units.dispose);
+      await t.pumpWidget(ChangeNotifierProvider.value(
+        value: units,
+        child: MaterialApp(
+          locale: const Locale('de'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: Builder(builder: (c) => yearWrapCard(
+              c, AppLocalizations.of(c), now: () => DateTime(2026, 12, 29), repo: repo))),
+        ),
+      ));
+      await t.pumpAndSettle();
+      expect(repo.reads, 1);
+      expect(repo.routes, [longest]);
+      final l = lookupAppLocalizations(const Locale('de'));
+      await t.tap(find.text(l.wrapWatch));
+      await t.pumpAndSettle();
+      final story = t.widget<WrapPlayer>(find.byType(WrapPlayer)).story;
+      final text = story.scenes.map((s) => '${s.headline} ${s.body}').join(' ');
+      expect(text, contains('13,3 mi'));
+      expect(text, contains('4. Oktober'));
     });
 
     testWidgets('December: stays after it was watched', (t) async {
@@ -189,7 +243,8 @@ void main() {
       await t.pumpWidget(MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: YearWrapCard(now: () => now, repo: _Repo())),
+        home: Scaffold(body: Builder(builder: (c) =>
+            yearWrapCard(c, AppLocalizations.of(c), now: () => now, repo: _Repo()))),
       ));
       await t.pumpAndSettle();
       expect(find.text('Your 2026'), findsNothing);
@@ -244,7 +299,9 @@ void main() {
         ..hasEarlier = false
         ..workout('running', DateTime(year, 12, 27, 9))
         ..workout('running', DateTime(year, 12, 28, 9)));
+      expect(await loadWrap(null, (year: 2026, open: true)), isNull);
       expect(await loadWrap(two, (year: 2026, open: true), now: DateTime(2026, 12, 29)), isNull);
+      expect(two.routes, isEmpty);
     });
 
     testWidgets('a read still out when it was watched does not bring it back',

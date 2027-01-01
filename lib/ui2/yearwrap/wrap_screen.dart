@@ -7,17 +7,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../data/local_repository.dart';
-import '../../gps/route_models.dart';
-import '../../l10n/app_localizations.dart';
-import '../../state/app_state.dart' show AppState;
 import '../../platform/prefs.dart';
 import '../activity/share.dart' show shareOrigin;
 import '../activity/tiles.dart' show unrollLng;
-import '../screens/home_screen.dart' show unitsOf;
 import '../skeleton/guide_plot.dart' show GuideDecoration;
 import '../ui2.dart';
 import 'wrap_card.dart';
@@ -29,37 +23,9 @@ import 'wrap_year.dart';
 /// story in them, or when they cannot be read.
 typedef WrapSource = ({WrapYear year, Map<String, List<Offset>> routes});
 
-Future<WrapSource?> loadWrap(LocalRepository? repo, YearWindow window,
-    {DateTime? now}) async {
-  if (repo == null) return null;
-  try {
-    final year = WrapYear(await repo.yearWrapRows(window.year),
-        window: window, now: now ?? DateTime.now());
-    final kind = storyKindOf(year);
-    if (kind == null) return null;
-    // Only a year that can be told is offered; the language makes no difference.
-    if (WrapWriter(year, lookupAppLocalizations(const Locale('en')),
-            units: null, time: (m) => '$m').write() ==
-        null) {
-      return null;
-    }
-    final routes = <String, List<Offset>>{};
-    if (kind == StoryKind.distance) {
-      if (year.longestOf(year.topKind!) case final w?) {
-        final points = routeShape((await repo.getWorkoutRoute(w.id))?.points ?? const []);
-        if (points.length > 2) routes[w.id] = points;
-      }
-    }
-    return (year: year, routes: routes);
-  } catch (e) {
-    debugPrint('year wrap unreadable: $e');
-    return null;
-  }
-}
-
 /// The corners of a route, y down, in degrees of latitude: enough to know the
 /// shape by, few enough to draw twelve lines along.
-List<Offset> routeShape(List<RoutePoint> route) {
+List<Offset> routeShape(Iterable<({double lat, double lng})> route) {
   if (route.length < 3) return const [];
   final squeeze = math.cos(rad(route.first.lat));
   final unroll = unrollLng(route.map((r) => r.lng));
@@ -96,38 +62,27 @@ List<Offset> routeShape(List<RoutePoint> route) {
   return [for (final i in keep.toList()..sort()) all[i]];
 }
 
-WrapStory? writeWrap(BuildContext c, WrapSource source, {String? name}) {
-  final l = AppLocalizations.of(c);
-  if (l == null) return null;
-  final clock = MaterialLocalizations.of(c);
-  final always24 = MediaQuery.alwaysUse24HourFormatOf(c);
-  final writer = WrapWriter(source.year, l,
-      units: unitsOf(c),
-      name: name,
-      time: (m) => clock.formatTimeOfDay(TimeOfDay(hour: m ~/ 60, minute: m % 60),
-          alwaysUse24HourFormat: always24));
-  source.routes.forEach(writer.addRoute);
-  return writer.write();
-}
-
 /// Counts the times a story was opened, so Home can drop its card.
 final yearWrapOpened = ValueNotifier(0);
 
-Future<void> openWrap(BuildContext c, WrapSource source) async {
-  final story = writeWrap(c, source, name: c.read<AppState?>()?.user?['name'] as String?);
-  if (story == null) return;
+typedef WrapControls = ({String share, String again, String preview, String failed});
+
+Future<void> presentWrap(BuildContext c, WrapSource source, WrapStory story,
+    WrapControls Function(BuildContext) controls) async {
   if (!source.year.window.open) Prefs.setInt(Prefs.yearWrapWatched, source.year.year);
   yearWrapOpened.value++;
   await Navigator.of(c, rootNavigator: true).push(MaterialPageRoute<void>(
-      fullscreenDialog: true, builder: (_) => WrapPlayer(story)));
+      fullscreenDialog: true,
+      builder: (page) => WrapPlayer(story, controls: controls(page))));
 }
 
 class WrapPlayer extends StatefulWidget {
   final WrapStory story;
+  final WrapControls controls;
 
   /// For tests.
   final int start;
-  const WrapPlayer(this.story, {super.key, this.start = 0});
+  const WrapPlayer(this.story, {super.key, required this.controls, this.start = 0});
 
   @override
   State<WrapPlayer> createState() => _WrapPlayerState();
@@ -189,7 +144,7 @@ class _WrapPlayerState extends State<WrapPlayer> with SingleTickerProviderStateM
     setState(() => _sharing = true);
     final origin = shareOrigin(c);
     final messenger = ScaffoldMessenger.maybeOf(c);
-    final failed = AppLocalizations.of(c)!.activityShareOpenFailed;
+    final failed = widget.controls.failed;
     try {
       final image = await wrapCardImage(widget.story);
       final ByteData? png;
@@ -213,7 +168,7 @@ class _WrapPlayerState extends State<WrapPlayer> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext c) {
-    final l = AppLocalizations.of(c)!, m = MaterialLocalizations.of(c);
+    final m = MaterialLocalizations.of(c);
     final s = _scene, ink = s.ink;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: ink == W.white ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
@@ -242,7 +197,7 @@ class _WrapPlayerState extends State<WrapPlayer> with SingleTickerProviderStateM
                   bottom: s.under ? lay.bottom : null,
                   child: IgnorePointer(
                     ignoring: !_last,
-                    child: _last ? _ending(c, l, lay) : _words(lay),
+                    child: _last ? _ending(c, lay) : _words(lay),
                   ),
                 ),
                 // Two halves to tap; a screen reader gets them as buttons.
@@ -346,7 +301,7 @@ class _WrapPlayerState extends State<WrapPlayer> with SingleTickerProviderStateM
     return line.replaceFirst(full, n.write(n.value * easeOut(seg(_t, .2, 1.7))));
   }
 
-  Widget _ending(BuildContext c, AppLocalizations l, _Layout lay) {
+  Widget _ending(BuildContext c, _Layout lay) {
     final s = _scene, story = widget.story;
     final button = lay.body.copyWith(fontSize: math.min(18, 16 * lay.text), height: 1.2);
     Widget act(String label, VoidCallback? onTap, {bool solid = false}) => Pressable(
@@ -380,15 +335,15 @@ class _WrapPlayerState extends State<WrapPlayer> with SingleTickerProviderStateM
                 ]),
               ),
               const SizedBox(height: 14),
-              Builder(builder: (c) => act(l.wrapShare, _sharing ? null : () => _share(c), solid: true)),
+              Builder(builder: (c) => act(widget.controls.share, _sharing ? null : () => _share(c), solid: true)),
               const SizedBox(height: 8),
-              act(l.wrapAgain, () => _show(0)),
+              act(widget.controls.again, () => _show(0)),
             ]),
           ),
           const SizedBox(width: S.x4),
           Semantics(
             image: true,
-            label: l.wrapPreview,
+            label: widget.controls.preview,
             child: AnimatedBuilder(
               animation: _clock,
               builder: (_, child) {

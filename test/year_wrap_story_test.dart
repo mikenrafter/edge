@@ -6,7 +6,8 @@ import 'dart:ui' show PictureRecorder;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/day_label.dart';
-import 'package:openstrap_edge/gps/route_models.dart';
+import 'package:openstrap_edge/l10n/date_text.dart' show localizedDate;
+import 'package:openstrap_edge/ui2/screens/home_screen.dart' show wrapControls;
 import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/platform/vitals_only.dart';
@@ -26,8 +27,12 @@ WrapYear yearOf(FakeYear f, {bool january = false}) => WrapYear(f.rows,
     now: january ? DateTime(2027, 1, 3, 12) : DateTime(2026, 12, 29, 12));
 
 WrapStory? tell(WrapYear y, {String lang = 'en', String? name = 'Ines'}) =>
-    WrapWriter(y, lookupAppLocalizations(Locale(lang)),
-        units: null, time: (m) => '${m ~/ 60}:${'${m % 60}'.padLeft(2, '0')}', name: name).write();
+    WrapWriter(y, (
+      strings: lookupAppLocalizations(Locale(lang)),
+      imperial: false,
+      time: (int m) => '${m ~/ 60}:${'${m % 60}'.padLeft(2, '0')}',
+      localizedDate: localizedDate,
+    ), name: name).write();
 
 Widget player(WrapStory s, {int at = 0, bool still = true, double text = 1, String lang = 'en'}) =>
     MaterialApp(
@@ -38,7 +43,8 @@ Widget player(WrapStory s, {int at = 0, bool still = true, double text = 1, Stri
           data: MediaQuery.of(c).copyWith(
               disableAnimations: still, textScaler: TextScaler.linear(text)),
           child: w!),
-      home: WrapPlayer(s, start: at, key: ValueKey((s, at, text, lang))),
+      home: Builder(builder: (c) => WrapPlayer(s,
+          controls: wrapControls(c), start: at, key: ValueKey((s, at, text, lang)))),
     );
 
 /// Counts the discs drawn in each colour.
@@ -158,21 +164,21 @@ void main() {
   });
 
   test('a route keeps its corners and loses the rest', () {
-    RoutePoint at(int i, double lat, double lng) => RoutePoint(seq: i, tsMs: i, lat: lat, lng: lng);
+    ({double lat, double lng}) at(double lat, double lng) => (lat: lat, lng: lng);
     final square = [
       for (var i = 0; i <= 40; i++)
-        at(i, i < 10 ? 0 : i < 20 ? (i - 10) * .001 : i < 30 ? .01 : (40 - i) * .001,
+        at(i < 10 ? 0 : i < 20 ? (i - 10) * .001 : i < 30 ? .01 : (40 - i) * .001,
             i < 10 ? i * .001 : i < 20 ? .01 : i < 30 ? (30 - i) * .001 : 0),
     ];
     expect(routeShape(square).length, inInclusiveRange(4, 7));
-    expect(routeShape([for (var i = 0; i < 9; i++) at(i, 1, 1)]), isEmpty);
+    expect(routeShape([for (var i = 0; i < 9; i++) at(1, 1)]), isEmpty);
     // Out and back on one road: the far end stays.
-    final back = routeShape([for (final (i, x) in [0.0, .01, .02, .01, .001].indexed) at(i, 0, x)]);
+    final back = routeShape([for (final x in [0.0, .01, .02, .01, .001]) at(0, x)]);
     expect(back.map((p) => p.dx), [0, .02, .001]);
     // The same square over the dateline is the same square.
     final over = routeShape([
       for (final r in square)
-        at(r.seq, r.lat, r.lng + 179.995 > 180 ? r.lng - 180.005 : r.lng + 179.995),
+        at(r.lat, r.lng + 179.995 > 180 ? r.lng - 180.005 : r.lng + 179.995),
     ]);
     expect(over.length, routeShape(square).length);
     final xs = [for (final p in over) p.dx]..sort();
