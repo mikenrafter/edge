@@ -626,7 +626,10 @@ Future<Map<String, SourceFile>> resolveDirectory(
               shown: show,
               hidden: hide,
               hasShow: combinators.any((c) => c is ShowElementCombinator),
-              symbols: Map<String, Element>.from(names),
+              symbols: {
+                for (final name in names.entries)
+                  name.key: name.value.baseElement,
+              },
               importOffset: importOffset,
               conditional: conditional,
               conditionalAlternative:
@@ -795,7 +798,7 @@ Future<Map<String, SourceFile>> resolveDirectory(
           if (group.length < 2) continue;
           void exports(
             String path,
-            Map<String, Element>? visible,
+            Map<String, Object>? visible,
             Set<String> seen,
           ) {
             if (!seen.add(path)) return;
@@ -812,7 +815,7 @@ Future<Map<String, SourceFile>> resolveDirectory(
                   ? edge.symbols
                   : edge.symbols == null
                   ? visible
-                  : <String, Element>{
+                  : <String, Object>{
                       for (final item in edge.symbols!.entries)
                         if (visible.containsKey(item.key)) item.key: item.value,
                     };

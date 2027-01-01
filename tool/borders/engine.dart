@@ -1,6 +1,5 @@
 import 'dart:collection';
 import 'package:collection/collection.dart';
-import 'package:analyzer/dart/element/element.dart';
 import 'package:path/path.dart' as p;
 
 import 'main_entries.dart';
@@ -105,11 +104,11 @@ class BorderEdge {
   final String from, to, kind;
   final Set<String> shown, hidden;
   final bool hasShow, resolved, unsupported;
-  final Map<String, Element>? symbols;
+  // Canonical identities for matching names along export routes. The gate
+  // supplies base elements. The optional syntax check uses spellings.
+  final Map<String, Object>? symbols;
   final int? importOffset;
-  late final Set<Element>? visible = symbols?.values
-      .map((e) => e.baseElement)
-      .toSet();
+  late final Set<Object>? visible = symbols?.values.toSet();
   final bool conditionalAlternative, conditional;
   String get pair => '$from -> $to';
   String get key => '$kind:$pair';
@@ -397,7 +396,7 @@ class BorderEngine {
         ),
       );
     }
-    final seen = <(String, bool, bool, RoutePrefix?), List<Set<Element>?>>{};
+    final seen = <(String, bool, bool, RoutePrefix?), List<Set<Object>?>>{};
     while (queue.isNotEmpty) {
       final step = queue.removeFirst(), edge = step.edge;
       final target = Area(edge.to), parent = Area(edge.from);
@@ -523,7 +522,7 @@ class BorderEngine {
         step.prefix,
       ), () => []);
       if (states.any(
-        (state) => const SetEquality<Element>().equals(state, edge.visible),
+        (state) => const SetEquality<Object>().equals(state, edge.visible),
       )) {
         continue;
       }
@@ -534,10 +533,9 @@ class BorderEngine {
             ? next.symbols
             : next.symbols == null
             ? edge.symbols
-            : <String, Element>{
+            : <String, Object>{
                 for (final entry in next.symbols!.entries)
-                  if (edge.symbols![entry.key]?.baseElement ==
-                          entry.value.baseElement ||
+                  if (edge.symbols![entry.key] == entry.value ||
                       next.conditionalAlternative &&
                           edge.symbols!.containsKey(entry.key))
                     entry.key: entry.value,
