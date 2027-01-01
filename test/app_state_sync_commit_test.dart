@@ -218,7 +218,11 @@ void main() {
         final ticks = TickCounter(app);
         addTearDown(ticks.stop);
         DateTime? notifiedEdge;
-        void observeEdge() => notifiedEdge = app.lastRecordAt;
+        // The derive queue notifies too, a few milliseconds later. Only the
+        // callback's own notification comes before the job is queued.
+        void observeEdge() {
+          if (!app.derivePending) notifiedEdge = app.lastRecordAt;
+        }
         app.addListener(observeEdge);
         addTearDown(() => app.removeListener(observeEdge));
         app.engine.onDataStored!();
