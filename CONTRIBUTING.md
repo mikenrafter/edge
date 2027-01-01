@@ -113,6 +113,11 @@ dependency_overrides:
 
 ## Tests
 
+Install [ast-grep 0.42.1](https://github.com/ast-grep/ast-grep/releases/tag/0.42.1)
+on your `PATH` or set `AST_GREP` to the executable. The import and sync
+guards require that exact version and a checkout with full Git history.
+Run `flutter pub get` first to generate the translations.
+
 ```bash
 flutter analyze
 flutter test --concurrency=1
@@ -132,6 +137,29 @@ it. This makes analysis slower. `flutter analyze lib` skips the rule, so run
 
 CI analyzes the whole project and runs the full suite on every PR. Please
 make sure both are green locally first.
+
+### Import and sync checks
+
+Run `dart run tool/check_edges.dart` to check which files can import or
+re-export each other and whether sync can reach app state. Use `--edges`
+to inspect the directives, or `--sync` for sync routes alone.
+
+Before merging and at the top of each stack, also run
+`dart run tool/check_borders.dart --cross-check`. It fails if the analyzer
+finds a different graph, including duplicate directives, conditional
+branches or name filters. It also checks which module owns the types and
+members your code uses. For example, a caller can use an owner's method
+through an inferred type without importing that owner directly.
+
+Each full command has a separate local time limit. Once the checks pass,
+run `dart run tool/check_edges.dart --seed` and
+`dart run tool/check_borders.dart --seed` on an idle machine. Each command
+warms up once and averages three fresh runs. A local run over 1.5 times
+its mean fails. The analyzer timer excludes the graph comparison and
+skips a cold cache. If the one-minute load exceeds the logical CPU count
+at either end of a check, only the verdict counts. A busy run cannot set
+a seed. On CI and remote sandboxes set `CI=true` to enforce only the
+verdict. The Flutter guards check the verdict without a timing seed.
 
 ## Pull requests
 
