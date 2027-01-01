@@ -31,7 +31,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../coach/coach_config.dart';
 import '../../coach/coach_engine.dart' show CoachSessionMeta;
@@ -61,7 +60,7 @@ import '../activity/poster.dart'
 import '../activity/setup.dart' show ActivitySetup;
 import '../activity/tiles.dart';
 import '../pairing/whoop_firmware_warning.dart';
-import '../activity/share.dart' show ShareSheet, shareOrigin;
+import '../activity/share.dart' show ShareSheet, shareOrigin, sharePng;
 import '../activity/exercise_drawing.dart';
 import '../activity/exercise_figure.dart';
 import '../activity/exercise_icon.dart';
@@ -2424,13 +2423,7 @@ class _PosterPreviewState extends State<_PosterPreview> {
       final image = await boundary.toImage(pixelRatio: 3);
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       if (png == null) return;
-      await Share.shareXFiles(
-        [
-          XFile.fromData(png.buffer.asUint8List(),
-              mimeType: 'image/png', name: 'poster.png'),
-        ],
-        sharePositionOrigin: origin,
-      );
+      await sharePng(png, name: 'poster.png', origin: origin);
     } catch (e) {
       messenger.showSnackBar(
           const SnackBar(content: Text('Could not open the share sheet.')));

@@ -23,11 +23,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../activity/poster.dart' show PosterFormat, kPosterW;
-import '../activity/share.dart' show shareOrigin;
+import '../activity/share.dart' show shareOrigin, sharePng;
 import '../theme.dart';
 import 'award_hero.dart';
 import 'award_tier.dart';
@@ -445,13 +444,7 @@ Future<void> shareStreakCard(BuildContext c, StreakData data) async {
       entry.remove();
     }
     if (png == null) return;
-    await Share.shareXFiles([
-      XFile.fromData(
-        png.buffer.asUint8List(),
-        mimeType: 'image/png',
-        name: name,
-      ),
-    ], sharePositionOrigin: origin);
+    await sharePng(png, name: name, origin: origin);
   } catch (e) {
     messenger.showSnackBar(SnackBar(content: Text(failed)));
     debugPrint('streak share failed: $e');

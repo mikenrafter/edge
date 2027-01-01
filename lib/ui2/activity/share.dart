@@ -26,6 +26,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -51,6 +52,24 @@ Rect shareOrigin(BuildContext c) {
     return const Rect.fromLTWH(0, 0, 1, 1);
   }
   return box.localToGlobal(Offset.zero) & box.size;
+}
+
+/// A drawn card to the system share sheet, as a file called [name]. [origin] is
+/// [shareOrigin].
+///
+/// Every shared image goes through here. Given one in memory, `share_plus`
+/// writes it to a random cache folder that "Delete everything" cannot find.
+Future<void> sharePng(ByteData png,
+    {required String name, required Rect origin}) async {
+  final folder =
+      await (await getTemporaryDirectory()).createTemp('share_image_');
+  // An imported workout's title can hold anything, a slash included.
+  final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '-');
+  final file = File('${folder.path}/$safe');
+  await file.writeAsBytes(
+      png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
+  await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
+      sharePositionOrigin: origin);
 }
 
 /// The plain card (no photo, no basemap) straight to the system share sheet,
@@ -90,13 +109,7 @@ Future<void> shareCardDirect(BuildContext c, ActivityResult r) async {
       entry.remove();
     }
     if (png == null) return;
-    await Share.shareXFiles(
-      [
-        XFile.fromData(png.buffer.asUint8List(),
-            mimeType: 'image/png', name: '${r.activity.typeKey}.png'),
-      ],
-      sharePositionOrigin: origin,
-    );
+    await sharePng(png, name: '${r.activity.typeKey}.png', origin: origin);
   } catch (e) {
     messenger.showSnackBar(SnackBar(content: Text(failed)));
     debugPrint('share failed: $e');
@@ -121,13 +134,7 @@ Future<void> shareBoundary(GlobalKey card,
     image.dispose();
   }
   if (png == null) return;
-  await Share.shareXFiles(
-    [
-      XFile.fromData(png.buffer.asUint8List(),
-          mimeType: 'image/png', name: name),
-    ],
-    sharePositionOrigin: origin,
-  );
+  await sharePng(png, name: name, origin: origin);
 }
 
 class ShareSheet extends StatefulWidget {

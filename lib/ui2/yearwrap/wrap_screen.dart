@@ -7,10 +7,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../platform/prefs.dart';
-import '../activity/share.dart' show shareOrigin;
+import '../activity/share.dart' show shareOrigin, sharePng;
 import '../activity/tiles.dart' show unrollLng;
 import '../skeleton/guide_plot.dart' show GuideDecoration;
 import '../ui2.dart';
@@ -154,10 +153,8 @@ class _WrapPlayerState extends State<WrapPlayer> with SingleTickerProviderStateM
         image.dispose();
       }
       if (png == null) throw StateError('no image');
-      await Share.shareXFiles([
-        XFile.fromData(png.buffer.asUint8List(),
-            mimeType: 'image/png', name: 'openstrap-${widget.story.year}.png'),
-      ], sharePositionOrigin: origin);
+      await sharePng(png,
+          name: 'openstrap-${widget.story.year}.png', origin: origin);
     } catch (e) {
       messenger?.showSnackBar(SnackBar(content: Text(failed)));
       debugPrint('wrap share failed: $e');

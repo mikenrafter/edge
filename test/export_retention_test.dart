@@ -4,10 +4,13 @@
 
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/export_retention.dart';
+import 'package:openstrap_edge/ui2/activity/share.dart' show shareBoundary;
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -248,6 +251,55 @@ void main() {
       addTearDown(() => PathProviderPlatform.instance = previous);
       await purgeResetFiles(scratch: system);
       expect(_names(cache), ['unrelated.db']);
+    });
+
+    // The plugin is the real one, down to its platform channel: an image given
+    // to it in memory it writes to a random folder nobody can find again.
+    testWidgets('clears the image of a shared card', (t) async {
+      final cache = Directory(p.join(dir.path, 'cache'))..createSync();
+      final system = Directory(p.join(dir.path, 'system'))..createSync();
+      final previous = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _FakePathProvider(cache.path);
+      addTearDown(() => PathProviderPlatform.instance = previous);
+      const sheet = MethodChannel('dev.fluttercommunity.plus/share');
+      final shared = <File>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(sheet,
+          (call) async {
+        final paths = (call.arguments as Map)['paths'] as List;
+        shared.addAll([for (final path in paths) File(path as String)]);
+        expect(shared.last.lengthSync(), greaterThan(0));
+        return 'done';
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(sheet, null));
+
+      final card = GlobalKey();
+      await t.pumpWidget(RepaintBoundary(
+          key: card, child: const ColoredBox(color: Color(0xff336699))));
+      await t.runAsync(() async {
+        // An imported workout is named by another app.
+        for (final name in ['run.png', 'run.png', 'mma_/_boxing.png']) {
+          await shareBoundary(card,
+              pixelRatio: 1, name: name, origin: Rect.zero);
+        }
+        expect(shared.map((f) => p.basename(f.path)),
+            ['run.png', 'run.png', 'mma_-_boxing.png']);
+        expect(shared[0].path, isNot(shared[1].path),
+            reason: 'a second share must not rewrite the first one\'s image');
+        await _touch(cache, 'unrelated.db');
+        await purgeResetFiles(scratch: system);
+      });
+      expect(_names(cache), ['unrelated.db']);
+    });
+
+    test('no screen shares an image from memory', () {
+      final callers = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'))
+          .where((f) => f.readAsStringSync().contains('XFile.fromData('))
+          .map((f) => f.path);
+      expect(callers, isEmpty, reason: 'use sharePng');
     });
 
     test('sweeps the platform cache and a private system temp', () async {

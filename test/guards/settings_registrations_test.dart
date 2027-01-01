@@ -101,6 +101,6 @@ void main() {
     }
     expect(folders, contains(('import/import_container.dart', 'tmp.path/file_picker')));
     expect(folders, contains(('ui2/profile/data.dart', 'tmp.path/share_plus')));
-    expect(folders, hasLength(21));
+    expect(folders, hasLength(22));
   });
 }

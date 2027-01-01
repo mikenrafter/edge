@@ -139,6 +139,12 @@ const storedFolders = [
     'Copies handed to the share sheet',
   ),
   StoredFolder(
+    'ui2/activity/share.dart',
+    '(await getTemporaryDirectory())/share_image_*',
+    _temp,
+    'Shared card images',
+  ),
+  StoredFolder(
     'ui2/activity/tiles.dart',
     r'${(await getTemporaryDirectory()).path}/osm_tiles',
     StoredKind.rebuilt,
