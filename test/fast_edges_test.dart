@@ -71,6 +71,22 @@ void main() {
       expect(File('${project.path}/lib/entry.dart').readAsStringSync(), source);
     });
 
+    test('a raw NUL in a marker string cannot hide an import', () {
+      const source = "// header\r\n// comment\r@A('/* ast-grep-ignore */\x00')\n\n"
+          "import 'dart:io';\nclass A { const A(String s); }\n";
+      write('entry.dart', source.replaceAll('\x00', r'\x00'));
+      expect(scan()['lib/entry.dart']!.edges.single.to, 'dart:io');
+      write('entry.dart', source);
+      expect(
+        scan,
+        throwsA(isA<FormatException>().having(
+          (e) => e.message,
+          'diagnostic',
+          contains('lib/entry.dart:3: raw NUL'),
+        )),
+      );
+    });
+
     test('a CR ends both a script tag and a suppression comment', () {
       write(
         'entry.dart',
