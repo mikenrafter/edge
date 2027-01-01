@@ -43,8 +43,8 @@ AGPL-licensed code. Refresh with `dart run tool/update_exercise_drawings.dart`.
 The figures, motion clips and equipment that the app downloads for the exercises
 a person logs come from
 [talktofit-3d-exercises](https://github.com/cihataykas/talktofit-3d-exercises)
-at commit `f28f0b3`, and `lib/exercise3d/clip_model.dart` and
-`lib/exercise3d/clip_raster.dart` are ported from its player. The files are
+at commit `f28f0b3`, and `lib/ui2/exercise3d/clip_model.dart` and
+`lib/ui2/exercise3d/clip_raster.dart` are ported from its player. The files are
 unchanged apart from gzip.
 
 MIT License, Copyright (c) 2026 Mustafa Cihat Aykaş. The gym machines
