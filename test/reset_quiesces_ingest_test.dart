@@ -104,6 +104,18 @@ void main() {
     expect(fin, lessThan(lower), reason: 'lowered inside that finally');
   });
 
+  test('delete everything awaits clip removal between voice and alarms', () {
+    final reset = src.substring(src.indexOf('Future<String?> _resetAllDataLocked'));
+    final voice = reset.indexOf('await VoiceStore.instance.reset();');
+    final clear = reset.indexOf('_alsoClips.clear();');
+    final clips = reset.indexOf('await exerciseClipFiles.reset();');
+    final alarms = reset.indexOf('_cancelAlarmRetry();', clear);
+    expect(voice, greaterThanOrEqualTo(0));
+    expect(clear, greaterThan(voice));
+    expect(clips, greaterThan(clear));
+    expect(alarms, greaterThan(clips));
+  });
+
   test('reset takes backup, storage and derive locks in one order', () {
     final body = src.substring(src.indexOf('Future<String?> resetAllData() async'));
     final queue = body.indexOf('return backup.withBackupsQuiescedForReset(');

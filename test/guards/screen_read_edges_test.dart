@@ -7,6 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../tool/borders/engine.dart' show resolveTarget;
 
 const _removed = {
+  'lib/ui2/activity/exercise_figure.dart': [
+    'lib/exercise3d/clip_player.dart',
+    'lib/exercise3d/clip_store.dart',
+    'lib/exercise3d/exercise_clips.dart',
+  ],
   'lib/ui2/yearwrap/wrap_entry.dart': [
     'lib/data/local_repository.dart',
     'lib/l10n/app_localizations.dart',
@@ -68,6 +73,8 @@ const _removed = {
     'lib/l10n/display_text.dart',
   ],
   'lib/state/app_state.dart': [
+    'lib/exercise3d/clip_store.dart',
+    'lib/exercise3d/exercise_clips.dart',
     'lib/compute/rep_session.dart',
     'lib/health/health_nap_export.dart',
     'lib/ui2/activity/live.dart',
