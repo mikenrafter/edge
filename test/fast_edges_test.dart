@@ -191,6 +191,29 @@ class UnitSystem {}
       );
     });
 
+    for (final source in [
+      'class Utility {',
+      'class {}',
+      'class Utility { int f() => 1 }',
+    ]) {
+      test('reject missing tokens in an unexported unit: $source', () {
+        write('utility.dart', source);
+        expect(
+          scan,
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'diagnostic',
+              allOf(
+                contains('lib/utility.dart:1:'),
+                contains('Dart parse error'),
+              ),
+            ),
+          ),
+        );
+      });
+    }
+
     for (final code in [
       "import 'dart:async'; macro class Probe {}",
       "augment library 'owner.dart'; import 'dart:async'; augment class Probe {}",
