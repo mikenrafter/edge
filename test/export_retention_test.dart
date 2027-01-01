@@ -234,6 +234,22 @@ void main() {
       expect(_names(dir), ['unrelated.db']);
     });
 
+    // On Android share_plus copies each shared file into its own cache folder
+    // and empties it only when the next share starts.
+    test('clears the copy the last share left in the platform cache', () async {
+      final cache = Directory(p.join(dir.path, 'cache'))..createSync();
+      final system = Directory(p.join(dir.path, 'system'))..createSync();
+      final shared = Directory(p.join(cache.path, 'share_plus'))..createSync();
+      await _touch(shared, 'openstrap_export_1.db');
+      await _touch(shared, 'openstrap.db.unopenable-1');
+      await _touch(cache, 'unrelated.db');
+      final previous = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _FakePathProvider(cache.path);
+      addTearDown(() => PathProviderPlatform.instance = previous);
+      await purgeResetFiles(scratch: system);
+      expect(_names(cache), ['unrelated.db']);
+    });
+
     test('sweeps the platform cache and a private system temp', () async {
       final cache = Directory(p.join(dir.path, 'cache'))..createSync();
       final system = Directory(p.join(dir.path, 'system'))..createSync();

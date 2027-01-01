@@ -130,6 +130,14 @@ const storedFolders = [
     _temp,
     'Onboarding import',
   ),
+  // The share_plus plugin makes this folder on Android, for every share. It
+  // empties it only when the next share starts.
+  StoredFolder(
+    'ui2/profile/data.dart',
+    'tmp.path/share_plus',
+    _temp,
+    'Copies handed to the share sheet',
+  ),
   StoredFolder(
     'ui2/activity/tiles.dart',
     r'${(await getTemporaryDirectory()).path}/osm_tiles',
