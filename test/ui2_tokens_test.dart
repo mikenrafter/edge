@@ -82,7 +82,14 @@ final _rules = <_Rule>[
     // long a network round trip gets before the button gives up on it, and
     // `Timer` has no non-`Duration` constructor to dodge this the way
     // beats.dart's wall-clock math does.
-    allow: {_tokenFile, 'lib/ui2/screens/home_screen.dart', ..._yearWrap},
+    allow: {
+      _tokenFile,
+      'lib/ui2/screens/home_screen.dart',
+      // Frame pacing, resize debounce and a network timeout are not animation durations.
+      'lib/ui2/exercise3d/clip_player.dart',
+      'lib/ui2/exercise3d/clip_store.dart',
+      ..._yearWrap,
+    },
   ),
   _Rule(
     'raw gesture detector',
@@ -210,6 +217,8 @@ void main() {
 /// this list fails the test above, so the choice has to be made rather than
 /// drifted into.
 const _notComponents = {
+  // ClipPlayer owns an isolate and needs downloaded clip files.
+  'ClipPlayer',
   // Ghost run: live panel and summary cards read old routes through a loader
   // and own a race (GhostPanel is pumped by test/ghost_live_test.dart).
   'GhostLive', 'GhostPanel', 'GhostSummary', 'GhostSummaryCard',
