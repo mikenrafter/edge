@@ -31,8 +31,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_lock.dart';
-import '../exercise3d/clip_store.dart';
-import '../exercise3d/exercise_clips.dart';
+import '../days/core/exercise_clips.dart';
 import '../voice/voice_store.dart';
 import '../ai/ai_prefs.dart';
 import '../l10n/locale_controller.dart';
@@ -2419,7 +2418,7 @@ class AppState extends ChangeNotifier {
       // Which figures are on the phone says which exercises were logged.
       _alsoClips.clear();
       try {
-        await ClipStore.instance.reset();
+        await exerciseClipFiles.reset();
       } catch (e) {
         _log('[reset] exercise clips reset failed: $e');
       }
@@ -2985,10 +2984,15 @@ class AppState extends ChangeNotifier {
 
   // Available during onboarding, before the foreground repository is ready.
   final JournalDays journalDays;
+  final ExerciseClipFiles exerciseClipFiles;
 
   final Moments? _moments;
 
-  AppState({required this.journalDays, required Moments moments}) : _moments = moments {
+  AppState({
+    required this.journalDays,
+    required this.exerciseClipFiles,
+    required Moments moments,
+  }) : _moments = moments {
     final views = WidgetsBinding.instance.platformDispatcher.views;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     final isHeadless = views.isEmpty || 
@@ -3166,6 +3170,7 @@ class AppState extends ChangeNotifier {
     BleEngine? engine,
     EcgController? ecg,
     this.journalDays = const UnavailableJournalDays(),
+    this.exerciseClipFiles = const _NoTestClips(),
     Moments? moments,
   }) : _moments = moments {
     _background = false;
@@ -3229,7 +3234,7 @@ class AppState extends ChangeNotifier {
       final since = DateTime.now().subtract(const Duration(days: 30));
       final logged = await LocalDb.exercisesLoggedSince(since.millisecondsSinceEpoch ~/ 1000);
       final body = '${user?['sex'] ?? ''}'.toLowerCase() == 'f' ? 'female' : 'male';
-      await ClipStore.instance.sync({
+      await exerciseClipFiles.sync({
         for (final key in [...logged, ..._alsoClips])
           if (exerciseClips[key] case (final name, _)?) '$name-$body',
       });
@@ -9340,4 +9345,15 @@ class SameBandSelectedException implements Exception {
   @override
   String toString() =>
       'That band is already paired. Choose a different band to replace it.';
+}
+
+/// Tests without an injected cache must never fetch or remove real files.
+final class _NoTestClips implements ExerciseClipFiles {
+  const _NoTestClips();
+
+  @override
+  Future<void> sync(Set<String> wanted) async {}
+
+  @override
+  Future<void> reset() async {}
 }

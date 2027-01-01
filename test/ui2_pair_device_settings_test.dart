@@ -8,6 +8,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart' show BluetoothDevice;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/ble/adapters/_registry.dart';
 import 'package:openstrap_edge/ble/hrs_link.dart' show BandCandidate;
+import 'package:openstrap_edge/app.dart' show exerciseClipFiles;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/pairing/device_picker.dart';
 import 'package:openstrap_edge/ui2/pairing/pair_text.dart' show PairFilter;
@@ -259,7 +260,7 @@ void main() {
     });
 
     testWidgets('the forget flow asks first, and Keep it paired changes nothing', (t) async {
-      final app = AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
+      final app = AppState(exerciseClipFiles: exerciseClipFiles, journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
       addTearDown(app.dispose);
       await pumpPair(
           t,

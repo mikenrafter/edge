@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-import '../voice/voice_http.dart';
+import '../../days/core/exercise_clips.dart' show ExerciseClipFiles;
 
 /// Files of one version belong together, and never change on the host.
 const kClipVersion = 'f28f0b3';
@@ -53,13 +53,16 @@ Set<String> clipNeeds(Uint8List clip) {
   };
 }
 
-class ClipStore extends ChangeNotifier {
-  ClipStore({http.Client? client, Future<Directory> Function()? baseDir})
-      : _client = client,
+typedef ClipDownload = Future<Uint8List> Function(http.Client, Uri,
+    {required int maxBytes, required Duration timeout});
+
+class ClipStore extends ChangeNotifier implements ExerciseClipFiles {
+  ClipStore({required ClipDownload download, http.Client? client, Future<Directory> Function()? baseDir})
+      : _download = download,
+        _client = client,
         _baseDir = baseDir ?? getApplicationCacheDirectory;
 
-  static final ClipStore instance = ClipStore();
-
+  final ClipDownload _download;
   final http.Client? _client;
 
   /// The cache: not in backups, and the system may clear it.
@@ -83,6 +86,7 @@ class ClipStore extends ChangeNotifier {
 
   /// Makes the phone hold the [wanted] clips and nothing else. Fetches in the
   /// order given. Never throws; what is missing is tried again next time.
+  @override
   Future<void> sync(Set<String> wanted) {
     final turn = ++_turn, resets = _resets;
     return _queue = _queue.then((_) async {
@@ -96,6 +100,7 @@ class ClipStore extends ChangeNotifier {
   }
 
   /// Deletes everything. A download on its way is thrown away.
+  @override
   Future<void> reset() {
     _resets++;
     _fetching?.close(); // or a stalled file holds the reset up
@@ -170,9 +175,6 @@ class ClipStore extends ChangeNotifier {
           for (final path in needs[clip]!) {
             if (!await _file(path).exists()) await _fetch(client, path, stale);
           }
-        } on VoiceHttpException catch (e) {
-          debugPrint('[clips] $clip skipped: $e');
-          continue;
         } on FormatException catch (e) {
           debugPrint('[clips] $clip skipped: $e');
           continue;
@@ -191,7 +193,7 @@ class ClipStore extends ChangeNotifier {
   Future<Uint8List> _fetch(http.Client client, String path, bool Function() stale) async {
     void check() => stale() ? throw StateError('reset') : null;
     check();
-    final bytes = await voiceGetBytes(client, kClipBase.resolve(path),
+    final bytes = await _download(client, kClipBase.resolve(path),
         maxBytes: kClipMaxFileBytes, timeout: const Duration(seconds: 30));
     if (path.endsWith('.gz')) {
       final plain = _unpack(bytes);

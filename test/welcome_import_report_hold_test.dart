@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:openstrap_edge/app.dart' show resolveRoute;
+import 'package:openstrap_edge/app.dart' show exerciseClipFiles, resolveRoute;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/onboarding/welcome.dart';
 
@@ -33,7 +33,7 @@ class _Gate extends StatelessWidget {
 
 Future<AppState> _fresh() async {
   SharedPreferences.setMockInitialValues({});
-  return AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased))..initialized = true;
+  return AppState(exerciseClipFiles: exerciseClipFiles, journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased))..initialized = true;
 }
 
 void main() {

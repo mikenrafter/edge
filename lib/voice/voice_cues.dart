@@ -11,6 +11,17 @@ import 'voice_http.dart';
 import 'voice_models.dart';
 import 'voice_store.dart';
 
+/// Treat a refused asset like a malformed file, so a batch can skip it.
+/// Transport errors still stop the batch.
+Future<Uint8List> downloadHostedAsset(http.Client client, Uri url,
+    {required int maxBytes, required Duration timeout}) async {
+  try {
+    return await voiceGetBytes(client, url, maxBytes: maxBytes, timeout: timeout);
+  } on VoiceHttpException catch (e) {
+    throw FormatException(e.message);
+  }
+}
+
 /// The little of AudioPlayer that VoiceCues uses, so tests can stand in a fake.
 @visibleForTesting
 abstract class VoicePlayerPort {

@@ -39,6 +39,7 @@ import 'ui2/screens/home_screen.dart';
 import 'ui2/screens/journal_compose.dart';
 import 'ui2/screens/log_workout.dart';
 import 'days/core/activity_kind.dart' show ActivityKind;
+import 'days/core/exercise_clips.dart' show ExerciseClipFiles;
 import 'ui2/screens/detected_activities.dart';
 import 'ui2/screens/nutrition_screen.dart';
 import 'ui2/screens/sleep_tab.dart';
@@ -50,6 +51,8 @@ import 'ui2/guides/guide_runner.dart';
 import 'ui2/profile/settings.dart' show MoreSettings;
 import 'ui2/guides/guide_dim.dart';
 import 'ui2/skeleton/unit_paint.dart' show GuideScrollBehavior;
+
+ExerciseClipFiles get exerciseClipFiles => exerciseClipStore;
 
 class OpenStrapApp extends StatefulWidget {
   const OpenStrapApp({super.key});

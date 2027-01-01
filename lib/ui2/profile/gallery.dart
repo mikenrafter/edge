@@ -1389,7 +1389,7 @@ Map<String, Widget> extraCases() => {
         builder: (c) => Surface(
           child: Column(children: [
             for (final key in kGalleryFigures)
-              ExerciseFigure(key, color: P.of(c).on(C.purple)),
+              ExerciseFigure(key, store: exerciseClipStore, color: P.of(c).on(C.purple)),
           ]),
         ),
       ),

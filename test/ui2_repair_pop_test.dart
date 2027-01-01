@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:openstrap_edge/app.dart' show exerciseClipFiles;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/sync/paired_device.dart' show PairedDevice;
 import 'package:openstrap_edge/ui2/profile/devices.dart';
@@ -16,7 +17,7 @@ import 'package:openstrap_edge/ui2/ui2.dart';
 
 void main() {
   testWidgets('a re-pair lands back on Devices, not the shell', (tester) async {
-    final app = AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
+    final app = AppState(exerciseClipFiles: exerciseClipFiles, journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
     addTearDown(app.dispose);
     final nav = GlobalKey<NavigatorState>();
 

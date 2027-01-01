@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openstrap_edge/exercise3d/clip_player.dart';
+import 'package:openstrap_edge/ui2/exercise3d/clip_player.dart';
 
 (Uint8List, Map<String, List<int>>) _pack(Map<String, TypedData> arrays) {
   final out = BytesBuilder();

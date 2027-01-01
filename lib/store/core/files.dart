@@ -35,7 +35,7 @@ final _tempSuffix = RegExp(r'^[a-zA-Z0-9]{6}$');
 const _temp = StoredKind.running;
 const storedFolders = [
   StoredFolder(
-    'exercise3d/clip_store.dart',
+    'ui2/exercise3d/clip_store.dart',
     r"${_dir!.path}/${path.split('/').first}",
     StoredKind.rebuilt,
     'Versioned exercise clips and drawing assets',

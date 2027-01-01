@@ -22,6 +22,7 @@ import '../screens/slot_scrub.dart';
 import '../ui2.dart';
 import 'catalogue.dart' show ExerciseDef, ExercisePresentation, exerciseByKey, wholeBodyLifts;
 import 'exercise_figure.dart';
+import 'live.dart' show exerciseClipStore;
 import 'exercise_icon.dart';
 import 'summary.dart';
 import '../../days/core/logged_set.dart' show LoggedSet;
@@ -522,7 +523,7 @@ List<Widget> exerciseProgressBody(BuildContext c, ExerciseProgress e) {
   final partial = e.loaded && all.any((s) => s.log.hasUnloadedSets);
 
   return [
-    ExerciseFigure(e.key, color: p.on(C.purple)),
+    ExerciseFigure(e.key, store: exerciseClipStore, color: p.on(C.purple)),
     Section(
       l?.strengthProgressRecords ?? 'Records',
       Surface(

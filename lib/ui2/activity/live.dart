@@ -53,6 +53,7 @@ import '../paint_activity.dart';
 import '../skeleton/shown.dart';
 import '../theme.dart';
 import 'catalogue.dart';
+import '../exercise3d/clip_store.dart';
 import 'exercise_figure.dart';
 import 'exercise_picker.dart';
 import 'ghost.dart';
@@ -62,6 +63,9 @@ import 'tiles.dart' show liveMapOn;
 import 'summary.dart';
 import '../../days/core/logged_set.dart' show LoggedSet;
 import '../../voice/voice_cues.dart';
+
+/// The figures listen to the same cache that AppState syncs and wipes.
+final exerciseClipStore = ClipStore(download: downloadHostedAsset);
 
 /// What the band and the phone know right now. Read once per tick.
 ///
@@ -2660,7 +2664,7 @@ class _LiveStrengthState extends State<LiveStrength> {
         data: MediaQuery.of(c).copyWith(disableAnimations: still),
         child: LayoutBuilder(
           builder: (_, box) =>
-              ExerciseFigure(key, color: p.stageInk2, height: box.maxHeight),
+              ExerciseFigure(key, store: exerciseClipStore, color: p.stageInk2, height: box.maxHeight),
         ),
       ),
     );

@@ -16,6 +16,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/models.dart';
+import 'package:openstrap_edge/days/core/exercise_clips.dart';
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/sync/band_ownership.dart';
 import 'package:openstrap_edge/sync/headless_gate.dart';
@@ -28,12 +29,37 @@ const _db = 'app_state_sync_reset.db';
 RawRecord _raw(int ts) =>
     RawRecord(counter: 1, hex: '00', capturedAt: 1750000000000, recTs: ts);
 
+class _ClipFiles implements ExerciseClipFiles {
+  final requests = <Set<String>>[];
+
+  @override
+  Future<void> sync(Set<String> wanted) async => requests.add(wanted);
+
+  @override
+  Future<void> reset() async => requests.clear();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => deriveDbSetUp(_db));
   tearDown(() async {
     ResetGate.resetForTest();
     await deriveDbTearDown(_db);
+  });
+
+  test('AppState syncs named clips through the injected cache and refuses during reset', () async {
+    final cache = _ClipFiles();
+    final app = AppState.forTesting(exerciseClipFiles: cache);
+    addTearDown(app.dispose);
+    await app.syncExerciseClips(also: ['bench_press', 'no-such-exercise']);
+    ResetGate.enter();
+    await app.syncExerciseClips(also: ['incline_db_press']);
+    ResetGate.leave();
+    await app.syncExerciseClips();
+    expect(cache.requests, [
+      {'barbell-bench-press-male'},
+      {'barbell-bench-press-male'},
+    ]);
   });
 
   group('the engine callbacks refuse while a reset is running', () {

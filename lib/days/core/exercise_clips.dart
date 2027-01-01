@@ -163,3 +163,9 @@ const Map<String, (String, List<int>)> exerciseClips = {
   'wger:2cc92db8-b245-44b8-b1d6-bf91c78c2ab9': ('dumbbell-wrist-curl', [100]), // Wrist curl, dumbbells
   'wger:9564ab2d-2534-4b47-bdf7-f2f653aae3de': ('zottman-curl', [100, 90]), // Zottman curl
 };
+
+/// One cache for both the exercises in use and the files removed at reset.
+abstract interface class ExerciseClipFiles {
+  Future<void> sync(Set<String> wanted);
+  Future<void> reset();
+}

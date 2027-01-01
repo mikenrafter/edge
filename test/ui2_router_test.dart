@@ -565,7 +565,7 @@ void main() {
     testWidgets('the band goes, the phone stays, the pair affordance appears',
         (tester) async {
       _tallView(tester);
-      final app = AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased))
+      final app = AppState(exerciseClipFiles: exerciseClipFiles, journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased))
         ..paired = PairedDevice('AA:BB:CC:DD:EE:FF', 'SER1')
         ..phoneStepsEnabled = true
         ..phoneStepsLastSyncedDays = 1

@@ -223,6 +223,7 @@ Future<void> main() async {
         ChangeNotifierProvider(
           create: (_) => AppState(
             journalDays: JournalDayStore(),
+            exerciseClipFiles: exerciseClipFiles,
             moments: MomentStore(erased: stores.erased),
           ),
           lazy: false,

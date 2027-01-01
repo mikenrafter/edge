@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:openstrap_edge/app.dart' show exerciseClipFiles;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/ui2/profile/data.dart';
 import 'package:openstrap_edge/ui2/profile/profile.dart';
@@ -124,7 +125,7 @@ void main() {
 
   testWidgets('a re-analyze already running is not reported as a finished '
       'run', (t) async {
-    final app = AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased))..reanalyzing = true;
+    final app = AppState(exerciseClipFiles: exerciseClipFiles, journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased))..reanalyzing = true;
     late BuildContext ctx;
     await _pump(t, Builder(builder: (c) {
       ctx = c;

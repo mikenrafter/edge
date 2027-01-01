@@ -6,16 +6,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../exercise3d/clip_player.dart';
-import '../../exercise3d/clip_store.dart';
-import '../../exercise3d/exercise_clips.dart';
+import '../exercise3d/clip_player.dart';
+import '../exercise3d/clip_store.dart';
+import '../../days/core/exercise_clips.dart';
 import '../theme.dart' show Motion, motion;
 import 'exercise_drawing.dart';
 
 class ExerciseFigure extends StatelessWidget {
-  const ExerciseFigure(this.exerciseKey, {super.key, required this.color, this.height = 260});
+  const ExerciseFigure(this.exerciseKey, {super.key, required this.store, required this.color, this.height = 260});
 
   final String exerciseKey;
+  final ClipStore store;
   final Color color;
 
   /// Of the 3D figure, as wide as there is room. The drawing is a bit smaller.
@@ -23,7 +24,6 @@ class ExerciseFigure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = ClipStore.instance;
     final drawing = ExerciseDrawing(exerciseKey, color: color, size: math.min(height / 1.3, 320));
     final clip = exerciseClips[exerciseKey];
     if (clip == null) return Center(child: drawing);

@@ -17,6 +17,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart' show BluetoothDevice;
 import 'package:openstrap_edge/ble/adapters/host.dart' show BandHost;
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/models.dart';
+import 'package:openstrap_edge/app.dart' show exerciseClipFiles;
 import 'package:openstrap_edge/state/app_state.dart';
 import 'package:openstrap_edge/sync/ios_bg_task.dart';
 import 'package:openstrap_edge/sync/ios_shortcut_sync.dart';
@@ -46,7 +47,7 @@ RawRecord _raw(int ts) =>
 /// A real AppState, once its start-up has settled so nothing is mid-flight
 /// when the test ends.
 Future<AppState> _realApp() async {
-  final app = AppState(journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
+  final app = AppState(exerciseClipFiles: exerciseClipFiles, journalDays: JournalDayStore(), moments: MomentStore(erased: buildSmallStores().erased));
   await until(() => app.initialized || app.initError != null,
       what: 'start-up settled');
   // The unawaited tail of start-up (gesture bootstrap, status loads) must land

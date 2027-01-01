@@ -3,10 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:openstrap_edge/exercise3d/clip_store.dart';
+import 'package:openstrap_edge/app.dart' show exerciseClipFiles;
+import 'package:openstrap_edge/ui2/activity/exercise_drawing.dart';
+import 'package:openstrap_edge/ui2/activity/exercise_figure.dart';
+import 'package:openstrap_edge/ui2/activity/live.dart' show exerciseClipStore;
+import 'package:openstrap_edge/ui2/exercise3d/clip_player.dart';
+import 'package:openstrap_edge/ui2/exercise3d/clip_store.dart';
+import 'package:openstrap_edge/voice/voice_cues.dart' show downloadHostedAsset;
 
 Uint8List _clip(Map<String, Object?> header) {
   final json = utf8.encode(jsonEncode(header));
@@ -38,7 +45,7 @@ class _Host {
     if (missing.contains(path)) return http.Response('', 404);
     return http.Response.bytes(
         gzip.encode(switch (path) {
-          'clips/squat-male.bin.gz' => _squat,
+          'clips/squat-male.bin.gz' || 'clips/barbell-bench-press-male.bin.gz' => _squat,
           'clips/row-male.bin.gz' => _row,
           _ => utf8.encode(path),
         }),
@@ -50,7 +57,7 @@ void main() {
   late Directory base;
   late _Host host;
   late ClipStore store;
-  ClipStore open() => ClipStore(client: host.client, baseDir: () async => base);
+  ClipStore open() => ClipStore(download: downloadHostedAsset, client: host.client, baseDir: () async => base);
 
   setUp(() {
     base = Directory.systemTemp.createTempSync('clips');
@@ -63,6 +70,57 @@ void main() {
         for (final f in base.listSync(recursive: true))
           if (f is File) f.path.split('/$kClipVersion/').last,
       };
+
+  test('the app syncs and deletes the cache used by the figures', () {
+    expect(exerciseClipFiles, same(exerciseClipStore));
+  });
+
+  test('versioned HTTPS downloads reject redirects and oversized files', () async {
+    final requests = <(String, String, bool)>[];
+    final limits = <(int, Duration)>[];
+    final client = MockClient.streaming((request, _) async {
+      requests.add((request.method, '${request.url}', request.followRedirects));
+      final redirect = requests.length == 1;
+      final bytes = gzip.encode(_squat);
+      return http.StreamedResponse(Stream.value(bytes), redirect ? 302 : 200,
+          headers: {if (redirect) 'location': 'https://example.invalid/other'},
+          contentLength: redirect ? bytes.length : 4194305);
+    });
+    final cache = ClipStore(
+      client: client,
+      baseDir: () async => base,
+      download: (c, url, {required maxBytes, required timeout}) {
+        limits.add((maxBytes, timeout));
+        return downloadHostedAsset(c, url, maxBytes: maxBytes, timeout: timeout);
+      },
+    );
+    await cache.sync({'squat-male', 'row-male'});
+    const root = 'https://exercises.openstrap.org/v1/f28f0b3/clips';
+    expect(requests, [('GET', '$root/squat-male.bin.gz', false), ('GET', '$root/row-male.bin.gz', false)]);
+    expect(limits, List.filled(2, (4194304, const Duration(seconds: 30))));
+    expect(files(), isEmpty);
+  });
+
+  testWidgets('a figure follows the supplied cache from drawing to player and back', (t) async {
+    await t.pumpWidget(MaterialApp(home: ExerciseFigure(
+      'bench_press', store: store, color: Colors.black,
+    )));
+    expect(find.byType(ExerciseDrawing), findsOneWidget);
+    expect(find.byType(ClipPlayer), findsNothing);
+    await t.runAsync(() => store.sync({'barbell-bench-press-male'}));
+    await t.pump();
+    final player = t.widget<ClipPlayer>(find.byType(ClipPlayer));
+    expect(player.clip, 'barbell-bench-press-male');
+    expect(player.dir, store.dir!.path);
+    expect(player.shares, [1.0, 0.6, 0.6]);
+    await t.runAsync(store.reset);
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(ClipPlayer), findsNothing);
+    expect(find.byType(ExerciseDrawing), findsOneWidget);
+    expect(files(), isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
 
   test('a clip names all it needs once, and unsafe names are refused', () {
     expect(
