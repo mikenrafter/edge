@@ -98,6 +98,8 @@ jobs:
         run: bash .github/scripts/time_check.sh sql-ownership dart test/guards/sql_ownership_probe.dart
       - name: Check physical preference openers against the shrinking inventory
         run: bash .github/scripts/time_check.sh preference-inventory dart test/guards/preference_inventory.dart
+      - name: Analyze
+        run: bash .github/scripts/time_check.sh analyze flutter analyze
       - name: Check module borders and sync routes
         run: bash .github/scripts/time_check.sh edges dart run tool/check_edges.dart --json
       # The Flutter version pins Dart too. A lock change can change the
@@ -121,9 +123,6 @@ jobs:
           key: ${{ steps.border-cache.outputs.cache-primary-key }}
       - name: Check folded main numbers
         run: bash .github/scripts/time_check.sh main-numbers dart run tool/check_main_numbers.dart --base "$BORDER_BASE"
-
-      - name: Analyze
-        run: bash .github/scripts/time_check.sh analyze flutter analyze
 
       # The WHOOP freeze goldens are per timezone (day labels are local), and
       # the main suite runs in UTC, so it only enforces the *_utc files and the other
