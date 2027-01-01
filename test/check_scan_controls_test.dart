@@ -55,25 +55,24 @@ void main() {
   });
 
   test('raw NUL is reported even inside a marker string', () {
-    track('a.dart', "// header\r\n@A('/* ast-grep-ignore */\x00')\n\n"
-        "import 'dart:io';\nclass A { const A(String s); }\n");
+    track(
+      'a.dart',
+      "// header\r\n@A('/* ast-grep-ignore */\x00')\n\n"
+          "import 'dart:io';\nclass A { const A(String s); }\n",
+    );
     track('plain.dart', "const value = '\x00';");
     track('escaped.dart', r"const value = '\x00';");
-    expect(checkScanControls(root), unorderedEquals([
-      'a.dart:2: raw NUL',
-      'plain.dart:1: raw NUL',
-    ]));
+    expect(
+      checkScanControls(root),
+      unorderedEquals(['a.dart:2: raw NUL', 'plain.dart:1: raw NUL']),
+    );
   });
 
   test('the scan command exits zero when clean and one on a finding', () async {
-    Future<ProcessResult> run() => Process.run(
-      'dart',
-      [
-        '--packages=${File('.dart_tool/package_config.json').absolute.path}',
-        File('tool/check_scan_controls.dart').absolute.path,
-      ],
-      workingDirectory: root.path,
-    );
+    Future<ProcessResult> run() => Process.run('dart', [
+      '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+      File('tool/check_scan_controls.dart').absolute.path,
+    ], workingDirectory: root.path);
     track('cli.dart', 'class Clean {}\n');
     final clean = await run();
     expect(clean.exitCode, 0, reason: clean.stderr.toString());

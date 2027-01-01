@@ -13,17 +13,23 @@ void main() {
     );
   });
   test('CI runs the source scan between analysis and the edge gate', () {
-    final workflow = loadYaml(File('.github/workflows/test.yml').readAsStringSync());
+    final workflow = loadYaml(
+      File('.github/workflows/test.yml').readAsStringSync(),
+    );
     final steps = workflow['jobs']['checks']['steps'] as YamlList;
-    final commands = steps.whereType<YamlMap>().where(
-      (s) => !s.containsKey('if') && s['continue-on-error'] == null,
-    ).map((s) => s['run']);
+    final commands = steps
+        .whereType<YamlMap>()
+        .where((s) => !s.containsKey('if') && s['continue-on-error'] == null)
+        .map((s) => s['run']);
     const wrapper = 'bash .github/scripts/time_check.sh';
-    expect(commands, containsAllInOrder([
-      '$wrapper analyze flutter analyze',
-      '$wrapper scan-controls dart run tool/check_scan_controls.dart',
-      '$wrapper edges dart run tool/check_edges.dart --json',
-    ]));
+    expect(
+      commands,
+      containsAllInOrder([
+        '$wrapper analyze flutter analyze',
+        '$wrapper scan-controls dart run tool/check_scan_controls.dart',
+        '$wrapper edges dart run tool/check_edges.dart --json',
+      ]),
+    );
   });
 
   test('R12 an old import pair is not credit for a new export', () async {
