@@ -7,6 +7,21 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../tool/borders/engine.dart' show resolveTarget;
 
 const _removed = {
+  'lib/ui2/yearwrap/wrap_entry.dart': [
+    'lib/data/local_repository.dart',
+    'lib/l10n/app_localizations.dart',
+  ],
+  'lib/ui2/yearwrap/wrap_screen.dart': [
+    'lib/data/local_repository.dart',
+    'lib/gps/route_models.dart',
+    'lib/l10n/app_localizations.dart',
+    'lib/state/app_state.dart',
+  ],
+  'lib/ui2/yearwrap/wrap_story.dart': [
+    'lib/l10n/app_localizations.dart',
+    'lib/l10n/date_text.dart',
+    'lib/state/units_controller.dart',
+  ],
   'lib/integrations/doctor_report.dart': ['lib/ecg/ecg_models.dart'],
   'lib/platform/activity_relaunch.dart': [
     'lib/notify/notification_service.dart',
