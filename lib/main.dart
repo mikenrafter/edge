@@ -236,6 +236,7 @@ Future<void> main() async {
       child: const OpenStrapApp(),
     ),
   );
+  armNightRecording();
   owners.startForeground(claims: stores.claims, zones: stores.zones);
 }
 
