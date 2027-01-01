@@ -183,11 +183,17 @@ class SetRow extends StatelessWidget {
     );
   }
 
+  /// The width of [text] as a [Text] draws it, with the system's bold text and
+  /// spacing settings applied.
   static double _textWidth(BuildContext c, String text, TextStyle style,
       {bool longestWord = false}) {
     final t = TextPainter(
         text: TextSpan(
-            text: text, style: DefaultTextStyle.of(c).style.merge(style)),
+            text: text,
+            style: DefaultTextStyle.of(c).style.merge(style).merge(TextStyle(
+                fontWeight: MediaQuery.boldTextOf(c) ? FontWeight.bold : null,
+                letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(c),
+                wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(c)))),
         textDirection: Directionality.of(c),
         textScaler: MediaQuery.textScalerOf(c))
       ..layout();

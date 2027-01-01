@@ -21,12 +21,16 @@ void main() {
     required String value,
     double width = 320,
     double scale = 1.3,
+    bool bold = false,
   }) async {
     await t.pumpWidget(
       MaterialApp(
         theme: buildTheme(Brightness.light),
         home: MediaQuery(
-          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          data: MediaQueryData(
+            textScaler: TextScaler.linear(scale),
+            boldText: bold,
+          ),
           child: Scaffold(
             body: SingleChildScrollView(
               child: SizedBox(
@@ -51,7 +55,8 @@ void main() {
       label.size.width,
       // Laid out on a pixel grid, measured off it.
       greaterThan(label.getMinIntrinsicWidth(double.infinity) - 1),
-      reason: '"$title" broken inside a word',
+      reason: '"$title" broken inside a word at $width px, ${scale}x, '
+          'bold $bold',
     );
     final row = t.getRect(find.byType(SetRow));
     final shown = t.getRect(find.text(value));
@@ -71,13 +76,16 @@ void main() {
       final title = lookupAppLocalizations(locale).logWorkoutDateLabel;
       for (final width in [320.0, 360.0, 390.0]) {
         for (final scale in [1.0, 1.15, 1.3, 2.0]) {
-          await show(
-            t,
-            title: title,
-            value: lastYear(locale),
-            width: width,
-            scale: scale,
-          );
+          for (final bold in [false, true]) {
+            await show(
+              t,
+              title: title,
+              value: lastYear(locale),
+              width: width,
+              scale: scale,
+              bold: bold,
+            );
+          }
         }
       }
     });
