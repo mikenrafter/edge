@@ -15,6 +15,7 @@
 // * Later modules' exact boundaries and the location of kFeatureStores are not
 //   specified; no invented path or policy is tested for those exceptions.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -222,9 +223,50 @@ String _dartExecutable() {
 late Directory _binaryDir;
 String? _compiledCli;
 
-Future<ProcessResult> _runCli(List<String> args) => _compiledCli == null
-    ? Process.run(_dartExecutable(), ['run', 'tool/check_borders.dart', ...args])
-    : Process.run(_compiledCli!, args);
+const _budget = Duration(minutes: 2);
+
+// A test timeout alone leaves its async loop running during the next group.
+class _GroupDeadline {
+  final clock = Stopwatch()..start();
+  Process? active;
+  bool cancelled = false;
+
+  void cancel() {
+    cancelled = true;
+    active?.kill();
+  }
+
+  void check() {
+    if (cancelled || clock.elapsed >= _budget) {
+      throw TimeoutException('Border oracle group exceeded its deadline', _budget);
+    }
+  }
+}
+
+Future<ProcessResult> _runCli(List<String> args, [_GroupDeadline? group]) async {
+  final exe = _compiledCli ?? _dartExecutable();
+  final command = _compiledCli == null
+      ? ['run', 'tool/check_borders.dart', ...args]
+      : args;
+  if (group == null) return Process.run(exe, command);
+
+  group.check();
+  final child = await Process.start(exe, command);
+  group.active = child;
+  final output = systemEncoding.decoder.bind(child.stdout).join();
+  final errors = systemEncoding.decoder.bind(child.stderr).join();
+  try {
+    group.check();
+    final code = await child.exitCode.timeout(_budget - group.clock.elapsed);
+    return ProcessResult(child.pid, code, await output, await errors);
+  } on TimeoutException {
+    group.cancel();
+    await child.exitCode;
+    rethrow;
+  } finally {
+    group.active = null;
+  }
+}
 
 Object? _lastJson(String stdout) {
   // Build hooks may print a preamble; scan from the end for a JSON object.
@@ -240,7 +282,7 @@ Object? _lastJson(String stdout) {
   return stdout;
 }
 
-Future<void> _check(_Case c) async {
+Future<void> _check(_Case c, [_GroupDeadline? group]) async {
   final root = await Directory.systemTemp.createTemp('borders-oracle-');
   try {
     final lib = Directory('${root.path}/lib')..createSync();
@@ -253,7 +295,8 @@ Future<void> _check(_Case c) async {
     final result = await _runCli([
       '--lib', lib.path,
       '--baseline', baseline.path, '--json',
-    ]);
+    ], group);
+    group?.check();
     Object? actual;
     actual = _lastJson(result.stdout as String);
     final expected = c.violation ? 1 : 0;
@@ -315,21 +358,33 @@ void main() {
     expect(groups, everyElement(hasLength(52)));
   });
 
+  var timingsValid = true;
   for (final (index, group) in groups.indexed) {
     test('seeded independent module-border oracle group ${index + 1}', () async {
-      final timer = Stopwatch()..start();
+      final deadline = _GroupDeadline();
       var checked = 0;
+      addTearDown(() {
+        if (checked < group.length) {
+          timingsValid = false;
+          deadline.cancel();
+        }
+      });
       try {
         for (final c in group) {
-          await _check(c);
+          deadline.check();
+          await _check(c, deadline);
+          deadline.check();
           checked++;
         }
       } finally {
-        timer.stop();
-        stdout.writeln('seed=$_seed group=${index + 1} checked=$checked/${group.length} '
-            'elapsed_ms=${timer.elapsedMilliseconds}');
+        deadline.clock.stop();
+        if (checked < group.length) timingsValid = false;
+        final timing = timingsValid
+            ? 'elapsed_ms=${deadline.clock.elapsedMilliseconds}'
+            : 'timing discarded';
+        stdout.writeln('seed=$_seed group=${index + 1} checked=$checked/${group.length} $timing');
       }
-    }, timeout: const Timeout(Duration(minutes: 2)));
+    }, timeout: const Timeout(_budget));
   }
 
   // The single-instance BandBoard rule is not assigned to the border CLI;
