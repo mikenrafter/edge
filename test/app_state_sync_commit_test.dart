@@ -216,15 +216,22 @@ void main() {
         expect(app.lastRecordAt, isNull);
         final before = timers.activeOneShot(const Duration(seconds: 6)).length;
         final ticks = TickCounter(app);
+        addTearDown(ticks.stop);
+        DateTime? notifiedEdge;
+        void observeEdge() => notifiedEdge = app.lastRecordAt;
+        app.addListener(observeEdge);
+        addTearDown(() => app.removeListener(observeEdge));
         app.engine.onDataStored!();
         // Synchronously, before the cursor read lands.
         expect(app.syncingNow, isTrue);
         expect(app.lastRecordAt, isNull);
         final quiet = timers.activeOneShot(const Duration(seconds: 6));
         expect(quiet.length, before + 1);
-        await until(() => app.lastRecordAt != null, what: 'data edge read');
-        expect(app.lastRecordAt,
-            DateTime.fromMillisecondsSinceEpoch(1750000300 * 1000));
+        // The cursor moves before the archive read finishes. Count only
+        // after a listener has actually seen the new edge.
+        final expected = DateTime.fromMillisecondsSinceEpoch(1750000300 * 1000);
+        await until(() => notifiedEdge == expected, what: 'data edge notification');
+        expect(app.lastRecordAt, expected);
         final afterEdge = ticks.ticks;
         // A second batch inside the window re-arms: the first timer is gone.
         app.engine.onDataStored!();
@@ -241,7 +248,6 @@ void main() {
         expect(ticks.ticks, atFire + 1, reason: 'the window closing notifies');
         expect(app.syncingNow, isFalse);
         expect(afterEdge, greaterThanOrEqualTo(1));
-        ticks.stop();
       });
     });
 

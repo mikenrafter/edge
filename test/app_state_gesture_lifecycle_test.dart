@@ -9,12 +9,35 @@ import 'package:openstrap_edge/ble/ble_engine.dart';
 import 'package:openstrap_edge/gestures/device_action.dart';
 import 'package:openstrap_edge/gestures/gesture_settings.dart';
 
+import 'package:openstrap_edge/journal/core/moments.dart';
+import 'package:openstrap_edge/journal/journal.dart';
+import 'package:openstrap_edge/state/app_state.dart';
+import 'package:openstrap_edge/store/core/small_stores.dart' show Done, Step;
+import 'package:openstrap_edge/store/store.dart' show buildSmallStores;
+
 import 'support/app_state_gesture_harness.dart';
 
 const _db = 'app_state_gesture_lifecycle.db';
 
 // ignore: invalid_use_of_protected_member
 bool _hasListeners(Listenable n) => (n as ChangeNotifier).hasListeners;
+
+// Observe completion at the real transaction boundary. Querying SQLite
+// after a timeout could itself wait behind the blocked write.
+class _ObservedMoments extends Fake implements Moments {
+  _ObservedMoments(int Function() nowMs)
+      : store = MomentStore(erased: buildSmallStores().erased, nowMs: nowMs);
+
+  final MomentStore store;
+  Step? result;
+
+  @override
+  Future<Step> record(Moment moment) async {
+    final step = await store.record(moment);
+    result = step;
+    return step;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -109,22 +132,36 @@ void main() {
       expect((ticks.ticks, settingsTicks), (0, 0));
     });
 
-    test('the journal actions notify nobody', () async {
-      for (final a in [DeviceAction.logWater, DeviceAction.markMoment]) {
-        final rig = GestureRig();
-        rig.app.repo = FakeJournalRepo();
-        await rig.map(a);
+    for (final action in [DeviceAction.logWater, DeviceAction.markMoment]) {
+      test('${action.id} notifies nobody', () async {
+        late final GestureRig rig;
+        final moments = _ObservedMoments(() => rig.now.millisecondsSinceEpoch);
+        final repo = FakeJournalRepo();
+        rig = GestureRig(state: AppState.forTesting(moments: moments));
+        addTearDown(rig.dispose);
+        rig.app.repo = repo;
+        await rig.map(action);
         final ticks = TickCounter(rig.app);
+        addTearDown(ticks.stop);
+
+        bool accepted() => rig.app.logLines.contains('[gesture] double-tap → ${action.id}');
+        bool persisted() => action == DeviceAction.logWater
+            ? repo.metricPosts.isNotEmpty
+            : moments.result is Done;
         rig.doubleTap();
-        await until(() => haptics.calls.isNotEmpty, what: a.id);
+        // All stages share the original four seconds.
+        try {
+          await until(() => haptics.calls.isNotEmpty, what: action.id);
+        } on TestFailure catch (error) {
+          fail('$error; accepted=${accepted()}, persisted=${persisted()}, '
+              'haptic=${haptics.calls.isNotEmpty}, moment=${moments.result.runtimeType}');
+        }
+        expect(accepted(), isTrue);
+        expect(persisted(), isTrue);
         await settleMs(100);
-        expect(ticks.ticks, 0, reason: a.id);
-        ticks.stop();
-        haptics.calls.clear();
-        await rig.dispose();
-        BleEngine.resetBandClaimForTest();
-      }
-    });
+        expect(ticks.ticks, 0);
+      });
+    }
 
     test('the workout toggle notifies only through the workout it starts and '
         'ends', () async {
