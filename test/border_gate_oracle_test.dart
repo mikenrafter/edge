@@ -417,8 +417,9 @@ class _History {
 
   String get source {
     final b = StringBuffer(rewrite.prefix);
-    if (library || hasPart)
+    if (library || hasPart) {
       b.write(rewrite.render(['library', 'oracle', ';'], seed));
+    }
     for (var i = 0; i < directives.length; i++) {
       b.write(rewrite.render(directives[i].tokens, seed + i));
     }
@@ -622,13 +623,15 @@ String? _graphProblem(_History history, _Observation actual) {
   if (actual.code == 2) {
     // P1 permits an explicit refusal naming a source, but P2 excludes blanket
     // refusal of this grammar-valid, supported corpus.
-    if (!history.sources.keys.any(actual.output.contains))
+    if (!history.sources.keys.any(actual.output.contains)) {
       return 'P1 refusal must name a file';
+    }
     return 'P2 supported source refused';
   }
   if (actual.code != 0) return 'P1 unexpected exit ${actual.code}';
-  if (!const _Counts().equal(history.expected, actual.edges))
+  if (!const _Counts().equal(history.expected, actual.edges)) {
     return 'P1/P3 edge multiset changed';
+  }
   return null;
 }
 
