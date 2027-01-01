@@ -144,9 +144,17 @@ Run `dart run tool/check_edges.dart` to check which files can import or
 re-export each other and whether sync can reach app state. Use `--edges`
 to inspect the directives, or `--sync` for sync routes alone.
 
+Before the gate, CI runs `dart run tool/check_scan_controls.dart` on
+every tracked Dart file. Remove `ast-grep-ignore` from comments, including
+prose, and use LF or CRLF. String literals may contain the marker. The gate
+itself runs ast-grep on private copies with the comment markers blanked and
+lone CR treated as a line end, so neither can hide an import.
+
 The gate refuses macros, augmentations and structural recovery by
 tree-sitter (`ERROR` or `MISSING` nodes). It warns for one known case
 where tree-sitter misreads a null-aware map key that Dart accepts.
+The gate also rejects Dart diagnostics when it needs to parse an entire
+file for exported names or potential macro and augmentation syntax.
 Run `flutter analyze` for Dart syntax. A setter with the wrong number
 of parameters can still have a complete import graph.
 
