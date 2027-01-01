@@ -93,7 +93,7 @@ void main() {
           // b9bce4d57 leaves detections intact for a discarded scored import.
           r'validateManualWindow\(.+throwManualWindowException\(invalid\);.+'
           r'finalkept=source!=kScoredImportSessionSource\|\|'
-          r'\(!stats.isUnscored&&_coversWindow\(stats,endTs-startTs\)\);'
+          r'\(!stats.isUnscored&&_coversWindow\(stats,activeSec\)\);'
           r'varwrote=true;if\(confirm!=null\)\{wrote=awaitconfirm\(row\);\}'
           r'else\{awaitLocalDb\.putSession\(row,retireSuggestions:kept\);\}',
         ),

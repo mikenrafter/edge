@@ -410,7 +410,7 @@ void main() {
         expectNoSecretIn(path, ['private fixture sound bytes']);
       }
       final path = await LocalDb.exportCopy(sounds: sender);
-      await db.setVersion(98);
+      await db.setVersion(LocalDb.schemaVersion + 1);
       await LocalDb.close();
       await LocalDb.restoreStoreCopy(path, freeBytes: () async => 1 << 30);
       final live = File(db.path);

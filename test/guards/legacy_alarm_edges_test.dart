@@ -64,6 +64,7 @@ const _values = {
 const _operations = {
   'AlarmArmResult',
   'alarmLatchFailed',
+  'alarmNeedsResend',
   'armNextAlarm',
   'armNextScheduledOccurrence',
   'awaitAlarmLatch',

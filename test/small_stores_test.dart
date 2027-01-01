@@ -331,7 +331,7 @@ void main() {
 
     // A file from another build is refused as itself, not as a duplicate.
     final db = await LocalDb.instance;
-    await db.setVersion(98);
+    await db.setVersion(LocalDb.schemaVersion + 1);
     await LocalDb.close();
     expect(await claims.take('journal', 'b', keep: longestClaim),
         failed<StoreRefused>());

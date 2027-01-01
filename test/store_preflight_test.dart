@@ -70,7 +70,7 @@ void main() {
     final pages = <String, Uint8List>{};
     try {
       await db.rawQuery('PRAGMA journal_mode=WAL');
-      await db.setVersion(97);
+      await db.setVersion(LocalDb.schemaVersion);
       if (large) {
         await db.execute('CREATE TABLE payload (bytes BLOB)');
         await db.execute('INSERT INTO payload VALUES (zeroblob(157286400))');
@@ -78,12 +78,12 @@ void main() {
       if (wal) {
         await markBuildLine(db);
         await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
-        await db.setVersion(98);
+        await db.setVersion(LocalDb.schemaVersion + 1);
         // Preserve a committed, uncheckpointed WAL across writer close.
         for (final suffix in ['', '-wal', if (shm) '-shm']) {
           pages[suffix] = await File('$path$suffix').readAsBytes();
         }
-        expect(ByteData.sublistView(pages['']!).getUint32(60), 97);
+        expect(ByteData.sublistView(pages['']!).getUint32(60), LocalDb.schemaVersion);
         expect(pages['-wal'], isNotEmpty);
       }
     } finally {

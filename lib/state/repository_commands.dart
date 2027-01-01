@@ -192,7 +192,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
   static Future<void> _assertRecomputable(
       Map<String, dynamic> existing, int startTs, int endTs) async {
     if (!_hasBankedScore(existing)) return;
-    if ((await LocalDb.hrSamplesInRange(startTs, endTs - 1)).isEmpty) {
+    if ((await ManualSessionData.activeHr(existing, startTs, endTs)).isEmpty) {
       throw const ManualWindowException(
           ManualWindowError.scoreNotRecomputable);
     }
@@ -206,7 +206,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     // nearly always carry a trace).
     final banked = ManualSessionData.bankedSeconds(existing);
     if (banked != null && oStart != null && oEnd != null && oEnd > oStart) {
-      final rows = await LocalDb.hrSamplesInRange(oStart, oEnd - 1);
+      final rows = await ManualSessionData.activeHr(existing, oStart, oEnd);
       if (_coveredSeconds(rows, oEnd) < banked || ManualSessionData.headPruned(existing, rows)) {
         throw const ManualWindowException(
             ManualWindowError.scoreNotRecomputable);
@@ -267,7 +267,9 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     if (invalid != null) throw ManualWindowException(invalid);
 
     // windows are half-open [start, end): a sample stamped at end is not ours
-    final hrRows = await LocalDb.hrSamplesInRange(startTs, endTs - 1);
+    final hrRows = await ManualSessionData.activeHr(existing, startTs, endTs);
+    final activeSec =
+        endTs - startTs - ManualSessionData.pausedSec(existing, startTs, endTs);
     final hrTs = [for (final e in hrRows) (e['rec_ts'] as num).toInt()];
     final hrBpm = [for (final e in hrRows) (e['hr'] as num).toInt()];
 
@@ -295,6 +297,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
       hrBpm: hrBpm,
       hrCadenceSec: ManualSessionData.cadencesOf(hrRows),
       endSec: endTs,
+      pauses: pauseSpansOf(existing?['pauses_json']),
       profile: profile,
       hrMax: data.profileMaxHr(deviceFamily)?.toDouble(),
       restingHr: restingHr,
@@ -334,7 +337,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     // A scored import that covers too little is removed again by the caller,
     // so it retires nothing.
     final kept = source != kScoredImportSessionSource ||
-        (!stats.isUnscored && _coversWindow(stats, endTs - startTs));
+        (!stats.isUnscored && _coversWindow(stats, activeSec));
     var wrote = true;
     if (confirm != null) {
       wrote = await confirm(row);
@@ -378,7 +381,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
     return {
       'workout_id': row['id'],
       'unscored': stats.isUnscored,
-      'covers_window': _coversWindow(stats, endTs - startTs),
+      'covers_window': _coversWindow(stats, activeSec),
       'hr_samples': stats.hrSampleCount,
     };
   }
@@ -424,7 +427,9 @@ final class _ManualActivityCommands implements ManualActivityCommands {
       }
       // Returned to the caller: `getWorkout` enriches from the SAME 1 Hz window
       // straight after this, and a two-hour session is ~7200 rows to scan twice.
-      final hrRows = await LocalDb.hrSamplesInRange(startTs, endTs - 1);
+      // Outside its pauses, as the live tally counted it.
+      final hrRows = await ManualSessionData.activeHr(row, startTs, endTs);
+      final pausedSec = ManualSessionData.pausedSec(row, startTs, endTs);
       // Thinner than the banked trace = the prune cut into the window and only
       // its tail is left; scoring that would overwrite the full-window max and
       // avg HR with the tail's, with no rows left to restore them from.
@@ -459,6 +464,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
         hrBpm: hrBpm,
         hrCadenceSec: ManualSessionData.cadencesOf(hrRows),
         endSec: endTs,
+        pauses: pauseSpansOf(row['pauses_json']),
         profile: profile,
         hrMax: hrMaxForSession,
         restingHr: restingHrForSession,
@@ -474,7 +480,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
       // "Complete" = the whole window was handed over: the seconds the samples
       // stand for (one each at 1 Hz, a minute each for a wearable's minute
       // HR) against the window; 90% absorbs the usual handful of drops.
-      final windowSec = endTs - startTs;
+      final windowSec = endTs - startTs - pausedSec;
       final complete = _coversWindow(stats, windowSec);
 
       final merged = reconcileSessionScore(
@@ -584,6 +590,7 @@ final class _ManualActivityCommands implements ManualActivityCommands {
           startTs,
           endTs,
           row['device_family'] as String?,
+          pausedSec: pausedSec,
         );
       }
 

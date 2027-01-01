@@ -53,6 +53,15 @@ void main() {
         .whereType<IfStatement>()
         .singleWhere((s) => s.expression.toSource() == 'oldV < 44')
         .thenStatement;
+    // Main's step 67 is our 98.
+    final pauses = Process.runSync('git', [
+      'show', '7d36070ac5d32a4f0256e1b76e794eca8d71e5cd:lib/data/db.dart',
+    ]);
+    expect(pauses.exitCode, 0);
+    before[98] = _upgrade(pauses.stdout as String).statements
+        .whereType<IfStatement>()
+        .singleWhere((s) => s.expression.toSource() == 'oldV < 67')
+        .thenStatement;
     final after = <int,Statement>{};
     for (final s in current.statements.whereType<IfStatement>()) {
       final condition = s.expression;
@@ -68,7 +77,8 @@ void main() {
     for (final version in before.keys) {
       expect(_tokens(after[version]!),_tokens(before[version]!),reason:'step $version');
     }
-    expect(kSchemaSteps.map((s)=>s.ours),[...after.keys,97]);
+    // 97 and 99 mark our builds and have no body.
+    expect(kSchemaSteps.map((s)=>s.ours),[...[...after.keys,97,99]..sort()]);
     expect(kSchemaSteps.last.ours,kStoreSchemaVersion);
     for (final step in kSchemaSteps) {
       if (step.ours <= kMainNumbers.sharedSchema) {

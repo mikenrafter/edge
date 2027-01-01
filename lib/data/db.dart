@@ -57,6 +57,7 @@ import '../days/core/sleep_profile_policy.dart' show SleepProfilePolicy;
 import '../band/core/device_catalogue.dart'
     show DeviceCategory, categoryOf, kAdapterSignals, kCorosId, kWorkoutArmedSensors;
 import '../band/core/neutral_sample.dart' show NeutralSample;
+import '../band/core/record_clock.dart' show maxDataEdgeSec;
 import '../band/core/signals.dart' show InputSignal;
 import 'transfer_container.dart' show inflateGzip;
 import 'transfer_types.dart';
@@ -428,6 +429,86 @@ class LocalDb {
       newest ??= r;
     }
     return newest;
+  }
+
+  /// The stored sleep-stage segments of one day's [payloadJson].
+  static List<Map<String, Object?>> hypnogramSegments(Object? payloadJson) =>
+      hypnogramRowsOf('', payloadJson);
+
+  static String _sensorPairedCursor(String adapterId) =>
+      'sensor_paired:$adapterId';
+
+  /// The user just paired (or re-paired) workout sensor [id]: it is the newest
+  /// one of its kind until another of them records something. A re-pair does
+  /// not move the row's `last_seen`, which only says when data last arrived.
+  static Future<void> noteSensorPaired(String id, String adapterId) =>
+      setCursor(_sensorPairedCursor(adapterId),
+          '${DateTime.now().millisecondsSinceEpoch ~/ 1000} $id');
+
+  static String _sensorForgottenCursor(String adapterId) =>
+      'ask_forgotten:$adapterId';
+
+  /// The sensors of [adapterId] iOS may already have approved, as upper-case
+  /// remote ids: the paired ones, and the ones the user forgot, oldest first.
+  static Future<({Set<String> paired, List<String> forgotten})> knownSensors(
+      String adapterId) async {
+    final paired = {
+      for (final r in await deviceRows())
+        if (r['adapter_id'] == adapterId)
+          ((r['remote_id'] as String?) ?? '').toUpperCase(),
+    }..remove('');
+    return (
+      paired: paired,
+      forgotten: [
+        for (final id
+            in (await getCursor(_sensorForgottenCursor(adapterId)) ?? '')
+                .split(','))
+          if (id.isNotEmpty) id,
+      ],
+    );
+  }
+
+  /// Remember that the user forgot this sensor. Its iOS approval stays (see
+  /// `AccessorySetup.removeSensor` for why), so the picker has to know not to
+  /// hand it back as the answer to "pair a new one". Best-effort: never fails a
+  /// forget.
+  static Future<void> noteSensorForgotten(
+      String? adapterId, String? remoteId) async {
+    if (adapterId == null || remoteId == null || remoteId.isEmpty) return;
+    try {
+      final id = remoteId.toUpperCase();
+      final ids = (await knownSensors(adapterId)).forgotten
+        ..remove(id)
+        ..add(id);
+      await setCursor(_sensorForgottenCursor(adapterId), ids.join(','));
+    } catch (e) {
+      debugPrint('[ask] could not record a forgotten sensor: $e');
+    }
+  }
+
+  /// The paired workout sensor of [adapterId] to connect next: the newest one,
+  /// or, when [failed] just did not connect, the next one after it (back to the
+  /// newest after the last), so a strap left at home does not block the other.
+  static Future<Map<String, Object?>?> nextSensorRow(String adapterId,
+      {String? failed}) async {
+    final rows = [
+      for (final r in await deviceRows())
+        // A restored row has no handle until it is paired again.
+        if (r['adapter_id'] == adapterId &&
+            ((r['remote_id'] as String?) ?? '').isNotEmpty)
+          r,
+    ];
+    if (rows.isEmpty) return null;
+    final note = (await getCursor(_sensorPairedCursor(adapterId)))?.split(' ');
+    if (note != null && note.length == 2) {
+      final at = int.tryParse(note[0]) ?? 0;
+      final i = rows.indexWhere((r) => r['id'] == note[1]);
+      if (i > 0 && (rows.first['last_seen'] as num) <= at) {
+        rows.insert(0, rows.removeAt(i));
+      }
+    }
+    // Not found (or nothing failed) is -1, so the newest.
+    return rows[(rows.indexWhere((r) => r['id'] == failed) + 1) % rows.length];
   }
 
   /// The active wearable as (device id, adapter id) when one is chosen AND its
@@ -1102,11 +1183,16 @@ class LocalDb {
   /// the band emits across the handshake — never from the link.
   static const String kPrimaryDeviceId = '';
 
-  /// Prefs key holding `[remoteId, wearing, wearing_set_ts]`: an explicit
-  /// wearing choice waiting for the next primary pairing to adopt it. A
+  /// Prefs key holding `[remoteId, wearing, wearing_set_ts]`, repeated once per
+  /// band: a wearing choice waiting for a primary pairing to adopt it. A
   /// forgotten band leaves its own remoteId; a restore onto an install with
   /// no band yet leaves `''`, which whichever band pairs next takes.
   static const String kPendingWornOnPref = 'paired_worn_on';
+
+  /// Prefs key holding `[remoteId, sinceSec]`: the last band paired and when
+  /// it took over from a different one (0 = never replaced one). Survives a
+  /// forget, so re-pairing the same band keeps its charge history.
+  static const String kBandSincePref = 'paired_band_since';
 
   /// The `sync_cursor` name for a per-offloading-device bookmark.
   ///
@@ -1881,6 +1967,10 @@ class LocalDb {
           // existing habit keeps its "every day" behaviour.
           await _addColumnIfMissing(
               db, 'journal_field_def', 'weekdays', 'INTEGER NOT NULL DEFAULT 0');
+        }
+        if (selected.contains(98)) {
+          // Nullable, no backfill: no earlier session kept its pauses.
+          await _ensureSessionPausesColumn(db);
         }
         await plan.remap(db);
         await markBuildLine(db);
@@ -6157,6 +6247,9 @@ class LocalDb {
   static Future<void> _ensureSessionEnteredDistanceColumn(Database db) =>
       _ldbEnsureSessionEnteredDistanceColumn(db);
 
+  static Future<void> _ensureSessionPausesColumn(Database db) =>
+      _ldbEnsureSessionPausesColumn(db);
+
   static Future<void> _ensureSessionSchema(Database db) =>
       _ldbEnsureSessionSchema(db);
 
@@ -7738,12 +7831,21 @@ class LocalDb {
   }) async {
     final db = await instance;
     final rows = await recentBandBatterySamples(limit: lookback);
+    // Every primary band shares one device_id, so an earlier band's rows are
+    // told apart by time only.
+    final since = int.tryParse((await SharedPreferences.getInstance())
+                .getStringList(kBandSincePref)
+                ?.last ??
+            '') ??
+        0;
     final fullCharge = await db.rawQuery(
-      'SELECT MAX(millivolts) AS mv FROM band_battery WHERE charging = 1',
+      'SELECT MAX(millivolts) AS mv FROM band_battery '
+      'WHERE charging = 1 AND ts >= ?',
+      [since],
     );
     final cycleRows = await db.rawQuery(
-      'SELECT COUNT(*) AS n FROM band_events WHERE event_id = ?',
-      [proto.EventId.chargingOn],
+      'SELECT COUNT(*) AS n FROM band_events WHERE event_id = ? AND ts >= ?',
+      [proto.EventId.chargingOn, since],
     );
     final fullChargeMv = (fullCharge.first['mv'] as num?)?.toInt();
     final cycles = (cycleRows.first['n'] as num?)?.toInt() ?? 0;
@@ -10256,16 +10358,19 @@ class LocalDb {
   /// A longer raw export may finish an earlier partial-day snapshot.
   /// Both the preflight and the transaction must compare the same edges.
   static bool importReachesFurther(Map<String, dynamic>? row, int edgeSec,
-      {bool incomplete = false}) {
+      {bool incomplete = false, bool hasProfile = false}) {
     if (row == null) return false;
     final p = SeriesCodec.decodePayloadJson(row['payload_json']);
     if (p == null || p['import_snapshot'] != true) return false;
     final prevEdge = (p['data_edge_sec'] as num?)?.toInt();
     if (prevEdge == null) return false;
-    return edgeSec > prevEdge ||
-        (!incomplete &&
-            p['import_incomplete'] == true &&
-            edgeSec >= prevEdge);
+    if (edgeSec > prevEdge) return true;
+    if (edgeSec < prevEdge) return false;
+    final wasIncomplete = p['import_incomplete'] == true;
+    return (!incomplete && wasIncomplete) ||
+        (hasProfile &&
+            p['import_no_profile'] == true &&
+            (!incomplete || wasIncomplete));
   }
 
   /// True when [dayId] holds a day this device DERIVED ITSELF from real 1 Hz —
@@ -11058,7 +11163,8 @@ class LocalDb {
           srcEdge = Sqflite.firstIntValue(
             await src.rawQuery(
               'SELECT MAX(rec_ts) FROM decoded_onehz '
-              'WHERE rec_ts > 0 AND $kPrimaryBandSourceSql',
+              'WHERE rec_ts > 0 AND rec_ts <= ? AND $kPrimaryBandSourceSql',
+              [maxDataEdgeSec()],
             ),
           );
         } on DatabaseException {
@@ -11862,6 +11968,8 @@ class LocalDb {
       // chart half of every session older than the substrate window.
       'trace_json',
       'trace_samples',
+      // Without it the stop's row write throws.
+      'pauses_json',
     ]);
     expect('sync_ledger', syncLedgerCols, [
       'chunk_id',
@@ -14795,7 +14903,8 @@ class LocalDb {
     final band = await lastDecodedRecTs();
     if (band != null) return band;
     final newest = (await substrateArchiveStats())['newest_to_ts'];
-    return newest is num ? newest.toInt() : null;
+    // Newest bucket dated ahead of now: no usable edge, so evict nothing.
+    return newest is num && newest <= maxDataEdgeSec() ? newest.toInt() : null;
   }
 
   /// `{buckets, bytes, raw_bytes, oldest_from_ts, newest_to_ts}` of the
@@ -14926,7 +15035,7 @@ class LocalDb {
   }
 
   /// The DATA EDGE — the timestamp (epoch seconds) of the last canonical 1 Hz
-  /// record we've durably stored.
+  /// record we've durably stored, ignoring rows dated past [maxDataEdgeSec].
   static Future<int?> lastDecodedRecTs() async {
     final db = await instance;
     return Sqflite.firstIntValue(
@@ -14944,7 +15053,8 @@ class LocalDb {
         // added when a second admitted source actually exists; splitting it now
         // would be two names for one query.
         'SELECT MAX(rec_ts) FROM decoded_onehz '
-        'WHERE rec_ts > 0 AND $kPrimaryBandSourceSql',
+        'WHERE rec_ts > 0 AND rec_ts <= ? AND $kPrimaryBandSourceSql',
+        [maxDataEdgeSec()],
       ),
     );
   }

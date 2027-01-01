@@ -76,10 +76,13 @@ double haversineMeters(double lat1, double lng1, double lat2, double lng2) =>
 /// Total path length in metres over an ordered list of route points.
 /// Implausible segments (a teleport across a recording gap — see
 /// [isImplausibleSegment]) are treated as SEGMENT BREAKS and contribute no
-/// distance, so a signal gap can't inflate the total.
-double totalDistanceMeters(List<RoutePoint> pts) {
+/// distance, so a signal gap can't inflate the total. [breakBefore] is as for
+/// [computeSplits].
+double totalDistanceMeters(List<RoutePoint> pts,
+    {Set<int> breakBefore = const {}}) {
   var sum = 0.0;
   for (var i = 1; i < pts.length; i++) {
+    if (breakBefore.contains(i)) continue;
     final m = haversineMeters(
         pts[i - 1].lat, pts[i - 1].lng, pts[i].lat, pts[i].lng);
     if (isImplausibleSegment(m, pts[i].tsMs - pts[i - 1].tsMs)) continue;
@@ -416,4 +419,51 @@ List<RoutePoint>? clipRouteToSession(
     ];
   }
   return points.length < 2 ? null : points;
+}
+
+/// A route and its heart rate on the session's own clock: [spans] cut out of
+/// the timestamps, no heart rate from inside them, and [breaks] for the
+/// `breakBefore` of [computeSplits] and [totalDistanceMeters].
+({List<RoutePoint> pts, List<HrSample> hr, Set<int> breaks}) withoutPauses(
+    List<RoutePoint> pts, List<HrSample> hr, List<(int, int)> spans) {
+  if (spans.isEmpty) return (pts: pts, hr: hr, breaks: const {});
+  final sorted = [...spans]..sort((a, b) => a.$1.compareTo(b.$1));
+  return (
+    pts: [
+      for (final p in pts)
+        RoutePoint(
+          seq: p.seq,
+          tsMs: p.tsMs - _pausedBefore(p.tsMs, sorted),
+          lat: p.lat,
+          lng: p.lng,
+          alt: p.alt,
+          accuracy: p.accuracy,
+          speed: p.speed,
+        ),
+    ],
+    hr: [
+      for (final h in hr)
+        if (!sorted.any((s) => h.tsMs >= s.$1 && h.tsMs < s.$2))
+          HrSample(tsMs: h.tsMs - _pausedBefore(h.tsMs, sorted), hr: h.hr),
+    ],
+    breaks: touchingPause(pts, spans),
+  );
+}
+
+int _pausedBefore(int ts, List<(int, int)> sorted) {
+  var sum = 0;
+  for (final (a, b) in sorted) {
+    if (a >= ts) break;
+    sum += (b < ts ? b : ts) - a;
+  }
+  return sum;
+}
+
+/// Indexes of fixes whose segment from the previous fix overlaps a pause.
+Set<int> touchingPause(List<RoutePoint> pts, List<(int, int)> spans) {
+  if (spans.isEmpty) return const {};
+  return {
+    for (var i = 1; i < pts.length; i++)
+      if (spans.any((s) => pts[i - 1].tsMs < s.$2 && pts[i].tsMs > s.$1)) i,
+  };
 }

@@ -142,9 +142,9 @@ void main() {
     Future<void> verify(String path, {bool strip = false, bool selected = false}) async {
       final copy = await openDatabase(path, readOnly: true, singleInstance: false);
       try {
-        expect(await copy.getVersion(), 97);
+        expect(await copy.getVersion(), 99);
         expect(await copy.query('build_line'), [
-          {'line': 'rebuild', 'main_schema': 66, 'main_algo': 162, 'our_algo': 164},
+          {'line': 'rebuild', 'main_schema': 67, 'main_algo': 164, 'our_algo': 167},
         ]);
         expect(
           (await copy.query('decoded_onehz', orderBy: 'rec_ts')).map((r) => r['rec_ts']),

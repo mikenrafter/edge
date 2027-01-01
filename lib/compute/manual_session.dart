@@ -1,3 +1,4 @@
+import '../days/core/session_pauses.dart';
 import '../store/core/sampling.dart' show sampleSpansSec, medianGapSec;
 export '../store/core/sampling.dart' show sampleSpansSec, medianGapSec;
 // manual_session.dart — pure scoring for USER-ENTERED workout windows. The
@@ -276,6 +277,10 @@ double? strainFromPerMinuteHr(
 /// own detail screen disagreed with (TS-03a). Null — no age, or an
 /// uncalibrated/unstamped strap — means no zone split and no scored strain or
 /// calories, not a substituted default.
+///
+/// [pauses] are the session's (start, end) epoch-ms pauses, whose samples the
+/// caller already left out: strain minutes are cut from active time, or each
+/// part minute beside a pause would be priced as a whole one.
 ManualSessionStats computeManualSessionStats({
   required List<int> hrTs,
   required List<int> hrBpm,
@@ -287,6 +292,7 @@ ManualSessionStats computeManualSessionStats({
   bool quietSettled = true,
   List<int>? hrCadenceSec,
   int? endSec,
+  List<(int, int)> pauses = const [],
 }) {
   if (hrTs.isEmpty || hrTs.length != hrBpm.length) {
     return const ManualSessionStats();
@@ -335,11 +341,19 @@ ManualSessionStats computeManualSessionStats({
   // as 12 minutes. Their seconds are carried across samples and a minute is
   // emitted per whole 60 s, so a span the window's end clipped to 90 s is
   // 1.5 minutes of the run, not 2. Dense samples keep their minute means.
+  final activeTs = pauses.isEmpty
+      ? wornTs
+      // From the first sample, not the wall minute, so 60 s of work is one
+      // minute wherever in a minute it began.
+      : [
+          for (final t in wornTs)
+            t - wornTs.first - pausedSecIn(pauses, wornTs.first, t),
+        ];
   final perMin = spans == null
-      ? hrPerMinute(wornTs, worn)
+      ? hrPerMinute(activeTs, worn)
       : [
           ...hrPerMinute(
-            [for (var i = 0; i < worn.length; i++) if (caps![i] < 60) wornTs[i]],
+            [for (var i = 0; i < worn.length; i++) if (caps![i] < 60) activeTs[i]],
             [for (var i = 0; i < worn.length; i++) if (caps![i] < 60) worn[i]],
           ),
           ...sparseMinutes(worn, caps!, spans),
@@ -479,8 +493,11 @@ Map<String, dynamic> buildManualSessionRow({
   final id =
       (existing?['id'] as String?) ?? sessionId ?? manualSessionId(startSec);
   final zone = stats.zoneMinutes;
-  // A live session's stored minutes leave its pauses out, and nothing else
-  // records them: carry them over, or a retime counts them as exercise.
+  // With the pauses stored, the ones inside the new window come off it.
+  final spans = pauseSpansOf(existing?['pauses_json']);
+  // Without them (a session from before they were kept), only the stored
+  // minutes say how long it was paused: carry that over, or a retime counts
+  // it as exercise.
   // The minutes are floored, so up to 60 s of difference is not a pause.
   final spanMin = (endSec - startSec) ~/ 60;
   final oldStart = (existing?['start_ts'] as num?)?.toInt();
@@ -493,7 +510,9 @@ Map<String, dynamic> buildManualSessionRow({
   // Where the pause sat is not stored, so a trim can have removed any part of
   // it (Finish tapped long after stopping): there only the old active minutes
   // cap it. A window at least as long as the old one still holds the pause.
-  final durationMin = pausedMin == 0
+  final durationMin = spans.isNotEmpty
+      ? (endSec - startSec - pausedSecIn(spans, startSec, endSec)) ~/ 60
+      : pausedMin == 0
       ? spanMin
       : endSec - startSec >= oldEnd! - oldStart!
           ? spanMin - pausedMin
@@ -531,6 +550,7 @@ Map<String, dynamic> buildManualSessionRow({
       'load_kg': existing['load_kg'],
       'body_kg': existing['body_kg'],
       'entered_distance_m': existing['entered_distance_m'],
+      'pauses_json': existing['pauses_json'],
     },
   };
 }

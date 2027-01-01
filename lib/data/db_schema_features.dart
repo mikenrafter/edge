@@ -322,6 +322,14 @@ Future<void> _ldbEnsureSessionEnteredDistanceColumn(Database db) async {
     await LocalDb._addColumnIfMissing(db, 'sessions', 'entered_distance_m', 'REAL');
 }
 
+/// The pauses of a live session (main v67, ours 98): a JSON list of
+/// [startMs, endMs], written at stop. Kept whole through a retime, so undoing
+/// one finds them again. NULL is "not known": no pause, or a session from
+/// before this.
+Future<void> _ldbEnsureSessionPausesColumn(Database db) async {
+  await LocalDb._addColumnIfMissing(db, 'sessions', 'pauses_json', 'TEXT');
+}
+
 Future<void> _ldbEnsureSessionSchema(Database db) async {
     await LocalDb._addColumnIfMissing(db, 'sessions', 'steps', 'INTEGER');
     await LocalDb._addColumnIfMissing(db, 'sessions', 'hrr_bpm', 'REAL');
@@ -379,6 +387,7 @@ Future<void> _ldbEnsureSessionSchema(Database db) async {
     await LocalDb._ensureSessionTraceColumns(db);
     await LocalDb._ensureSessionLoadColumns(db);
     await LocalDb._ensureSessionEnteredDistanceColumn(db);
+    await LocalDb._ensureSessionPausesColumn(db);
     // Which workout sensors scored a session ([stampSessionSensor]), one row
     // each: a strap serving both heart-rate services can hand the live
     // source from one to the other mid-workout. A side table, not a

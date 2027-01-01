@@ -1,12 +1,12 @@
 // live_splits.dart — PURE: the splits of a route still being recorded, with
-// paused time taken out of every split's clock.
+// paused time taken out of every split's clock, and the same rule for a saved
+// route ([withoutPauses] in route_math.dart).
 //
 // A thin wrapper over [computeSplits]. Pauses (manual and auto) are removed by
 // sliding every later fix back by the paused time before it, and any segment
 // that touches a pause counts no distance, so walking about while paused does
-// not land in a split with no time attached. Saved splits come from the stored
-// route, which does not keep the pause spans, so they still run on wall time:
-// the two agree only when the session had no pause.
+// not land in a split with no time attached. Saved splits do the same with the
+// spans on the session row; a session saved without them runs on wall time.
 
 import 'route_math.dart';
 import 'route_models.dart';
@@ -41,9 +41,9 @@ LiveSplitView liveSplits(
   List<(int, int)> pausedMs = const [],
 }) {
   if (pts.length < 2 || unitMeters <= 0) return LiveSplitView.empty;
-  final shifted = pausedMs.isEmpty ? pts : _slide(pts, pausedMs);
-  final all = computeSplits(shifted, const [],
-      unitMeters: unitMeters, breakBefore: _touchingPause(pts, pausedMs));
+  final active = withoutPauses(pts, const [], pausedMs);
+  final all = computeSplits(active.pts, const [],
+      unitMeters: unitMeters, breakBefore: active.breaks);
   final done = [for (final s in all) if (s.meters >= unitMeters) s];
   final cur = all.isNotEmpty && all.last.meters < unitMeters ? all.last : null;
   final m = cur?.meters ?? 0.0;
@@ -54,35 +54,4 @@ LiveSplitView liveSplits(
     currentSec: t,
     paceSecPerUnit: m >= 100 && t >= 20 ? t / m * unitMeters : null,
   );
-}
-
-List<RoutePoint> _slide(List<RoutePoint> pts, List<(int, int)> spans) {
-  final sorted = [...spans]..sort((a, b) => a.$1.compareTo(b.$1));
-  return [
-    for (final p in pts)
-      RoutePoint(
-        seq: p.seq,
-        tsMs: p.tsMs - _pausedBefore(p.tsMs, sorted),
-        lat: p.lat,
-        lng: p.lng,
-      ),
-  ];
-}
-
-int _pausedBefore(int ts, List<(int, int)> sorted) {
-  var sum = 0;
-  for (final (a, b) in sorted) {
-    if (a >= ts) break;
-    sum += (b < ts ? b : ts) - a;
-  }
-  return sum;
-}
-
-/// Indexes of fixes whose segment from the previous fix overlaps a pause.
-Set<int> _touchingPause(List<RoutePoint> pts, List<(int, int)> spans) {
-  if (spans.isEmpty) return const {};
-  return {
-    for (var i = 1; i < pts.length; i++)
-      if (spans.any((s) => pts[i - 1].tsMs < s.$2 && pts[i].tsMs > s.$1)) i,
-  };
 }

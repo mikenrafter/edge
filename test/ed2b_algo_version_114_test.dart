@@ -7,10 +7,10 @@ import 'package:openstrap_edge/store/core/numbers.dart' show kFoldedMainAlgo;
 void main() {
   // WHY: finalized days need a new version when the analytics pin changes outputs.
   test('ED-2b adoption and workout rest repin name their output changes', () {
-    expect(kFoldedMainAlgo, 162);
+    expect(kFoldedMainAlgo, 164);
     expect(kAlgoVersion, greaterThan(kFoldedMainAlgo));
     // #116 steadyRestingHr moves strain, so 142.
-    expect(kAnalyticsPin, '75219ea76ef7e9ae75d069fcf749af61ae5899ba');
+    expect(kAnalyticsPin, 'f2bb1ff18ddbc2f718b95238e76f6b823bd61242');
     final src = File('lib/store/core/derivation_identity.dart').readAsStringSync();
     final at = src.indexOf('// 121 → 122');
     expect(at, isNonNegative);

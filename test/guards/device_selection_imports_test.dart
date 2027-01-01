@@ -157,7 +157,12 @@ void main() {
       final path = 'lib/ble/$file.dart';
       expect(edges[path], isNot(contains(_canonical)), reason: path);
       if (file != 'slot_comparison') {
-        expect(sources[path], contains('LocalDb.pairedRowOf('), reason: path);
+        // Two workout sensors of one kind can be paired; the row to connect is
+        // the next one in turn.
+        final pick = const {'hrs_link', 'polar_pmd_link'}.contains(file)
+            ? 'LocalDb.nextSensorRow('
+            : 'LocalDb.pairedRowOf(';
+        expect(sources[path], contains(pick), reason: path);
       }
     }
     final repo = parseString(content: sources[_repo]!).unit;

@@ -77,7 +77,7 @@ void main() {
     isA<DatabaseException>().having((e) => e.getResultCode(), 'code', 776),
   );
 
-  Future<void> fixture({int version = 97, bool hot = false}) async {
+  Future<void> fixture({int version = LocalDb.schemaVersion, bool hot = false}) async {
     final db = await LocalDb.instance;
     await db.execute(
       'CREATE TABLE evidence (id INTEGER PRIMARY KEY, value TEXT)',
@@ -139,7 +139,7 @@ os._exit(0)
   Future<void> expectIntact() async {
     expect(LocalDb.lastRebuild, isNull);
     expect(dir.listSync().any((f) => f.path.contains('.unopenable-')), false);
-    await committedRows(await LocalDb.instance, 97);
+    await committedRows(await LocalDb.instance, LocalDb.schemaVersion);
   }
 
   for (final reader in [true, false]) {
@@ -220,14 +220,14 @@ os._exit(0)
     expect(opens[1]['version'], isNull);
     expect(calls.where((e) => e.method == 'closeDatabase'), hasLength(3));
     observe = null;
-    await committedRows(await LocalDb.instance, 97);
+    await committedRows(await LocalDb.instance, LocalDb.schemaVersion);
     expect(LocalDb.lastRebuild, isNull);
   });
 
   test(
     'real hot journal on newer store recovers then refuses with rows intact',
     () async {
-      await fixture(version: 98, hot: true);
+      await fixture(version: LocalDb.schemaVersion + 1, hot: true);
       expect(await LocalDb.inspectStore(path), isA<StoreNewerThanApp>());
       await expectLater(
         LocalDb.instance,
@@ -245,7 +245,7 @@ os._exit(0)
         singleInstance: false,
       );
       try {
-        await committedRows(reader, 98);
+        await committedRows(reader, LocalDb.schemaVersion + 1);
       } finally {
         await reader.close();
       }

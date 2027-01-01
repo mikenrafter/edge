@@ -39,9 +39,11 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../platform/prefs.dart';
+import '../../store/core/reset_gate.dart';
 import '../theme.dart';
 
 /// Required on any card that draws [buildRouteMosaic]'s output.
@@ -237,6 +239,7 @@ ColorFilter _themeFilter(Color bg, Color ink) {
 ColorFilter mapTileFilter(Color bg, Color ink) => _themeFilter(bg, ink);
 
 Directory? _cacheDir;
+int? _cacheGen;
 Future<void>? _cleanup;
 
 @visibleForTesting
@@ -249,7 +252,8 @@ void resetTileCache() {
 }
 
 @visibleForTesting
-Future<File?> tileCacheFile(int z, int x, int y) => _cacheFile(z, x, y);
+Future<File?> tileCacheFile(int z, int x, int y, {int? resetGen}) =>
+    _cacheFile(z, x, y, resetGen: resetGen);
 
 // Drop tiles cached before the `carto_` prefix; nothing reads them now.
 Future<void> _dropOldTiles(Directory d) async {
@@ -262,15 +266,23 @@ Future<void> _dropOldTiles(Directory d) async {
   }
 }
 
-Future<File?> _cacheFile(int z, int x, int y) async {
+Future<File?> _cacheFile(int z, int x, int y, {int? resetGen}) async {
   try {
+    // "Delete everything" removes the folder with the other registered ones
+    // (purgeResetFiles): which tiles are here says where the routes were. The
+    // next tile after it makes the folder again.
+    if (_cacheGen != ResetGate.generation) _cacheDir = null;
     if (_cacheDir == null) {
-      final d = Directory('${(await getTemporaryDirectory()).path}/osm_tiles')
+      final tmp = await getTemporaryDirectory();
+      // "Delete everything" ran meanwhile: don't make the folder again.
+      if (resetGen != null && ResetGate.changedSince(resetGen)) return null;
+      final d = Directory(p.join(tmp.path, 'osm_tiles'))
         ..createSync(recursive: true);
       // Set before the cleanup and don't wait on it, so a second caller
       // doesn't rescan and the first tile isn't held up.
       if (_cacheDir == null) {
         _cacheDir = d;
+        _cacheGen = ResetGate.generation;
         _cleanup = _dropOldTiles(d).catchError((_) {});
       }
     }
@@ -284,8 +296,10 @@ Future<File?> _cacheFile(int z, int x, int y) async {
   }
 }
 
-Future<ui.Image?> _tile(int z, int x, int y, http.Client client) async {
-  final f = await _cacheFile(z, x, y);
+Future<ui.Image?> _tile(
+    int z, int x, int y, http.Client client, int resetGen) async {
+  final f = await _cacheFile(z, x, y, resetGen: resetGen);
+  if (ResetGate.changedSince(resetGen)) return null;
   try {
     if (f != null && f.existsSync() && f.lengthSync() > 0) {
       return await decodeImageFromList(f.readAsBytesSync());
@@ -299,6 +313,7 @@ Future<ui.Image?> _tile(int z, int x, int y, http.Client client) async {
             headers: const {'User-Agent': kTileUserAgent})
         .timeout(Motion.tick * 8);
     if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
+    if (ResetGate.changedSince(resetGen)) return null;
     try {
       f?.writeAsBytesSync(res.bodyBytes);
     } catch (_) {/* cache is best-effort */}
@@ -407,6 +422,7 @@ Future<RouteMosaic?> buildRouteMosaic(
   // the user has said it may.
   if (!mapTilesAllowed) return null;
   if (geo.length < 2 || width <= 0 || height <= 0) return null;
+  final resetGen = ResetGate.generation;
 
   final unroll = unrollLng(geo.map((g) => g.$2));
   final pts = [for (final (lat, lng) in geo) (lat, unroll(lng))];
@@ -452,13 +468,17 @@ Future<RouteMosaic?> buildRouteMosaic(
     // [_maxParallel] at a time, and stop at the first failure: the card needs
     // every tile, so there is nothing to gain from asking for the rest.
     // Consent is re-read per batch: switching the map off mid-fetch stops the
-    // requests, and the incomplete mosaic is dropped below.
+    // requests, and the incomplete mosaic is dropped below. So does "Delete
+    // everything": a later batch would make the deleted tile folder again.
     for (var i = 0;
-        i < want.length && !missing && mapTilesAllowed;
+        i < want.length &&
+            !missing &&
+            mapTilesAllowed &&
+            !ResetGate.changedSince(resetGen);
         i += _maxParallel) {
       await Future.wait([
         for (final (x, y) in want.skip(i).take(_maxParallel))
-          _tile(z, (x % n + n) % n, y, client).then((img) {
+          _tile(z, (x % n + n) % n, y, client, resetGen).then((img) {
             if (img == null) {
               missing = true;
             } else {

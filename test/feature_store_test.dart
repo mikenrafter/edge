@@ -110,7 +110,7 @@ void main() {
       LocalDb.lastRebuild = null;
       final next = await LocalDb.instance;
       expect(LocalDb.lastRebuild, isNull);
-      expect(await next.getVersion(), 97);
+      expect(await next.getVersion(), LocalDb.schemaVersion);
       expect(await next.query('build_line'), marker);
       expect((await next.query('dev_log')).single, {
         'id': 1, 'at_ms': 1234, 'stage': null, 'outcome': null,

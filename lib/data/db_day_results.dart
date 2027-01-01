@@ -22,7 +22,8 @@ bool _ldbAdvancesRawSnapshot(
   final edge = incoming?['data_edge_sec'];
   return incoming?['import_snapshot'] == true && edge is int &&
       LocalDb.importReachesFurther(frozen, edge,
-          incomplete: incoming?['import_incomplete'] == true);
+          incomplete: incoming?['import_incomplete'] == true,
+          hasProfile: incoming?['import_no_profile'] != true);
 }
 
 Future<void> _ldbPutMetricSeriesValue(

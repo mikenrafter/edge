@@ -49,6 +49,7 @@ import 'package:openstrap_edge/data/activity_store.dart';
 import 'package:openstrap_edge/days/core/activity_kind.dart' show ActivityKind;
 import 'package:openstrap_edge/data/series_codec.dart';
 import 'package:openstrap_edge/data/db.dart';
+import 'package:openstrap_edge/store/core/numbers.dart' show kFoldedMainAlgo;
 import 'package:openstrap_edge/data/models.dart' show RawRecord, Sample;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -189,7 +190,9 @@ Future<void> _seedHistory(String family) async {
 }
 
 /// `sessions` columns only a person fills in, never the derive.
-const _typedOnSession = {'load_kg', 'body_kg', 'entered_distance_m'};
+const _typedOnSession = {
+  'load_kg', 'body_kg', 'entered_distance_m', 'pauses_json', //
+};
 
 /// Everything the derive stored for the window, wall-clock stamps
 /// (`computed_at` and the like) dropped: those are when, not what.
@@ -389,12 +392,12 @@ void main() {
         expect(file.existsSync(), isTrue,
             reason: '${file.path} is missing; see the header.');
         final golden = jsonDecode(file.readAsStringSync());
-        // Compare the combined build against main’s 162 fixtures, normalizing only the calculation number.
+        // Compare the combined build against main’s own fixtures, normalizing only the calculation number.
         final folded = Map<String, dynamic>.of(snap);
         for (final table in ['day_result', 'metric_series_version', 'wake_day_features']) {
           final rows = (snap[table] as List).cast<Map<String, dynamic>>();
-          for (final row in rows) {expect(row['algo_version'], 164);}
-          folded[table] = [for (final row in rows) {...row, 'algo_version': 162}];
+          for (final row in rows) {expect(row['algo_version'], kAlgoVersion);}
+          folded[table] = [for (final row in rows) {...row, 'algo_version': kFoldedMainAlgo}];
         }
         expect(_firstDiff(_comparable(folded), _comparable(golden), r'$'),
             isNull,

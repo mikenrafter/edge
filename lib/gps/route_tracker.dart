@@ -118,6 +118,15 @@ class RouteTracker {
   /// Cumulative distance in metres.
   final ValueNotifier<double> distanceMeters = ValueNotifier<double>(0);
 
+  /// [distanceMeters] less what was covered in [pausedMs], (start, end)
+  /// epoch-ms spans.
+  // ponytail: walks the whole route per read once there is a pause; cache
+  // per fix if a long ride shows it.
+  double distanceWithout(List<(int, int)> pausedMs) => pausedMs.isEmpty
+      ? distanceMeters.value
+      : rmath.totalDistanceMeters(points,
+          breakBefore: rmath.touchingPause(points, pausedMs));
+
   /// Smoothed instantaneous speed (m/s) — see [rmath.emaSpeed]. Null until the
   /// first usable fix (platform speed or a fallback derived from two fixes).
   final ValueNotifier<double?> currentSpeedMps = ValueNotifier<double?>(null);

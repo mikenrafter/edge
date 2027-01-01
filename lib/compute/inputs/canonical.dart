@@ -22,6 +22,7 @@ import '../../band/core/device_catalogue.dart'
         categoryOf,
         declaredSignals,
         kDeviceRmssdFamilies;
+import '../../band/core/record_clock.dart' show maxDataEdgeSec;
 import '../../band/core/metric_class.dart' show MetricClass;
 import '../../band/core/wearable_mask.dart' as mask;
 import '../../band/core/signals.dart' show InputSignal;
@@ -739,8 +740,9 @@ Future<int?> wearableLastTs() async {
   final wearable = await activeWearable();
   if (wearable == null) return null;
   final byDay = await wearableRecTsMaxByDay(wearable);
-  if (byDay.isEmpty) return null;
-  return byDay.values.reduce(math.max);
+  final cap = maxDataEdgeSec();
+  final usable = byDay.values.where((t) => t <= cap);
+  return usable.isEmpty ? null : usable.reduce(math.max);
 }
 
 /// Our own night off a sparse watch's HR, for the day `[dayStart, dayEnd)`

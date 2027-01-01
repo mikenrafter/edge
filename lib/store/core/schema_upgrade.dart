@@ -27,7 +27,8 @@ class SchemaStep {
 }
 
 /// Keep each body in LocalDb's sequential ladder; this is its single inventory.
-/// Main never shipped steps 15 or 37. Our first marker is step 97.
+/// Main never shipped steps 15 or 37. Our markers, with no body, are steps
+/// 97 and 99: a build's number is always above the main numbers it folds.
 const kSchemaSteps = [
   SchemaStep(2, main: 2), SchemaStep(3, main: 3),
   SchemaStep(4, main: 4), SchemaStep(5, main: 5),
@@ -61,6 +62,7 @@ const kSchemaSteps = [
   SchemaStep(62, main: 62), SchemaStep(63, main: 63),
   SchemaStep(64, main: 64), SchemaStep(65, main: 65),
   SchemaStep(66, main: 66), SchemaStep(97),
+  SchemaStep(98, main: 67), SchemaStep(99),
 ];
 
 List<int> schemaStepsToRun({

@@ -28,7 +28,6 @@ final class StoredFolder {
 
 const _cacheRoots = {
   'root.path', 'tmp.path', '(await getTemporaryDirectory())',
-  r'${(await getTemporaryDirectory()).path}',
 };
 final _tempSuffix = RegExp(r'^[a-zA-Z0-9]{6}$');
 
@@ -75,6 +74,14 @@ const storedFolders = [
     'tmp.path/db_share',
     _temp,
     'Manual exports',
+  ),
+  // Outside the cache, so the OS cannot empty it. Reset deletes it first, by
+  // dropHeldNoopImports.
+  StoredFolder(
+    'import/held_noop_import.dart',
+    'support.path/held_imports',
+    _temp,
+    'NOOP imports waiting for a profile',
   ),
   StoredFolder(
     'import/import_container.dart',
@@ -146,7 +153,7 @@ const storedFolders = [
   ),
   StoredFolder(
     'ui2/activity/tiles.dart',
-    r'${(await getTemporaryDirectory()).path}/osm_tiles',
+    'tmp.path/osm_tiles',
     StoredKind.rebuilt,
     'Map tiles',
   ),

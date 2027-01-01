@@ -43,6 +43,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
 import '../compute/derivation_engine.dart';
 import '../compute/profile.dart';
 import '../data/storage_operation.dart';
@@ -52,6 +56,8 @@ import 'noop_backup_import.dart';
 import 'noop_ingest.dart';
 
 export 'noop_ingest.dart' show StepRun, RowOrder;
+
+part 'held_noop_import.dart';
 
 /// Last path segment, for error messages (avoids a `package:path` import just
 /// for this one use).

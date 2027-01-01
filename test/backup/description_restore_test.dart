@@ -172,7 +172,7 @@ void main() {
       final before = await File(source).readAsBytes();
       final db = await LocalDb.instance;
       final live = File(db.path);
-      await db.setVersion(98);
+      await db.setVersion(LocalDb.schemaVersion + 1);
       await LocalDb.close();
       final original = await live.readAsBytes();
       final operation = LocalDb.restoreStoreCopy(source,

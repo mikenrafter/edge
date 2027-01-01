@@ -234,6 +234,18 @@ class SyncController {
     return true;
   }
 
+  /// The end of a background wake. A bond-refusal pause leaves nothing armed,
+  /// and iOS suspends the supervisor's timer with the process, so a pause that
+  /// has run its time is cleared here and recovery goes back up. A band that
+  /// still refuses the key pauses again after the same few attempts.
+  Future<void> onWakeDone() async {
+    if (_isDisposed || _reconnecting || !device.autoReconnectPaused) return;
+    if (engine.refreshAutoReconnectPause() || !_wantsRecovery) return;
+    _log('[RECONNECT] pause over at a background wake — re-arming.');
+    await _armRecovery();
+    unawaited(_reconnectAfterOpen());
+  }
+
   bool get _wantsRecovery =>
       _keepAlive &&
       background &&
@@ -625,6 +637,7 @@ class SyncController {
     PairedDevice candidate, {
     required Future<void> Function() confirm,
     String? replacingRemoteId,
+    Future<void> Function()? beforeDisconnect,
     Future<void> Function()? prepare,
     void Function()? onStarted,
   }) async {
@@ -660,6 +673,8 @@ class SyncController {
         _reconnecting = false;
         _attemptStartedAt = null;
         engine.clearReconnecting();
+        await beforeDisconnect?.call();
+        if (!current()) return false;
         await engine.disconnect();
         // The old band's sync burst wakes within a poll interval of the
         // teardown. If the candidate connected first it could reach its loop
@@ -977,6 +992,7 @@ class SyncController {
     final retired = _reconnectRetired = Completer<void>();
     bool current() => _keepAlive && generation == _reconnectGeneration;
     IosBleRestore.reconnectWake = onRestoreWake;
+    IosBleRestore.wakeDone = onWakeDone;
     BandOwnership.markForegroundIntent(true);
     _log('[OWNERSHIP] reconnect intent on (${BandOwnership.debugState})');
     try {

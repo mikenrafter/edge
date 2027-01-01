@@ -203,6 +203,11 @@ class WorkoutController {
   // the live-session screen shows steps FOR THIS WORKOUT (not since connection).
   int? _workoutRawBase;
 
+  /// The raw total when the open pause began, null while running. Steps past
+  /// it are not the workout's: the resume moves [_workoutRawBase] over them.
+  // ponytail: seen by the 1 Hz tick, so a pause edge is up to a second off.
+  int? _pausedRaw;
+
   /// The debounced HR-zone-crossing watch for the active session, or null
   /// when [zoneAlertEnabled] was off at start (or the session has none —
   /// same "session-scoped, reset on both teardown paths" shape as
@@ -363,10 +368,13 @@ class WorkoutController {
   }
 
   /// Distance the live route recorder has measured, km. Null when no route is
-  /// being recorded — which is not the same as zero.
+  /// being recorded — which is not the same as zero. Metres covered while
+  /// paused are left out, as the steps and the clock leave them out.
   double? get liveDistanceKm {
     final rt = _routeTracker;
-    return rt == null ? null : rt.distanceMeters.value / 1000;
+    if (rt == null) return null;
+    return rt.distanceWithout(LiveDraft.current?.pauseSpansMs ?? const []) /
+        1000;
   }
 
   /// Whether a route recorder is actually running and taking fixes — as
@@ -403,7 +411,7 @@ class WorkoutController {
             nowMs - last > _kWorkoutImuGapMs)) {
       return null;
     }
-    final raw = _liveRaw() - _workoutRawBase!;
+    final raw = (_pausedRaw ?? _liveRaw()) - _workoutRawBase!;
     return raw > 0 ? (raw * ana.StepParams.gain).round() : 0;
   }
 
@@ -431,7 +439,9 @@ class WorkoutController {
   /// A completed 60 s pedometer chunk's step count, banked for the session's
   /// cadence. Workout-scoped: dropped when no workout is active.
   void addWorkoutMinuteSteps(int minuteSteps) {
-    if (activeWorkout != null && _workoutMinuteSteps.length < 720) {
+    if (activeWorkout != null &&
+        _pausedRaw == null &&
+        _workoutMinuteSteps.length < 720) {
       _workoutMinuteSteps.add(minuteSteps);
     }
   }
@@ -445,8 +455,9 @@ class WorkoutController {
   /// through the reset. Call BEFORE the counter is zeroed.
   void rebaseWorkoutSteps() {
     if (activeWorkout != null && _workoutRawBase != null) {
-      final accruedRaw = _liveRaw() - _workoutRawBase!;
+      final accruedRaw = (_pausedRaw ?? _liveRaw()) - _workoutRawBase!;
       _workoutRawBase = accruedRaw > 0 ? -accruedRaw : 0;
+      if (_pausedRaw != null) _pausedRaw = 0;
     }
   }
 
@@ -456,6 +467,7 @@ class WorkoutController {
     _autoPausePolicy = null;
     _workoutSensor = null;
     _workoutRawBase = null;
+    _pausedRaw = null;
     _workoutSawSamples = false;
     _workoutLastGaitMs = null;
     _workoutStepsGap = false;
@@ -871,7 +883,8 @@ class WorkoutController {
   /// action was the detail screen's unconditional delete button ("can't stop
   /// workout, only delete"). Called once from [_init].
   ///
-  /// - Recent (<= [_kMaxLiveWorkoutAgeMs] old): genuinely resumable —
+  /// - Recent (started, or last ticked, <= [_kMaxLiveWorkoutAgeMs] ago):
+  ///   genuinely resumable —
   ///   rehydrate `activeWorkout` so the normal "hold to finish" flow works
   ///   again. Live per-second tallies (calories, strain, zone minutes) can't
   ///   be reconstructed from a single DB row, so they restart from zero going
@@ -917,7 +930,24 @@ class WorkoutController {
       for (final row in rows) {
         final startSec = (row['start_ts'] as num?)?.toInt();
         final ageMs = startSec == null ? null : nowMs - startSec * 1000;
-        if (!resumed && ageMs != null && ageMs >= 0 && ageMs <= _kMaxLiveWorkoutAgeMs) {
+        var recent =
+            ageMs != null && ageMs >= 0 && ageMs <= _kMaxLiveWorkoutAgeMs;
+        // A long hike or ride: started past the ceiling, but its last snapshot
+        // says it was still going. Best-effort, an unreadable one is not.
+        if (!resumed &&
+            ageMs != null &&
+            ageMs > _kMaxLiveWorkoutAgeMs &&
+            row['end_ts'] == null) {
+          try {
+            final tick = (await LocalDb.liveWorkoutTally(
+                row['id'] as String? ?? ''))?['updated_ts'];
+            final quietMs = tick is num ? nowMs - tick.toInt() : -1;
+            recent = quietMs >= 0 && quietMs <= _kMaxLiveWorkoutAgeMs;
+          } catch (_) {}
+          // The read is one more wait a new session can start in.
+          if (activeWorkout != null) return;
+        }
+        if (!resumed && recent) {
           resumed = true;
           final startMs = startSec! * 1000;
           final id = row['id'] as String? ?? 'w$startMs';
@@ -1064,14 +1094,19 @@ class WorkoutController {
           final carried =
               _carriedFromDraft(row['type'] as String?, startTs * 1000);
           final activity = activityByName(row['type'] as String?);
+          final draft =
+              activity == null ? null : _draftFor(activity, startTs * 1000);
+          final endAt = DateTime.fromMillisecondsSinceEpoch(finalEndTs * 1000);
+          final pausesJson = _pausesJson(draft, tapped ?? endAt);
           final done = <String, Object?>{
             ...row,
-            if (tapped != null)
+            if (tapped != null || pausesJson != null)
               'duration_min': _clockSince(
                 DateTime.fromMillisecondsSinceEpoch(startTs * 1000),
-                tapped,
-                activity == null ? null : _draftFor(activity, startTs * 1000),
+                tapped ?? endAt,
+                draft,
               ).inMinutes,
+            'pauses_json': ?pausesJson,
             if (carried != null && row['load_kg'] == null)
               'load_kg': carried.loadKg,
             if (carried != null && row['body_kg'] == null)
@@ -1211,6 +1246,7 @@ class WorkoutController {
     final snap = _StopSnapshot(
       at: now,
       elapsed: _sessionClock(w, now),
+      pausesJson: _pausesJson(LiveDraft.current, now),
       steps: failed != null
           ? failed.steps
           : _workoutStepsMeasuredAt(now.millisecondsSinceEpoch),
@@ -1341,7 +1377,7 @@ class WorkoutController {
     if (id != null) unawaited(_maybeStartRouteTracking(id, w.type));
   }
 
-  Future<void> _stopWorkoutOnce([_StopSnapshot? snap]) async {
+  Future<void> _stopWorkoutOnce(_StopSnapshot snap) async {
     final w = activeWorkout;
     if (w == null) return;
     // "Delete everything" can run while the teardown below is awaiting:
@@ -1353,16 +1389,16 @@ class WorkoutController {
         !identical(activeWorkout, w) || ResetGate.changedSince(resetGen);
     // Step coverage is judged at the moment of stop: the teardown awaited
     // below can take long enough to look like an accel gap that never happened.
-    final stopMs = (snap?.at ?? DateTime.now()).millisecondsSinceEpoch;
+    final stopMs = snap.at.millisecondsSinceEpoch;
     // Read before the teardown awaits below: the recovery check compares the
     // heart rate a minute later against this one.
-    final hrAtStop = snap != null ? snap.hr : _liveHrFresh();
+    final hrAtStop = snap.hr;
     // The step count too, before the flushes: steps taken while they wait are
     // not this session's. The computed count, not the raw total, which a
     // reconnect can rebase underneath a captured one. Nullable: an unmeasured
     // workout must leave the column unset rather than bank a zero that reads
     // as "you took no steps".
-    final wSteps = snap != null ? snap.steps : _workoutStepsMeasuredAt(stopMs);
+    final wSteps = snap.steps;
     _workoutTimer?.cancel();
     _workoutTimer = null;
     // Stop GPS route recording and AWAIT the buffered-tail flush before the
@@ -1400,13 +1436,12 @@ class WorkoutController {
     _setWorkoutActive(false);
     // Off the clock, not the last tick: a session finished while still paused
     // after a relaunch has never ticked, and its elapsed is still zero.
-    w.elapsed = snap?.elapsed ??
-        _sessionClock(w, DateTime.fromMillisecondsSinceEpoch(stopMs));
+    w.elapsed = snap.elapsed;
     // Nullable for the same reason `steps` below is: an unanchored profile
     // means this session was never costed, and a 0 in the column reads as
     // "burned nothing" rather than "not measured".
     final finalKcal = w.caloriesOrNull;
-    final wCadence = snap != null ? snap.cadence : _measuredCadence();
+    final wCadence = snap.cadence;
     // Persist the finalized session before clearing the live state. zone_min =
     // the per-zone seconds the 1 Hz tick accumulated (Z1..Z5, minutes).
     final id = w.workoutId ?? 'w${w.startTime.millisecondsSinceEpoch}';
@@ -1455,6 +1490,7 @@ class WorkoutController {
       'strain': w.strain,
       'max_hr': w.maxHrSeen > 0 ? w.maxHrSeen : null,
       'duration_min': w.elapsed.inMinutes,
+      'pauses_json': snap.pausesJson,
       'zone_min_json': jsonEncode(
         zoneMin.any((v) => v > 0) ? zoneMin : const <num>[],
       ),
@@ -1716,6 +1752,17 @@ class WorkoutController {
   Duration _sessionClock(LiveWorkoutState w, DateTime now) =>
       _clockSince(w.startTime, now, LiveDraft.current);
 
+  /// The pauses of [d] up to [end], as `sessions.pauses_json` keeps them. Null
+  /// without one.
+  static String? _pausesJson(LiveDraft? d, DateTime end) {
+    final endMs = end.millisecondsSinceEpoch;
+    final spans = [
+      for (final (a, b) in d?.pauseSpansMs ?? const <(int, int)>[])
+        if (a < endMs) [a, math.min(b, endMs)],
+    ];
+    return spans.isEmpty ? null : jsonEncode(spans);
+  }
+
   /// [_sessionClock] for a session that is not live, with its own draft.
   Duration _clockSince(DateTime start, DateTime now, LiveDraft? d) {
     // A pause that began after [now] (a stop tapped earlier) takes nothing off.
@@ -1835,6 +1882,7 @@ class WorkoutController {
     _autoPauseTick(w, now);
     final pausedAt = LiveDraft.current?.pausedAt;
     if (pausedAt != null) {
+      _pausedRaw ??= _liveRaw();
       // The quiet stretch restarts at the pause and again at resume, but a
       // pause left running is still a forgotten session: it gets asked about.
       if (w.idleWatch.onPausedTick(now, pausedAt)) {
@@ -1847,6 +1895,12 @@ class WorkoutController {
         _pushLiveActivity(w, null, now, paused: true);
       }
       return;
+    }
+    final pausedRaw = _pausedRaw;
+    if (pausedRaw != null) {
+      final base = _workoutRawBase;
+      if (base != null) _workoutRawBase = base + _liveRaw() - pausedRaw;
+      _pausedRaw = null;
     }
     // [liveHr], not `device.liveHr`: a reading that is stale or arriving from a
     // band that has dropped is NOT a measurement of this second, and billing it
@@ -2518,12 +2572,14 @@ class _StopSnapshot {
   const _StopSnapshot({
     required this.at,
     required this.elapsed,
+    required this.pausesJson,
     required this.steps,
     required this.cadence,
     required this.hr,
   });
   final DateTime at;
   final Duration elapsed;
+  final String? pausesJson;
   final int? steps;
   final int? cadence;
   final int? hr;

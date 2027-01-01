@@ -2056,4 +2056,22 @@ library;
 // 163 → 164: combine rebuild 159 with legacy main 159–162 (mapped to
 // 160–163). Keep the rebuild lineage and adopt wearable sleep continuity,
 // the still-minute HR dip, workout and staging changes, and motion-checked HRV.
-const int kAlgoVersion = 164;
+// 162 → 163: WHOOP 5 walks counted by the band's own step counter now add
+// walking calories (`calories`, `calories_total`), and its ticks in minutes the
+// night scored asleep are no longer steps. `skin_temp_z` is
+// scored against a spread of at least 0.25 °C on every family that stores
+// centi-degrees, not 0.01. `sdnn_window`
+// leaves out the over-counted windows the headline RMSSD already drops. A band
+// span partly inside a still phone hour keeps only its part outside it, so
+// `steps` can move on those days. Gen4 moves only through the last two.
+// 163 → 164: analytics repin to #181. Resting HR, the sleeping low and the HR dip skip readings with no
+// heartbeats behind them (`beatBackedHr`), so a loose band's false low stretch
+// no longer sets `rhr` and lifts `readiness`. An HR-led night banked while its
+// dip was still going at the end of the data gives way to a night that ends
+// later, even a shorter one, so a mid-night sync can no longer hold the day on
+// the evening before. Nights without either keep their numbers.
+// 166 → 167: combine rebuild 164 with legacy main 163–164 (mapped to 165–166).
+// The two entries above use main's own numbers. Adopts WHOOP 5 walking calories
+// and asleep ticks, the 0.25 °C skin temperature spread, the sdnn_window guard,
+// split phone hours, beat-backed resting HR and the longer overnight window.
+const int kAlgoVersion = 167;

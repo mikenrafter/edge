@@ -17,10 +17,10 @@ const folded = MainNumbers(
 
 void main() {
   test('D1 own numbers start above the shared main lineage', () {
-    expect(kStoreSchemaVersion, 97);
-    expect(kAlgoVersion, 164);
-    expect(kFoldedMainSchema, 66);
-    expect(kFoldedMainAlgo, 162);
+    expect(kStoreSchemaVersion, 99);
+    expect(kAlgoVersion, 167);
+    expect(kFoldedMainSchema, 67);
+    expect(kFoldedMainAlgo, 164);
     expect(kMainNumbers.mergeBase,
         'a685276fab4f76264a7cd9ba5d6c4f646525baf3');
     expect(numberProblems(kMainNumbers), isEmpty);
@@ -28,16 +28,17 @@ void main() {
 
   final rows = <(String, int, String?, int, Type?)>[
     ('new', 0, null, 0, null),
-    ('ours', 97, 'rebuild', 159, null),
-    ('older ours', 96, 'rebuild', 158, null),
-    ('newer schema', 98, 'rebuild', 159, StoreNewerThanApp),
-    ('newer algorithm only', 97, 'rebuild', 165, StoreNewerThanApp),
+    ('ours', 99, 'rebuild', 167, null),
+    ('older ours', 97, 'rebuild', 164, null),
+    ('newer schema', 100, 'rebuild', 167, StoreNewerThanApp),
+    ('newer algorithm only', 99, 'rebuild', 168, StoreNewerThanApp),
     ('legacy main', 1, null, 1, null),
-    ('current main', 66, null, 162, null),
-    ('main backup', 66, null, 157, null),
-    ('unmerged main calculation', 66, null, 163, StoreUnknown),
-    ('unmerged main schema', 67, null, 158, StoreUnknown),
-    ('same number without our marker', 97, null, 158, StoreUnknown),
+    ('current main', 67, null, 164, null),
+    ('older main', 66, null, 162, null),
+    ('main backup', 67, null, 157, null),
+    ('unmerged main calculation', 67, null, 165, StoreUnknown),
+    ('unmerged main schema', 68, null, 158, StoreUnknown),
+    ('same number without our marker', 99, null, 158, StoreUnknown),
     ('unknown marker', 66, 'other', 158, StoreUnknown),
   ];
   for (final row in rows) {

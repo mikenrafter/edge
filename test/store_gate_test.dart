@@ -7,6 +7,7 @@ import 'package:openstrap_edge/app_owners.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/transaction_hooks.dart';
 import 'package:openstrap_edge/store/store_gate.dart';
+import 'package:openstrap_edge/store/core/derivation_identity.dart';
 import 'package:openstrap_edge/store/core/numbers.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
 import 'package:openstrap_edge/store/core/transaction_scope.dart';
@@ -67,15 +68,15 @@ void main() {
           shape == 'pilot'
               ? 96
               : shape == 'unknown'
-              ? 67
-              : 97,
+              ? kFoldedMainSchema + 1
+              : kStoreSchemaVersion,
           line: shape.startsWith('newer') ? 'rebuild' : null,
-          algo: shape == 'newer-algo' ? 165 : 159,
+          algo: shape == 'newer-algo' ? kAlgoVersion + 1 : 159,
           pilot: shape == 'pilot',
         );
         if (shape == 'newer') {
           final db = await openDatabase(path, singleInstance: false);
-          await db.setVersion(98);
+          await db.setVersion(kStoreSchemaVersion + 1);
           await db.close();
         }
         final before = File(path).readAsBytesSync();
@@ -96,9 +97,9 @@ void main() {
     );
   }
   test('D2 newer own build takes priority over its newer main metadata', () async {
-    await fixture(98,line:'rebuild',algo:160);
+    await fixture(kStoreSchemaVersion+1,line:'rebuild',algo:160);
     final db=await openDatabase(path,singleInstance:false);
-    await db.update('build_line',{'main_schema':67,'main_algo':161});
+    await db.update('build_line',{'main_schema':kFoldedMainSchema+1,'main_algo':161});
     await db.close();
     expect(await gate.open(),isA<StoreNewerThanApp>());
     expect(LocalDb.lastRebuild,isNull);
@@ -115,12 +116,12 @@ void main() {
       expect(await (await LocalDb.instance).query('build_line'),hasLength(1));
     });
   }
-  for(final (version,changed) in [(66,false),(66,true),(67,false),(67,true)]) {
+  for(final (version,changed) in [(67,false),(67,true),(68,false),(68,true)]) {
     test('S3 unmarked schema$version changed day_result=$changed stays untouched', () async {
       final db=await openDatabase(path,singleInstance:false);
       await db.setVersion(version);
       await db.execute('CREATE TABLE day_result (day_id TEXT, ${changed?"algorithm":"algo_version"} INTEGER)');
-      await db.execute("INSERT INTO day_result VALUES ('2026-12-27',163)");
+      await db.execute("INSERT INTO day_result VALUES ('2026-12-27',${kFoldedMainAlgo+1})");
       await db.close();
       final before=File(path).readAsBytesSync();
       expect(await gate.open(),isA<StoreUnknown>());
@@ -144,7 +145,7 @@ void main() {
     final db = await LocalDb.instance;
     expect(await db.getVersion(), kStoreSchemaVersion);
     expect(await db.query('build_line'), [
-      {'line': 'rebuild', 'main_schema': 66, 'main_algo': 162, 'our_algo': 164},
+      {'line': 'rebuild', 'main_schema': 67, 'main_algo': 164, 'our_algo': 167},
     ]);
   });
   test(

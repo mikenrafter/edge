@@ -14,6 +14,7 @@ const _parts = {
     'CreateLabTables', 'CreateBreathingSessions', 'EnsureBreathingWindowColumns',
     'CreateStrengthTables', 'CreateUserTables', 'EnsureSessionTraceColumns',
     'EnsureSessionLoadColumns', 'EnsureSessionEnteredDistanceColumn',
+    'EnsureSessionPausesColumn',
     'EnsureSessionSchema', 'CreateWorkoutSuggestions', 'CreateWorkoutRoute',
     'CreateWorkoutSplit',
   ],
@@ -39,6 +40,12 @@ void main() {
     ]);
     expect(incoming.exitCode, 0);
     final coach = _methods(parseString(content: incoming.stdout as String).unit);
+    // Main's step 67 added the pauses column, and the session schema calls it.
+    final refold = Process.runSync('git', [
+      'show', '7d36070ac5d32a4f0256e1b76e794eca8d71e5cd:$_db',
+    ]);
+    expect(refold.exitCode, 0);
+    final pauses = _methods(parseString(content: refold.stdout as String).unit);
     final unit = parseString(content: File(_db).readAsStringSync()).unit;
     final after = _methods(unit);
     expect(unit.directives.whereType<PartDirective>().map((d) => d.uri.stringValue),
@@ -59,7 +66,17 @@ void main() {
         final params = s == 'EnsureCoachViews' ? ', String servedDayJoin' : '';
         expect(after[name]!.body.toSource(), '=> $target(db$args);');
         expect(f.parameters!.toSource(), '(Database db$params)');
-        final original = (s == 'EnsureCoachViews' ? coach : before)[name]!.body.toSource();
+        var original = switch (s) {
+          'EnsureCoachViews' => coach,
+          'EnsureSessionPausesColumn' => pauses,
+          _ => before,
+        }[name]!.body.toSource();
+        if (s == 'EnsureSessionSchema') {
+          const last = 'await _ensureSessionEnteredDistanceColumn(db);';
+          expect(original, contains(last));
+          original = original.replaceFirst(
+              last, '$last await _ensureSessionPausesColumn(db);');
+        }
         final extracted = f.body.toSource().replaceAll('LocalDb._', '_')
             .replaceAll('servedDayJoin', '_servedDayJoin');
         expect(extracted, original, reason: name);

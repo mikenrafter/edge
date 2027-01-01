@@ -11,8 +11,11 @@ import 'package:openstrap_edge/app_owners.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/store/store_gate.dart';
 import 'package:openstrap_edge/store/core/store_state.dart';
+import 'package:openstrap_edge/store/core/derivation_identity.dart';
 import 'package:openstrap_edge/store/core/restore_copy.dart'
     show installStoreCopy, recoverStoreCopy, CopyAvailability;
+
+const _newerSchema = LocalDb.schemaVersion + 1;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -75,7 +78,7 @@ void main() {
       });
       await LocalDb.close();
       LocalDb.dbName = p.basename(live);
-      final newer = await file(live, 98, 160, 'newer-main');
+      final newer = await file(live, _newerSchema, 160, 'newer-main');
       await newer.rawQuery('PRAGMA journal_mode=WAL');
       await newer.rawQuery('PRAGMA wal_autocheckpoint=0');
       await newer.insert('proof', {'value': 'newer-wal-only'});
@@ -125,10 +128,10 @@ void main() {
       await databaseFactory.deleteDatabase(copy);
       LocalDb.dbName=p.basename(copy);await LocalDb.instance;await LocalDb.close();
       LocalDb.dbName=p.basename(live);
-      await (await file(live,98,160,'newer')).close();
+      await (await file(live, _newerSchema, 160,'newer')).close();
       if(outcome=='refusal') {
         final db=await openDatabase(copy,singleInstance:false);
-        await db.update('build_line',{'our_algo':165});await db.close();
+        await db.update('build_line',{'our_algo': kAlgoVersion + 1});await db.close();
       }
       Object? error;
       try {
@@ -155,7 +158,7 @@ void main() {
     });
   }
   test('S2 caller deadline cannot clear the live restore reservation', () async {
-    await (await file(live,98,160,'newer')).close();
+    await (await file(live, _newerSchema, 160,'newer')).close();
     final entered=Completer<void>(),release=Completer<void>();
     final restore=gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
       if(step=='checked') {entered.complete();await release.future;}
@@ -170,7 +173,7 @@ void main() {
   });
   for(final phase in ['checked','note']) {
     test('S2 vanished stage after $phase never moves the live set', () async {
-      await (await file(live,98,160,'newer')).close();
+      await (await file(live, _newerSchema, 160,'newer')).close();
       final original=File(live).readAsBytesSync();
       await expectLater(gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
         if(step==phase) await File('$live.restoring').delete();
@@ -181,7 +184,7 @@ void main() {
   }
   for(final overlap in [false,true]) {
     test('S2 restore concurrent device read=$overlap preserves live file', () async {
-      await (await file(live,98,160,'newer')).close();
+      await (await file(live, _newerSchema, 160,'newer')).close();
       final original=File(live).readAsBytesSync();
       await gate.restoreCopy(copy,freeBytes:()async=>1<<30,afterStep:(step)async {
         if(overlap && step=='checked') {
@@ -209,7 +212,7 @@ void main() {
     test(
       'D2 restore interruption after $stop preserves newer WAL writes',
       () async {
-        final newer = await file(live, 98, 160, 'newer-main');
+        final newer = await file(live, _newerSchema, 160, 'newer-main');
         await newer.rawQuery('PRAGMA journal_mode=WAL');
         await newer.rawQuery('PRAGMA wal_autocheckpoint=0');
         await newer.insert('proof', {'value': 'newer-wal-only'});
@@ -289,9 +292,9 @@ void main() {
     );
   }
   test('D2 too-new algo in selected copy refuses before a rename', () async {
-    await (await file(live, 98, 160, 'live')).close();
+    await (await file(live, _newerSchema, 160, 'live')).close();
     final db = await openDatabase(copy, singleInstance: false);
-    await db.update('build_line', {'our_algo': 165});
+    await db.update('build_line', {'our_algo': kAlgoVersion + 1});
     await db.close();
     final before = File(live).readAsBytesSync();
     await expectLater(
@@ -302,8 +305,8 @@ void main() {
     expect(dir.listSync().any((f) => f.path.contains('.newer-')), isFalse);
   });
   test('D2 recovery conflict refuses without quarantine or replacement', () async {
-    await (await file(live,98,160,'live')).close();
-    final saved='$live.newer-98-conflict';
+    await (await file(live, _newerSchema, 160,'live')).close();
+    final saved='$live.newer-$_newerSchema-conflict';
     await File(live).copy(saved);
     await File(copy).copy('$live.restoring');
     await File('$live.restore-note').writeAsString(jsonEncode({'newer':saved}),flush:true);
@@ -314,7 +317,7 @@ void main() {
     expect(File('$live.restoring').existsSync(),isTrue);
   });
   test('D2 insufficient room leaves the live file unchanged', () async {
-    await (await file(live, 98, 160, 'live')).close();
+    await (await file(live, _newerSchema, 160, 'live')).close();
     final before = File(live).readAsBytesSync();
     await expectLater(
       gate.restoreCopy(copy, freeBytes: () async => 0),
@@ -324,7 +327,7 @@ void main() {
   });
   for (final refuse in [false, true]) {
     test('restore clears inspection sidecars on refusal=$refuse', () async {
-      await (await file(live, 98, 160, 'newer')).close();
+      await (await file(live, _newerSchema, 160, 'newer')).close();
       final restore = installStoreCopy(
         live,
         copy,
@@ -349,13 +352,13 @@ void main() {
   }
   for (final noted in [false, true]) {
     test('recovery clears inspection sidecars with note=$noted', () async {
-      await (await file(live, 98, 160, 'newer')).close();
+      await (await file(live, _newerSchema, 160, 'newer')).close();
       await File(copy).copy('$live.restoring');
       await File('$live.restoring-wal').create();
       await File('$live.restoring-shm').create();
       if (noted) {
         await File('$live.restore-note').writeAsString(
-          jsonEncode({'newer': '$live.newer-98-saved'}),
+          jsonEncode({'newer': '$live.newer-$_newerSchema-saved'}),
         );
       }
       await recoverStoreCopy(live);
@@ -365,7 +368,7 @@ void main() {
     });
   }
   test('a partial temporary note never authorizes installation', () async {
-    await (await file(live, 98, 160, 'newer')).close();
+    await (await file(live, _newerSchema, 160, 'newer')).close();
     final original = await File(live).readAsBytes();
     await File(copy).copy('$live.restoring');
     final temporary = File('$live.restore-note.tmp');
@@ -377,7 +380,7 @@ void main() {
   });
 
   test('resume moves the rollback journal with the newer file', () async {
-    await (await file(live, 98, 160, 'newer')).close();
+    await (await file(live, _newerSchema, 160, 'newer')).close();
     await File('$live-journal').writeAsString('rollback pages');
     await expectLater(
       gate.restoreCopy(
@@ -413,7 +416,7 @@ void main() {
     );
   });
   test('D2 header availability has opens, newer, and locked states', () async {
-    await (await file(live, 98, 160, 'newer')).close();
+    await (await file(live, _newerSchema, 160, 'newer')).close();
     expect(await copyAvailability(copy), CopyAvailability.opensHere);
     expect(await copyAvailability(live), CopyAvailability.newer);
     expect(

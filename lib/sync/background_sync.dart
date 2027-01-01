@@ -483,6 +483,7 @@ Future<void> rearmHeadlessAlarm(BleEngine engine, PairedDevice paired) async {
         currentArmedEpoch: currentArmed,
         now: finalNow,
         allowSkewGrace: !alreadyFired,
+        resend: alarmNeedsResend(prefs, currentArmed),
       ),
       LocalDb.alarmSetConfirmedSince,
       remoteId: remoteId,

@@ -200,9 +200,9 @@ void main() {
   Future<File> mainFile(String name, {String? newerTable}) async {
     final db = await seed(name, versions: [158]);
     final file = File(db.path);
-    await db.setVersion(66);
+    await db.setVersion(kFoldedMainSchema);
     if (newerTable != null) {
-      expect(await db.update(newerTable, {'algo_version': 163},
+      expect(await db.update(newerTable, {'algo_version': kFoldedMainAlgo + 1},
           where: 'algo_version = 158'), 1);
     }
     await db.rawQuery('PRAGMA journal_mode=DELETE');
@@ -210,30 +210,41 @@ void main() {
     return file;
   }
 
-  for (final main in [true, false]) {
-    test('fold opens ${main ? "main 66" : "S11 97"} twice without aliasing 159', () async {
-      final db = await seed('fold.sqlite',
-          versions: main ? [158, 159, 160, 161, 162] : [158, 159]);
-      await db.setVersion(main ? 66 : 97);
+  // Main's own numbers 159 to 164, where ours 159 and 164 mean something else.
+  for (final (version, stored, opened) in [
+    (66, [158, 159, 160, 161, 162], [158, 160, 161, 162, 163]),
+    (67, [158, 159, 160, 161, 162, 163, 164], [158, 160, 161, 162, 163, 165, 166]),
+    (97, [158, 159, 164], [158, 159, 164]),
+  ]) {
+    final main = version != 97;
+    test('fold opens ${main ? "main" : "S11"} $version twice without aliasing 159', () async {
+      final db = await seed('fold.sqlite', versions: stored);
+      await db.insert('sessions', {'id': 'kept', 'start_ts': 1, 'end_ts': 2,
+        'type': 'run', 'status': 'done', 'created_at': 1,
+        if (version == 67) 'pauses_json': '[[1,2]]'});
+      // The column came with main's step 67.
+      if (version != 67) await db.execute('ALTER TABLE sessions DROP COLUMN pauses_json');
+      await db.setVersion(version);
       if (!main) {
         await db.execute('CREATE TABLE build_line (line TEXT PRIMARY KEY, '
             'main_schema INTEGER, main_algo INTEGER, our_algo INTEGER)');
-        await db.execute("INSERT INTO build_line VALUES ('rebuild',66,158,159)");
+        await db.execute("INSERT INTO build_line VALUES ('rebuild',66,162,164)");
       }
       for (var pass = 0; pass < 2; pass++) {
         await LocalDb.close();
         expect(await StoreGate().open(), isA<StoreOpen>());
         final live = await LocalDb.instance;
-        expect(await live.getVersion(), 97);
+        expect(await live.getVersion(), 99);
         expect((await live.query('build_line')).single, {
-          'line': 'rebuild', 'main_schema': 66, 'main_algo': 162, 'our_algo': 164,
+          'line': 'rebuild', 'main_schema': 67, 'main_algo': 164, 'our_algo': 167,
         });
         for (final table in _tables) {
           final rows = await live.query(table, where: 'algo_version IS NOT NULL',
               orderBy: 'algo_version');
-          expect(rows.map((row) => row['algo_version']),
-              main ? [158, 160, 161, 162, 163] : [158, 159], reason: table);
+          expect(rows.map((row) => row['algo_version']), opened, reason: table);
         }
+        expect((await live.query('sessions')).single['pauses_json'],
+            version == 67 ? '[[1,2]]' : isNull);
         expect((await live.query('day_result', where: 'algo_version = ?',
             whereArgs: [main ? 160 : 159])).single['payload_json'], 'opaque-159');
         expect(LocalDb.lastRebuild, isNull);

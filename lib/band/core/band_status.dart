@@ -11,6 +11,9 @@ enum BandCondition {
   /// The link comes up but the band rejects the encryption key.
   repairNeeded,
 
+  /// The phone keeps failing to store what the band sends.
+  saveFailed,
+
   /// A batch is stuck un-confirmed and the band keeps re-sending it.
   syncStuck,
 
