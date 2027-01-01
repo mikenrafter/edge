@@ -106,14 +106,9 @@ class SetRow extends StatelessWidget {
         ? Text(value, style: style)
         : Slow(section: valueSection, child: Figure(value, style: style));
     final label = sub.isEmpty ? title : '$title. $sub';
-    return Pressable(
-      onTap: onTap,
-      semanticLabel: external
-          ? '$label. ${AppLocalizations.of(c)?.rowOpensOutsideApp ?? 'Opens outside the app'}'
-          : label,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: S.x3),
-        child: Row(children: [
+    final titleStyle = F.body.copyWith(color: danger ? p.on(C.red) : p.ink);
+    final shows = trailing == null && toggle == null;
+    Widget row(bool under) => Row(children: [
           Container(
             width: 32,
             height: 32,
@@ -128,9 +123,8 @@ class SetRow extends StatelessWidget {
           Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title,
-                  style: F.body.copyWith(color: danger ? p.on(C.red) : p.ink)),
-              if (value.isNotEmpty && toggle == null && large) rendered,
+              Text(title, style: titleStyle),
+              if (value.isNotEmpty && toggle == null && under) rendered,
               if (sub.isNotEmpty)
                 Text(sub, style: F.cap.copyWith(color: p.ink3)),
             ]),
@@ -140,7 +134,9 @@ class SetRow extends StatelessWidget {
           // children would split the width by ratio and break that column.
           // The value moves UNDER the title at accessibility sizes instead —
           // "2026-08-16 04:12" is arbitrary-length, and at 3.1× it pushed
-          // itself and the chevron off the right of every settings screen.
+          // itself and the chevron off the right of every settings screen. It
+          // does the same at any size when the title's longest word would not
+          // fit beside it: last year's date broke "Datum" in two.
           // A switch fills the trailing slot like any other `trailing`, and
           // takes the place of the "On"/"Off" value + chevron for an in-place
           // boolean setting.
@@ -152,14 +148,11 @@ class SetRow extends StatelessWidget {
             const SizedBox(width: S.x2),
             trailing!,
           ],
-          if (trailing == null &&
-              toggle == null &&
-              value.isNotEmpty &&
-              !large) ...[
+          if (shows && value.isNotEmpty && !under) ...[
             const SizedBox(width: S.x2),
             rendered,
           ],
-          if (trailing == null && toggle == null && chevron && !danger) ...[
+          if (shows && chevron && !danger) ...[
             const SizedBox(width: S.x2),
             Icon(
                 external
@@ -168,9 +161,39 @@ class SetRow extends StatelessWidget {
                 size: 17,
                 color: p.ink3),
           ],
-        ]),
+        ]);
+    return Pressable(
+      onTap: onTap,
+      semanticLabel: external
+          ? '$label. ${AppLocalizations.of(c)?.rowOpensOutsideApp ?? 'Opens outside the app'}'
+          : label,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: S.x3),
+        child: large || !shows || value.isEmpty
+            ? row(large)
+            : LayoutBuilder(builder: (c, box) {
+                final beside = box.maxWidth -
+                    (32 + S.x3 + S.x2) -
+                    (chevron && !danger ? S.x2 + 17 : 0);
+                return row(_textWidth(c, title, titleStyle, longestWord: true) +
+                        _textWidth(c, value, style) >
+                    beside);
+              }),
       ),
     );
+  }
+
+  static double _textWidth(BuildContext c, String text, TextStyle style,
+      {bool longestWord = false}) {
+    final t = TextPainter(
+        text: TextSpan(
+            text: text, style: DefaultTextStyle.of(c).style.merge(style)),
+        textDirection: Directionality.of(c),
+        textScaler: MediaQuery.textScalerOf(c))
+      ..layout();
+    final width = longestWord ? t.minIntrinsicWidth : t.maxIntrinsicWidth;
+    t.dispose();
+    return width;
   }
 }
 
