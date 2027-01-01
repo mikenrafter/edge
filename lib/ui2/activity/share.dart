@@ -66,8 +66,18 @@ Future<void> sharePng(ByteData png,
   // An imported workout's title can hold anything, a slash included.
   final safe = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '-');
   final file = File('${folder.path}/$safe');
-  await file.writeAsBytes(
-      png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
+  try {
+    await file.writeAsBytes(
+        png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
+  } on FileSystemException {
+    // Only before handoff do we know the recipient cannot need the file.
+    try {
+      await folder.delete(recursive: true);
+    } on FileSystemException {
+      // Preserve the write failure. Reset also sweeps share_image_ folders.
+    }
+    rethrow;
+  }
   await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
       sharePositionOrigin: origin);
 }
