@@ -1,5 +1,7 @@
-/// The import and sync gate. Resolved owner use is checked separately at
-/// integration with tool/check_borders.dart --cross-check.
+/// The import and sync gate checks the directive graph. It refuses macros,
+/// augmentations and tree-sitter recovery (ERROR or MISSING), except for a
+/// known null-aware map key that Dart accepts. Run flutter analyze for Dart
+/// syntax and tool/check_borders.dart --cross-check for resolved owner use.
 library;
 
 import 'dart:convert';

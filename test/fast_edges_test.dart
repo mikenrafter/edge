@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/borders/check.dart';
@@ -133,6 +134,34 @@ const s = "import 'never.dart';";
       timeout: const Timeout(Duration(minutes: 3)),
     );
 
+    test(
+      'setter arity diagnostics leave both import edges intact',
+      () async {
+        write('first.dart', 'class First {}');
+        write('second.dart', 'class Second {}');
+        const source = '''
+import 'first.dart' show First;
+import 'second.dart' as second;
+class Utility { set value() {} }
+class Other { set value(int x, int y) {} }
+''';
+        write('utility.dart', source);
+        final parsed = parseString(content: source, throwIfDiagnostics: false);
+        expect(parsed.errors.map((e) => e.diagnosticCode.lowerCaseName), [
+          'wrong_number_of_parameters_for_setter',
+          'wrong_number_of_parameters_for_setter',
+        ]);
+
+        final files = scan();
+        expect(files['lib/utility.dart']!.edges.map((e) => (e.kind, e.to)), [
+          ('import', 'lib/first.dart'),
+          ('import', 'lib/second.dart'),
+        ]);
+        await _compare(files, '${project.path}/lib');
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
+
     test('duplicates, annotation, encoded paths and a string lookalike', () {
       write('a.dart', 'class A {}');
       write('b.dart', """
@@ -206,7 +235,7 @@ class UnitSystem {}
               'diagnostic',
               allOf(
                 contains('lib/utility.dart:1:'),
-                contains('Dart parse error'),
+                contains('tree-sitter recovery (MISSING token)'),
               ),
             ),
           ),

@@ -144,6 +144,12 @@ Run `dart run tool/check_edges.dart` to check which files can import or
 re-export each other and whether sync can reach app state. Use `--edges`
 to inspect the directives, or `--sync` for sync routes alone.
 
+The gate refuses macros, augmentations and structural recovery by
+tree-sitter (`ERROR` or `MISSING` nodes). It warns for one known case
+where tree-sitter misreads a null-aware map key that Dart accepts.
+Run `flutter analyze` for Dart syntax. A setter with the wrong number
+of parameters can still have a complete import graph.
+
 Before merging and at the top of each stack, also run
 `dart run tool/check_borders.dart --cross-check`. It fails if the analyzer
 finds a different graph, including duplicate directives, conditional

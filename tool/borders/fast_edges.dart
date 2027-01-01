@@ -37,8 +37,8 @@ void checkVersion(String text) {
   }
 }
 
-// Match complete directives. Dart's syntax parser only has to decode these
-// short fragments, including escaped URI text, annotations and combinators.
+// Match whole directives so Dart can decode URI escapes and combinators
+// without parsing every declaration in the file.
 const _rules = r'''
 id: directive
 language: Dart
@@ -83,7 +83,9 @@ void _refuseUnsupported(String path, String text) {
   if (!_unsupported.hasMatch(text)) return;
   final parsed = parseString(content: text, throwIfDiagnostics: false);
   if (parsed.errors.isNotEmpty) {
-    throw FormatException('$path: Dart parse error: ${parsed.errors.first}');
+    throw FormatException(
+      '$path: cannot check for macros or augmentations: ${parsed.errors.first}',
+    );
   }
   for (var t = parsed.unit.beginToken; !t.isEof; t = t.next!) {
     if (t.lexeme == 'macro' || t.lexeme == 'augment') {
@@ -162,7 +164,7 @@ Map<String, List<_Hit>> _scan(String root, String executable, String label) {
         final start = token['range']['start'];
         throw FormatException(
           '$label$file:${start['line'] + 1}:${start['column'] + 1}: '
-          'Dart parse error: missing token',
+          'tree-sitter recovery (MISSING token)',
         );
       case 'null-aware':
         // 0.42.1 parses the key of a null-aware map entry as ERROR.
@@ -172,13 +174,17 @@ Map<String, List<_Hit>> _scan(String root, String executable, String label) {
               content: File(p.join(root, file)).readAsStringSync(),
               throwIfDiagnostics: false,
             ).errors.isNotEmpty) {
-          throw FormatException('$where: Dart parse error near $text');
+          throw FormatException(
+            '$where: tree-sitter recovery (ERROR) near $text',
+          );
         }
         stderr.writeln(
           '$where: ast-grep $astGrepVersion misparsed a null-aware map key: $text',
         );
       default:
-        throw FormatException('$where: Dart parse error near $text');
+        throw FormatException(
+          '$where: tree-sitter recovery (ERROR) near $text',
+        );
     }
   }
   return files;
@@ -341,7 +347,9 @@ Iterable<String> _declarations(String root, String path) sync* {
     throwIfDiagnostics: false,
   );
   if (parsed.errors.isNotEmpty) {
-    throw FormatException('$path: invalid Dart: ${parsed.errors}');
+    throw FormatException(
+      '$path: cannot read exported names: ${parsed.errors}',
+    );
   }
   for (final d in parsed.unit.declarations) {
     if (d is TopLevelVariableDeclaration) {
