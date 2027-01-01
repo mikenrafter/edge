@@ -331,6 +331,13 @@ void main() {
       if (await tmp.exists()) await tmp.delete(recursive: true);
     });
 
+    // Only the newest runs are kept, so a run left by another test, or one
+    // stamped with today's date, could push out the files a test reads.
+    setUp(() {
+      final runs = Directory(p.join(tmp.path, 'openstrap_csv'));
+      if (runs.existsSync()) runs.deleteSync(recursive: true);
+    });
+
     test('writes a BOM, skips empty sets, and reports failures', () async {
       final db = await LocalDb.instance;
       await db.insert('metric_series', {
@@ -629,8 +636,6 @@ void main() {
 
     test('sleep stages export through Dart when JSON1 is off',
         () async {
-      // LAST in the group, with the newest stamps: runs are pruned newest-first,
-      // so earlier stamps would delete these files before they are read.
       await LocalDb.putDayResult(
         dayId: '2026-03-01',
         algoVersion: kAlgoVersion,
@@ -682,7 +687,7 @@ void main() {
     });
 
     test('a ranged sleep and heart-rate export match the full one', () async {
-      // Newest stamps: see the test above. 25 days crosses a slice boundary.
+      // 25 days crosses a slice boundary.
       final days = [
         for (var i = 1; i <= 25; i++) '2026-04-${'$i'.padLeft(2, '0')}',
       ];
