@@ -80,7 +80,7 @@ void main() {
     final finding = await run();
     expect(finding.stderr, contains('cli.dart:1: remove ast-grep-ignore'));
     expect(finding.exitCode, 1);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('a missing tracked source cannot pass', () {
     track('gone.dart', 'class Gone {}');

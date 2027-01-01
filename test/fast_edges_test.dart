@@ -92,6 +92,25 @@ void main() {
       }
     });
 
+    // why: the source policy rejects raw NUL anywhere, even without a marker.
+    // catches: checking NUL only on the marker path or after its early return.
+    test('a raw NUL without a marker is refused', () {
+      const source = "import 'dart:io';\nconst text = '\x00';\n";
+      write('plain.dart', source.replaceAll('\x00', r'\x00'));
+      expect(scan()['lib/plain.dart']!.edges.single.to, 'dart:io');
+      write('plain.dart', source);
+      expect(
+        scan,
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'diagnostic',
+            contains('lib/plain.dart:2: raw NUL'),
+          ),
+        ),
+      );
+    });
+
     test('a CR ends both a script tag and a suppression comment', () {
       write(
         'entry.dart',

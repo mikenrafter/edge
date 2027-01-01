@@ -12,21 +12,30 @@ void main() {
       contains('fetch-depth: 0'),
     );
   });
+  // why: ordered commands alone cannot prove a failed scan stops CI.
+  // catches: job-level conditions or error handling and a custom scan shell.
   test('CI runs the source scan between analysis and the edge gate', () {
     final workflow = loadYaml(
       File('.github/workflows/test.yml').readAsStringSync(),
     );
-    final steps = workflow['jobs']['checks']['steps'] as YamlList;
+    final checks = workflow['jobs']['checks'] as YamlMap;
+    expect(checks.keys, isNot(contains('if')));
+    expect(checks.keys, isNot(contains('continue-on-error')));
+
+    const wrapper = 'bash .github/scripts/time_check.sh';
+    const scan = '$wrapper scan-controls dart run tool/check_scan_controls.dart';
+    final steps = (checks['steps'] as YamlList).whereType<YamlMap>();
+    final scanStep = steps.singleWhere((step) => step['run'] == scan);
+    expect(scanStep.keys, isNot(contains('shell')));
+
     final commands = steps
-        .whereType<YamlMap>()
         .where((s) => !s.containsKey('if') && s['continue-on-error'] == null)
         .map((s) => s['run']);
-    const wrapper = 'bash .github/scripts/time_check.sh';
     expect(
       commands,
       containsAllInOrder([
         '$wrapper analyze flutter analyze',
-        '$wrapper scan-controls dart run tool/check_scan_controls.dart',
+        scan,
         '$wrapper edges dart run tool/check_edges.dart --json',
       ]),
     );
