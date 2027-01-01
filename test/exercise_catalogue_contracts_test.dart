@@ -35,11 +35,14 @@ void main() {
       'leg_press',
       'plank',
       'hanging_leg_raise',
+      'dip',
     ];
     expect(core.edgeExerciseLibrary.map((e) => e.key), keys);
     expect(coreExerciseCount, keys.length);
     expect(wgerExerciseCount, 195);
-    expect(exerciseLibrary.length, coreExerciseCount + wgerExerciseCount);
+    expect(core.calisthenicsExerciseCount, 52);
+    expect(exerciseLibrary.length,
+        coreExerciseCount + core.calisthenicsExerciseCount + wgerExerciseCount);
     expect(exerciseByKey('unknown'), isNull);
     for (final (i, row) in core.edgeExerciseLibrary.indexed) {
       expect(exerciseLibrary[i], same(row));
@@ -47,7 +50,7 @@ void main() {
       expect(row.sourceUrl, isNull);
       expect(row.sourceCredits, isEmpty);
       final unweighted = {'plank', 'hanging_leg_raise'}.contains(row.key);
-      expect(row.bodyweight, unweighted || {'pull_up', 'push_up'}.contains(row.key),
+      expect(row.bodyweight, unweighted || {'pull_up', 'push_up', 'dip'}.contains(row.key),
           reason: row.key);
       expect(row.step, unweighted ? 0 : row.key == 'incline_db_press' ? 2 : 2.5,
           reason: row.key);
