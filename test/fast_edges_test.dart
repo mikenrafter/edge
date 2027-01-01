@@ -55,6 +55,34 @@ void main() {
       );
     });
 
+    test('file and inline suppressions cannot hide edges or alter URIs', () {
+      const source = '// ast-grep-ignore\n\n'
+          "import 'ast-grep-ignore.dart';\n"
+          "export 'dart:async'; // ast-grep-ignore: directive\n";
+      write('entry.dart', source);
+      write('ast-grep-ignore.dart', 'class Public {}');
+      write('other.dart', "export 'dart:io'; /* TODO ast-grep-ignore */");
+      final files = scan();
+      expect(files['lib/entry.dart']!.edges.map((e) => e.to), [
+        'lib/ast-grep-ignore.dart',
+        'dart:async',
+      ]);
+      expect(files['lib/other.dart']!.edges.single.to, 'dart:io');
+      expect(File('${project.path}/lib/entry.dart').readAsStringSync(), source);
+    });
+
+    test('a CR ends both a script tag and a suppression comment', () {
+      write(
+        'entry.dart',
+        "#!/usr/bin/env dart\rimport 'dart:io';\r"
+        "// ast-grep-ignore\rimport 'dart:async';",
+      );
+      expect(scan()['lib/entry.dart']!.edges.map((e) => e.to), [
+        'dart:io',
+        'dart:async',
+      ]);
+    });
+
     test('filtered exports respect parts, cycles and repeated show', () {
       write(
         'ui2/barrel.dart',
@@ -222,6 +250,7 @@ class UnitSystem {}
 
     for (final source in [
       'class Utility {',
+      'class Utility { // ast-grep-ignore',
       'class {}',
       'class Utility { int f() => 1 }',
     ]) {
