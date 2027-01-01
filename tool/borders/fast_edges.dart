@@ -50,6 +50,16 @@ rule:
     - kind: part_of_directive
     - kind: library_name
 ---
+# Missing tokens have no text and keep their expected token kind.
+# Looking below the root also finds unnamed punctuation such as } or ;.
+id: missing-token
+language: Dart
+rule:
+  kind: source_file
+  has:
+    regex: '^$'
+    stopBy: end
+---
 id: parse-error
 language: Dart
 rule:
@@ -130,7 +140,7 @@ Map<String, List<_Hit>> _scan(String root, String executable, String label) {
         'scannedFileCount=${paths.length},skippedFileCount=0',
       ) ||
       !result.stderr.toString().contains(
-        'effectiveRuleCount=3,skippedRuleCount=0',
+        'effectiveRuleCount=4,skippedRuleCount=0',
       )) {
     throw FormatException('Incomplete ast-grep scan: ${result.stderr}');
   }
@@ -145,6 +155,15 @@ Map<String, List<_Hit>> _scan(String root, String executable, String label) {
           offset: row['range']['byteOffset']['start'] as int,
           text: text,
         ));
+      case 'missing-token':
+        final token = (row['labels'] as List).firstWhere(
+          (label) => label['style'] == 'secondary',
+        );
+        final start = token['range']['start'];
+        throw FormatException(
+          '$label$file:${start['line'] + 1}:${start['column'] + 1}: '
+          'Dart parse error: missing token',
+        );
       case 'null-aware':
         // 0.42.1 parses the key of a null-aware map entry as ERROR.
         // Only tolerate this shape when the Dart parser accepts the file.
