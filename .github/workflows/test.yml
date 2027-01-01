@@ -100,7 +100,7 @@ jobs:
         run: bash .github/scripts/time_check.sh preference-inventory dart test/guards/preference_inventory.dart
       - name: Analyze
         run: bash .github/scripts/time_check.sh analyze flutter analyze
-      - name: Reject ast-grep controls and lone CR in tracked Dart sources
+      - name: Reject ast-grep controls, raw NUL and lone CR in tracked Dart sources
         run: bash .github/scripts/time_check.sh scan-controls dart run tool/check_scan_controls.dart
       - name: Check module borders and sync routes
         run: bash .github/scripts/time_check.sh edges dart run tool/check_edges.dart --json

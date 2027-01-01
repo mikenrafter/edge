@@ -146,9 +146,10 @@ to inspect the directives, or `--sync` for sync routes alone.
 
 Before the gate, CI runs `dart run tool/check_scan_controls.dart` on
 every tracked Dart file. Remove `ast-grep-ignore` from comments, including
-prose, and use LF or CRLF. String literals may contain the marker. The gate
-itself runs ast-grep on private copies with the comment markers blanked and
-lone CR treated as a line end, so neither can hide an import.
+prose, and use LF or CRLF. String literals may contain the marker. Both
+checks reject raw NUL bytes anywhere in the source. Write `\x00` in a
+Dart string when you need that character. The gate runs ast-grep on private
+copies with comment markers blanked and lone CR treated as a line end.
 
 The gate refuses macros, augmentations and structural recovery by
 tree-sitter (`ERROR` or `MISSING` nodes). It warns for one known case

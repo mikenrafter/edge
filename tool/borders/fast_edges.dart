@@ -100,8 +100,15 @@ void _refuseUnsupported(String path, String text) {
 // Dart ends script tags and comments at a lone CR. ast-grep 0.42.1 can
 // suppress even a whole file if a comment contains its control marker.
 // Blank only comments, preserving import strings and source positions.
-String _snapshot(String source) {
+String _snapshot(String path, String source) {
   final text = source.replaceAll(RegExp(r'\r(?!\n)'), '\n');
+  // A raw NUL can make ast-grep treat a string as a suppression comment
+  // and hide both the import and its own parse error.
+  final nul = text.indexOf('\x00');
+  if (nul >= 0) {
+    final line = '\n'.allMatches(text.substring(0, nul)).length + 1;
+    throw FormatException('$path:$line: raw NUL');
+  }
   const marker = 'ast-grep-ignore';
   if (!text.contains(marker)) return text;
   final parsed = parseString(content: text, throwIfDiagnostics: false);
@@ -151,10 +158,11 @@ Map<String, List<_Hit>> _scan(String root, String executable, String label) {
       final text = File(p.join(root, path)).readAsStringSync();
       // 0.42.1 skips empty files. Keep their graph nodes above.
       if (text.isEmpty) continue;
+      final snapshot = _snapshot('$label$path', text);
       _refuseUnsupported(path, text);
       final name = '${units.length}.dart';
       units[name] = path;
-      File(p.join(temp.path, name)).writeAsStringSync(_snapshot(text));
+      File(p.join(temp.path, name)).writeAsStringSync(snapshot);
     }
     if (units.isEmpty) return files;
     result = Process.runSync(

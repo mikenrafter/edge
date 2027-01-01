@@ -32,9 +32,13 @@ List<String> checkScanControls(Directory root) {
       continue;
     }
     final text = file.readAsStringSync().replaceAll('\r\n', '\n');
-    if (text.contains('\r')) {
+    if (text.contains('\r') || text.contains('\x00')) {
       var line = 1;
-      for (final end in RegExp(r'[\r\n]').allMatches(text)) {
+      for (final end in RegExp(r'[\r\n\x00]').allMatches(text)) {
+        if (end[0] == '\x00') {
+          issues.add('$path:$line: raw NUL');
+          continue;
+        }
         if (end[0] == '\r') issues.add('$path:$line: replace lone CR with LF');
         line++;
       }
