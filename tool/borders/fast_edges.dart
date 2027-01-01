@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:path/path.dart' as p;
 
 import 'engine.dart';
@@ -96,6 +97,33 @@ void _refuseUnsupported(String path, String text) {
   }
 }
 
+// Dart ends script tags and comments at a lone CR. ast-grep 0.42.1 can
+// suppress even a whole file if a comment contains its control marker.
+// Blank only comments, preserving import strings and source positions.
+String _snapshot(String source) {
+  final text = source.replaceAll(RegExp(r'\r(?!\n)'), '\n');
+  const marker = 'ast-grep-ignore';
+  if (!text.contains(marker)) return text;
+  final parsed = parseString(content: text, throwIfDiagnostics: false);
+  final copy = StringBuffer();
+  var start = 0;
+  for (var token = parsed.unit.beginToken; ; token = token.next!) {
+    for (
+      Token? comment = token.precedingComments;
+      comment != null;
+      comment = comment.next
+    ) {
+      if (!comment.lexeme.contains(marker)) continue;
+      copy
+        ..write(text.substring(start, comment.offset))
+        ..write(comment.lexeme.replaceAll(marker, ' ' * marker.length));
+      start = comment.end;
+    }
+    if (token.isEof) break;
+  }
+  return (copy..write(text.substring(start))).toString();
+}
+
 typedef _Hit = ({int offset, String text});
 
 Map<String, List<_Hit>> _scan(String root, String executable, String label) {
@@ -113,33 +141,44 @@ Map<String, List<_Hit>> _scan(String root, String executable, String label) {
   if (paths.isEmpty) throw const FormatException('No Dart files under lib/');
   paths.sort();
   final files = {for (final path in paths) path: <_Hit>[]};
-  // 0.42.1 reports zero-byte files as skipped. Keep these empty graph
-  // nodes explicitly and require a complete scan of every nonempty unit.
-  paths.removeWhere((path) {
-    final text = File(p.join(root, path)).readAsStringSync();
-    _refuseUnsupported(path, text);
-    return text.isEmpty;
-  });
-  if (paths.isEmpty) return files;
-  final result = Process.runSync(
-    executable,
-    [
-      'scan',
-      '-j',
-      '3',
-      '--inline-rules',
-      _rules,
-      '--json=stream',
-      '--inspect=summary',
-      ...paths,
-    ],
-    workingDirectory: root,
-    stdoutEncoding: utf8,
-    stderrEncoding: utf8,
-  );
+  // Scan private copies for both the working tree and Git pin. Numeric
+  // names keep repository ignore files and path quoting out of the scan.
+  final temp = Directory.systemTemp.createTempSync('border-edges-');
+  final units = <String, String>{};
+  late final ProcessResult result;
+  try {
+    for (final path in paths) {
+      final text = File(p.join(root, path)).readAsStringSync();
+      // 0.42.1 skips empty files. Keep their graph nodes above.
+      if (text.isEmpty) continue;
+      _refuseUnsupported(path, text);
+      final name = '${units.length}.dart';
+      units[name] = path;
+      File(p.join(temp.path, name)).writeAsStringSync(_snapshot(text));
+    }
+    if (units.isEmpty) return files;
+    result = Process.runSync(
+      executable,
+      [
+        'scan',
+        '-j',
+        '3',
+        '--inline-rules',
+        _rules,
+        '--json=stream',
+        '--inspect=summary',
+        ...units.keys,
+      ],
+      workingDirectory: temp.path,
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+  } finally {
+    temp.deleteSync(recursive: true);
+  }
   if (result.exitCode != 0 ||
       !result.stderr.toString().contains(
-        'scannedFileCount=${paths.length},skippedFileCount=0',
+        'scannedFileCount=${units.length},skippedFileCount=0',
       ) ||
       !result.stderr.toString().contains(
         'effectiveRuleCount=4,skippedRuleCount=0',
@@ -148,7 +187,10 @@ Map<String, List<_Hit>> _scan(String root, String executable, String label) {
   }
   for (final line in const LineSplitter().convert(result.stdout as String)) {
     final row = jsonDecode(line) as Map;
-    final file = normalizeSource(row['file'] as String);
+    final file = units[row['file']];
+    if (file == null) {
+      throw FormatException('Unexpected ast-grep file: ${row['file']}');
+    }
     final text = row['text'] as String;
     final where = '$label$file:${row['range']['start']['line'] + 1}';
     switch (row['ruleId']) {
