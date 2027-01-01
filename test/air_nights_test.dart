@@ -304,6 +304,20 @@ void main() {
       expect(find.text('58.2 bpm'), findsOneWidget);
     });
 
+    testWidgets('valid air history without a repository shows a read error', (t) async {
+      Future<AirNights?> missingReader() => loadAirNights(
+        fetch: () async => _reply(_air(6, 8)),
+        read: null,
+        now: _now,
+      );
+      await expectLater(missingReader(), throwsA(isA<StateError>().having(
+          (e) => e.message, 'message', 'night readings unavailable')));
+      await pump(t, missingReader);
+      await t.pumpAndSettle();
+      expect(find.text('Could not compare your nights'), findsOneWidget);
+      expect(find.text('Weather and air is off'), findsNothing);
+    });
+
     testWidgets('a reply with no readings is an error, not clean air',
         (t) async {
       await pump(t, () => load(() async => const {}, 6, 8));

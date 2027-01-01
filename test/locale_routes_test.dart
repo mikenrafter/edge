@@ -29,6 +29,18 @@ void main() {
     expect(displayFixed(1234.8, 0), '1235');
   });
 
+  test('dates and energy units use the requested language', () {
+    final german = lookupAppLocalizations(const Locale('de'));
+    final russian = lookupAppLocalizations(const Locale('ru'));
+    expect(dayText('2026-09-05', german), '5. Sept. 2026');
+    expect(dayText('2026-09-05', null), 'Sep 5, 2026');
+    expect(dayText(null, german), '');
+    expect(dayText('invalid', german), 'invalid');
+    expect(words(russian, 'kcal'), 'ккал');
+    expect(reviewMessage(ActivityReviewException('kcal'), russian), 'ккал');
+    expect(words(null, 'kcal'), 'kcal');
+  });
+
   test('dates use the supplied language and keep absent or invalid days', () {
     for (final l in translations) {
       for (final day in [null, '', 'invalid', '2026-09-05']) {

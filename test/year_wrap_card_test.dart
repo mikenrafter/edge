@@ -227,6 +227,41 @@ void main() {
       expect(text, contains('4. Oktober'));
     });
 
+    for (final lang in ['fr', 'hi']) {
+      testWidgets('$lang: language changes while the story is open', (t) async {
+        final units = UnitsController.seed(UnitSystem.metric);
+        addTearDown(units.dispose);
+        final locale = ValueNotifier(Locale(lang));
+        addTearDown(locale.dispose);
+        final repo = _Repo((_) => fakePeople()['runner']!);
+        await t.pumpWidget(ChangeNotifierProvider.value(
+          value: units,
+          child: ValueListenableBuilder(
+            valueListenable: locale,
+            builder: (_, loc, _) => MaterialApp(
+              locale: loc,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(body: Builder(builder: (c) => yearWrapCard(c, AppLocalizations.of(c),
+                  now: () => DateTime(2026, 12, 29), repo: repo))),
+            ),
+          ),
+        ));
+        await t.pumpAndSettle();
+        final a = lookupAppLocalizations(Locale(lang)), b = lookupAppLocalizations(const Locale('de'));
+        expect(find.text(a.wrapTitle('2026')), findsOneWidget);
+        await t.tap(find.text(a.wrapWatch));
+        await t.pumpAndSettle();
+        WrapPlayer p() => t.widget<WrapPlayer>(find.byType(WrapPlayer));
+        final story = p().story;
+        expect(p().controls.share, a.wrapShare);
+        locale.value = const Locale('de');
+        await t.pumpAndSettle();
+        expect(p().controls.share, b.wrapShare, reason: 'controls follow a live language change');
+        expect(identical(p().story, story), isTrue, reason: 'the story captures its language at open');
+      });
+    }
+
     testWidgets('December: stays after it was watched', (t) async {
       await pump(t, DateTime(2026, 12, 29));
       await t.tap(find.text('Watch'));

@@ -6,7 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openstrap_edge/data/db.dart';
 import 'package:openstrap_edge/data/journal_fields.dart';
+import 'package:openstrap_edge/l10n/app_localizations.dart';
 import 'package:openstrap_edge/state/app_state.dart';
+import 'package:openstrap_edge/ui2/screens/air_nights.dart';
+import 'package:openstrap_edge/ui2/screens/quit_tracker.dart';
+import 'package:openstrap_edge/ui2/screens/wellness_screen.dart' show quitLabels;
 import 'package:openstrap_edge/platform/prefs.dart';
 import 'package:openstrap_edge/state/units_controller.dart';
 import 'package:openstrap_edge/theme/theme_controller.dart';
@@ -69,6 +73,53 @@ void main() {
     await LocalDb.instance;
   });
   tearDownAll(LocalDb.close);
+
+  testWidgets('bedtime started while the sheet is open removes its tile', (t) async {
+    final app = await _pump(t, _door);
+    await t.tap(find.text('Log'));
+    await t.pumpAndSettle();
+    expect(find.text('Going to bed'), findsOneWidget);
+    await t.runAsync(() => app.startSleepLive());
+    await t.pumpAndSettle();
+    expect(find.byType(LogSheet), findsOneWidget);
+    expect(find.text('Going to bed'), findsNothing);
+  });
+
+  testWidgets('bedtime tile runs after the sheet closes', (t) async {
+    final app = await _pump(t, _door);
+    await t.tap(find.text('Log'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Going to bed'));
+    await t.pumpAndSettle();
+    expect(find.byType(LogSheet), findsNothing);
+    expect(app.sleepLiveStart, isNotNull);
+    expect(find.textContaining('In bed since'), findsOneWidget);
+  });
+
+  testWidgets('a pushed Quit and Air screen follows a language change', (t) async {
+    final loc = ValueNotifier(const Locale('en'));
+    addTearDown(loc.dispose);
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(ValueListenableBuilder(valueListenable: loc, builder: (_, l, _) => MaterialApp(
+      navigatorKey: nav, locale: l, theme: buildTheme(Brightness.light),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Text('home'))));
+    for (final (w, title) in <(WidgetBuilder, String Function(AppLocalizations))>[
+      ((c) => QuitTracker(labels: quitLabels(c), nights: (series: {}, imported: {})), (l) => l.quitTitle),
+      ((c) => AirNightsScreen(labels: airLabels(c), load: () async => null), (l) => l.airNightsTitle),
+    ]) {
+      loc.value = const Locale('en');
+      nav.currentState!.push(MaterialPageRoute<void>(builder: w));
+      await t.pumpAndSettle();
+      expect(find.text(title(lookupAppLocalizations(const Locale('en')))), findsWidgets);
+      loc.value = const Locale('de');
+      await t.pumpAndSettle();
+      expect(find.text(title(lookupAppLocalizations(const Locale('de')))), findsWidgets);
+      nav.currentState!.pop();
+      await t.pumpAndSettle();
+    }
+  });
 
   testWidgets('the sheet closes, then opens what was tapped', (t) async {
     await _pump(t, _door);
